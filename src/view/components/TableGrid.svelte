@@ -131,8 +131,9 @@
 	let scrollTop = $state(0);
 	let viewportHeight = $state(0);
 	// Every row is one height (the sprite's; no cell wraps, so EV chips stay
-	// on one line). Measured from two adjacent drawn rows; the estimate
-	// serves only a fresh mount's first draw.
+	// on one line). Measured from two adjacent drawn rows. The estimate, or
+	// a remembered reading from the other density, never paints: watchLayout's
+	// first measure replaces it inside the mount's first frame (probed, ADR-0025).
 	const ESTIMATED_ROW_HEIGHT = 45;
 	let measuredRowHeight = $state<number | null>(untrack(() => memory.rowHeight));
 	const rowHeight = $derived(measuredRowHeight ?? ESTIMATED_ROW_HEIGHT);
