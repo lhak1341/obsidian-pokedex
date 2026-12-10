@@ -1,14 +1,20 @@
-// Copies build output into the vault's plugin folder, plus the in-repo test vault.
-// Override the plugins directory with OBSIDIAN_VAULT_DIR.
+// Copies build output into this machine's vault plugin folder (the iCloud vault on
+// macOS, the OneDrive one on Windows), plus the in-repo test vault. Override the
+// plugins directory with OBSIDIAN_VAULT_DIR.
 //
 // The two targets use different folder names on purpose: the real vault deploys to
 // `pokedex` (≠ manifest id), which keeps legacyDiskCache.ts's two-folder case exercised.
 import { access, copyFile, mkdir } from 'fs/promises';
+import { homedir } from 'os';
 import { basename, join } from 'path';
+
+const WINDOWS_ONEDRIVE = process.env.OneDriveCommercial ?? join(homedir(), 'OneDrive - Spring Family ApS');
 
 const VAULT_DIR =
 	process.env.OBSIDIAN_VAULT_DIR ??
-	'/Users/lhak/Library/Mobile Documents/iCloud~md~obsidian/Documents/lhakZettel/.obsidian/plugins';
+	(process.platform === 'win32'
+		? join(WINDOWS_ONEDRIVE, 'obsidian', 'lhakZettel', '.obsidian', 'plugins')
+		: '/Users/lhak/Library/Mobile Documents/iCloud~md~obsidian/Documents/lhakZettel/.obsidian/plugins');
 
 const PLUGIN_DIR_NAME = 'pokedex';
 const TEST_VAULT_DIR_NAME = 'lhak-pokedex';

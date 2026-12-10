@@ -1,4 +1,4 @@
-import type { PluginSettings } from "../data/types";
+import type { ViewSettings } from "../data/types";
 import type { ActiveGenRow } from "./activeGenScope";
 import { FIELDS, type Field, type FieldKey, formatEvYield, unhandledCustomCell } from "./fields";
 import { formatItemName, formatPokemonDisplayName } from "./pokemonDisplay";
@@ -77,7 +77,7 @@ export interface TableFrame {
 // a fixed 32px in a 36px column, so compact density does not apply there.
 export function tableFrame({ narrow, density, useTypeIcons }: {
 	narrow: boolean;
-	density: PluginSettings["gridDensity"];
+	density: ViewSettings["gridDensity"];
 	useTypeIcons: boolean;
 }): TableFrame {
 	if (narrow) {

@@ -38,7 +38,7 @@ const IMAGE_SET: Record<ImageSuffix, { field: keyof ImageBundle; url: (s: ImageS
 	},
 };
 
-// Which large render the portrait shows: PluginSettings.spriteStyle minus
+// Which large render the portrait shows: ViewSettings.spriteStyle minus
 // "sprite", which shows the sprite and reads artwork for nothing else.
 export type PortraitRender = "official-artwork" | "home";
 

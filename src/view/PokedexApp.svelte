@@ -2,11 +2,11 @@
 	import { Notice, Platform } from "obsidian";
 	import { onDestroy, onMount, setContext, tick, untrack } from "svelte";
 	import type { PokedexRepository } from "../data/PokedexRepository";
-	import type { PluginSettings } from "../data/types";
+	import type { LocalPreferenceValues, ViewSettings } from "../data/types";
 	import type { BrowseLayout } from "../utils/browseLayout";
 	import type { CardSize } from "../utils/cardView";
 	import { paneWidth } from "../utils/paneWidth";
-	import type { LocalPreferences, LocalPreferenceValues } from "../utils/localPreferences";
+	import type { LocalPreferences } from "../utils/localPreferences";
 	import { resolveGenerationScope } from "../utils/generationScope";
 	import { describePartialLoadOutcome, describeRetryOutcome } from "../utils/loadNotices";
 	import type { DetailNavigationState, NavRecord, ScrollInstruction } from "./DetailNavigationState";
@@ -22,7 +22,7 @@
 	}: {
 		repository: PokedexRepository;
 		// The settings at mount. Later changes arrive through applySettings.
-		initialSettings: PluginSettings;
+		initialSettings: ViewSettings;
 		// The Pokedex leaf, whose width decides the width class.
 		leafEl: HTMLElement;
 		preferences: LocalPreferences;
@@ -41,9 +41,9 @@
 	// changes the plugin's settings object in place and handing over the same
 	// object again would change nothing here. Only the generation scope reloads
 	// rows (the scope effect below); every other setting is a prop.
-	let settings = $state.raw<PluginSettings>(untrack(() => initialSettings));
+	let settings = $state.raw<ViewSettings>(untrack(() => initialSettings));
 
-	export function applySettings(next: PluginSettings): void {
+	export function applySettings(next: ViewSettings): void {
 		settings = next;
 	}
 

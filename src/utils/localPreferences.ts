@@ -1,4 +1,4 @@
-import type { PluginSettings } from "../data/types";
+import type { LocalPreferenceValues } from "../data/types";
 import { type BrowseLayout, chooseLayout, type WidthClass } from "./browseLayout";
 import type { CardSize } from "./cardView";
 
@@ -13,11 +13,6 @@ import type { CardSize } from "./cardView";
 // hears about it: with a sidebar leaf beside a main one, a favourite toggled
 // in either shows in both, and neither saves over the other (both happened
 // when each leaf kept its own copy).
-export type LocalPreferenceValues = Pick<
-	PluginSettings,
-	"favoritePokemonIds" | "visibleFields" | "cardFields" | "layoutByWidthClass" | "cardSizeByWidthClass"
->;
-
 type Listener = (values: LocalPreferenceValues) => void;
 
 export class LocalPreferences {

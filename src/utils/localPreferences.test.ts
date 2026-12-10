@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { LocalPreferences, type LocalPreferenceValues } from "./localPreferences";
+import type { LocalPreferenceValues } from "../data/types";
+import { LocalPreferences } from "./localPreferences";
 
 function setup(initial: Partial<LocalPreferenceValues> = {}) {
 	const settings: LocalPreferenceValues = {

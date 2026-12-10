@@ -5,7 +5,7 @@ import { DEFAULT_LAYOUT_BY_WIDTH_CLASS } from "./utils/browseLayout";
 import { DEFAULT_CARD_SIZE_BY_WIDTH_CLASS } from "./utils/cardView";
 import { DEFAULT_CARD_FIELDS, DEFAULT_VISIBLE_FIELDS } from "./utils/fields";
 import { DEFAULT_FONT_ROLE_SETTINGS, FONT_ROLE_KEYS, fontSourceOptions, type FontRole } from "@lhak/style/obsidian-helpers";
-import type { PluginSettings } from "./data/types";
+import type { PluginSettings, ViewSettings } from "./data/types";
 import type PokedexPlugin from "./main";
 import { describeGenerationAction, describeGenerationStatus } from "./utils/generationCacheDescription";
 import { formatBytes } from "./utils/formatBytes";
@@ -31,10 +31,12 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 	cardSizeByWidthClass: { ...DEFAULT_CARD_SIZE_BY_WIDTH_CLASS },
 };
 
-// A control's key names a PluginSettings field. Obsidian types it as any
+// A control's key names a ViewSettings field. Obsidian types it as any
 // string, so a mistyped key would compile, read undefined and save a junk
-// field; this makes it a typecheck error.
-type SettingKey = keyof PluginSettings;
+// field; this makes it a typecheck error. A Local preference key fails too:
+// setControlValue saves through saveSettings, which never tells the other
+// leaves' LocalPreferences mirrors (ADR-0012).
+type SettingKey = keyof ViewSettings;
 
 export class PokedexSettingTab extends PluginSettingTab {
 	constructor(app: import("obsidian").App, private plugin: PokedexPlugin) {

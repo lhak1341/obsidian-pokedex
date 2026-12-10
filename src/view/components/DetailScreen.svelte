@@ -5,7 +5,7 @@
 	import { getAdjacentDexEntries } from "../../utils/dexNav";
 	import { nextEvolutionLevels } from "../../data/normalize";
 	import type { PokedexRepository } from "../../data/PokedexRepository";
-	import type { MoveDetail, PokedexTableRow, PluginSettings } from "../../data/types";
+	import type { MoveDetail, PokedexTableRow, ViewSettings } from "../../data/types";
 	import AbilitiesPanel from "./AbilitiesPanel.svelte";
 	import EvChips from "./EvChips.svelte";
 	import FavoriteToggle from "./FavoriteToggle.svelte";
@@ -51,7 +51,7 @@
 		repository: PokedexRepository;
 		id: number;
 		rows: PokedexTableRow[];
-		spriteStyle: PluginSettings["spriteStyle"];
+		spriteStyle: ViewSettings["spriteStyle"];
 		useTypeIcons: boolean;
 		activeGen: number;
 		// From the leaf width (PokedexApp's ResizeObserver, the same leaf the

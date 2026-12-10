@@ -521,19 +521,20 @@ export interface MegaFormDetail extends PortraitImageSource {
 	stats: StatBlock;
 }
 
-// The six flat font keys (fontHeading, fontHeadingCustom, …) are the shared
-// @lhak/style font-role settings.
-export interface PluginSettings extends FontRoleSettings {
+// The saved settings are two halves, saved two ways (CONTEXT.md "View
+// settings"). A new field goes in one of them, never on PluginSettings itself.
+export type PluginSettings = ViewSettings & LocalPreferenceValues;
+
+// The settings tab's half. Saved by PokedexPlugin.saveSettings, which hands
+// each open view a copy (PokedexView.refresh); the app, the view and the
+// settings tab's control keys see only this half. The six flat font keys
+// (fontHeading, fontHeadingCustom, …) are the shared @lhak/style font-role
+// settings.
+export interface ViewSettings extends FontRoleSettings {
 	enabledGenerations: number[];
 	spriteStyle: "official-artwork" | "home" | "sprite";
 	gridDensity: "compact" | "comfortable";
 	defaultSortColumn: "id" | "name";
-	// Field keys (src/utils/fields.ts) the user has chosen to show. Was
-	// `visibleColumns` before #22; hydrateSettings migrates the old key.
-	visibleFields: string[];
-	// Card view's own selection: the Tile Fields (TILE_FIELD_KEYS) its tile
-	// draws (ADR-0020). Seeded from visibleFields for an older data.json.
-	cardFields: string[];
 	useTypeIcons: boolean;
 	// Which generation's stats/moves/flavor text to prioritize for display,
 	// independent of enabledGenerations (which only controls which dex rows
@@ -542,20 +543,32 @@ export interface PluginSettings extends FontRoleSettings {
 	// to the latest supported generation's data wherever the active
 	// generation has nothing of its own for a given species.
 	activeGen: number;
-	// Table-row ids (PokedexTableRow.id, not dexNumber — a regional form's
-	// own row can be favorited independent of its base species) a user has
-	// starred. Saved through PokedexPlugin.preferences (ADR-0012), not the
-	// saveSettings path, which pushes a settings copy into every open view;
-	// so are visibleFields, cardFields and layoutByWidthClass.
-	favoritePokemonIds: number[];
 	// Makes every plugin transition instant (#26). styles.src.css does the same
 	// for the OS's prefers-reduced-motion (stricter than the kit, which keeps
 	// colour fades there), so this is for someone who wants it in Pokedex only.
 	reduceMotion: boolean;
+}
+
+// The preferences the browse and detail screens change in place. Saved
+// through PokedexPlugin.preferences (utils/localPreferences.ts, ADR-0012),
+// never saveSettings, and read only from that holder's subscription: a
+// settings copy never carries them in its type, so reading one off it fails
+// typecheck.
+export interface LocalPreferenceValues {
+	// Table-row ids (PokedexTableRow.id, not dexNumber — a regional form's
+	// own row can be favorited independent of its base species) a user has
+	// starred.
+	favoritePokemonIds: number[];
+	// Field keys (src/utils/fields.ts) the user has chosen to show. Was
+	// `visibleColumns` before #22; hydrateSettings migrates the old key.
+	visibleFields: string[];
+	// Card view's own selection: the Tile Fields (TILE_FIELD_KEYS) its tile
+	// draws (ADR-0020). Seeded from visibleFields for an older data.json.
+	cardFields: string[];
 	// The browse layout (table or Card view) each pane-width class last chose
-	// (#27, utils/browseLayout.ts). Saved through PokedexPlugin.preferences.
+	// (#27, utils/browseLayout.ts).
 	layoutByWidthClass: LayoutByWidthClass;
 	// Card view's tile size each pane-width class last chose (utils/cardView.ts,
-	// CONTEXT.md "Card size"). Saved through PokedexPlugin.preferences.
+	// CONTEXT.md "Card size").
 	cardSizeByWidthClass: CardSizeByWidthClass;
 }

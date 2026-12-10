@@ -2,7 +2,7 @@ import { applyFontRoles } from "@lhak/style/obsidian-helpers";
 import { type Events, ItemView, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import { mount, unmount } from "svelte";
 import type { PokedexRepository } from "../data/PokedexRepository";
-import type { PluginSettings } from "../data/types";
+import type { ViewSettings } from "../data/types";
 import type { LocalPreferences } from "../utils/localPreferences";
 import { resolveLeafHotkey } from "../utils/leafHotkeys";
 import { DetailNavigationState, type NavRecord, parseNavRecord, type ScrollInstruction } from "./DetailNavigationState";
@@ -15,7 +15,7 @@ export const VIEW_TYPE_POKEDEX = "pokedex-view";
 // PokedexApp's exported `show` and `applySettings` (see their comments).
 type MountedApp = {
 	show: (record: NavRecord) => ScrollInstruction;
-	applySettings: (settings: PluginSettings) => void;
+	applySettings: (settings: ViewSettings) => void;
 };
 
 // Not in obsidian.d.ts: the leaf's own back/forward stack, the one the tab
@@ -49,7 +49,7 @@ export class PokedexView extends ItemView {
 	constructor(
 		leaf: WorkspaceLeaf,
 		private repository: PokedexRepository,
-		private getSettings: () => PluginSettings,
+		private getSettings: () => ViewSettings,
 		private preferences: LocalPreferences,
 	) {
 		super(leaf);

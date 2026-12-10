@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PluginSettings, PokedexEntry, PortraitImageSource } from "../../data/types";
+	import type { PokedexEntry, PortraitImageSource, ViewSettings } from "../../data/types";
 	import { formatPokemonDisplayName } from "../../utils/pokemonDisplay";
 	import { resolvePortrait, resolvePortraitScale } from "../../utils/portrait";
 	import { onDestroy } from "svelte";
@@ -47,7 +47,7 @@
 		// by VarietyToggleState) — chosen once in DetailScreen.
 		portraitSource: PortraitImageSource;
 		portraitUri: string | null;
-		spriteStyle: PluginSettings["spriteStyle"];
+		spriteStyle: ViewSettings["spriteStyle"];
 		showShiny: boolean;
 		onToggleShiny: () => void;
 		activeMegaKey: string | null;

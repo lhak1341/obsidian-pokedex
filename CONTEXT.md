@@ -163,3 +163,7 @@ The enlarged image of a Pokemon: the table sprite's preview and the detail portr
 ## Visible band
 
 The on-screen band an Info popover or Art preview may use: the scroller's rect, within its own window. A popover with too little room below the target inside it opens above; an Art preview's centre is clamped into it. It ends at the scroller's edge, not the window's: a leaf in the top half of a split has a band that stops mid-window. Read by `visibleBand` (`view/domPosition.ts`); the rules are in `utils/overlayPosition.ts`.
+
+## View settings
+
+The settings the settings tab changes: enabled generations, Active Gen, sprite style, grid density, default sort column, type icons, fonts, Reduce motion. Saved by `saveSettings`, which hands each open leaf a copy (`PokedexView.refresh` → `applySettings`); nothing remounts. The other half of the saved settings is the Local preferences (favourites, both Fields selections, layout and Card size per width class), which the browse and detail screens change in place and every leaf mirrors live from one shared holder (`LocalPreferences`, ADR-0012), never from a copy. In code, `ViewSettings` and `LocalPreferenceValues` (`src/data/types.ts`); `PluginSettings` is both, and only the code that owns the stored object (`main.ts`, `hydrateSettings`, `DEFAULT_SETTINGS`) takes it whole.

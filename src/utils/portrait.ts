@@ -1,4 +1,4 @@
-import type { PluginSettings, PortraitImageSource } from "../data/types";
+import type { ViewSettings, PortraitImageSource } from "../data/types";
 
 // Falls back to the regular shiny sprite when spriteStyle is
 // "official-artwork" but that particular render has no shiny artwork on
@@ -6,17 +6,17 @@ import type { PluginSettings, PortraitImageSource } from "../data/types";
 // artwork-styled.
 // "home" reads the same large-render fields: the repository fills them with
 // whichever render the style asked for (imageSet.ts, largeImageSuffixes).
-function isLargeRender(style: PluginSettings["spriteStyle"]): boolean {
+function isLargeRender(style: ViewSettings["spriteStyle"]): boolean {
 	return style !== "sprite";
 }
 
-function shinyPortrait(source: PortraitImageSource, style: PluginSettings["spriteStyle"]): string | null {
+function shinyPortrait(source: PortraitImageSource, style: ViewSettings["spriteStyle"]): string | null {
 	return isLargeRender(style)
 		? source.shinyArtworkDataUri ?? source.shinyDataUri ?? null
 		: source.shinyDataUri ?? null;
 }
 
-function basePortrait(source: PortraitImageSource, style: PluginSettings["spriteStyle"]): string | null {
+function basePortrait(source: PortraitImageSource, style: ViewSettings["spriteStyle"]): string | null {
 	return (isLargeRender(style) ? source.artworkDataUri : source.spriteDataUri) ??
 		source.spriteDataUri ??
 		null;
@@ -29,7 +29,7 @@ function basePortrait(source: PortraitImageSource, style: PluginSettings["sprite
 // when showShiny is on).
 export function resolvePortrait(
 	source: PortraitImageSource,
-	style: PluginSettings["spriteStyle"],
+	style: ViewSettings["spriteStyle"],
 	showShiny: boolean,
 ): string | null {
 	const base = basePortrait(source, style);
@@ -47,7 +47,7 @@ export function resolvePortrait(
 // previous scale": the view must not overwrite it. A rejected `measure`
 // propagates to the caller.
 export async function resolvePortraitScale(args: {
-	style: PluginSettings["spriteStyle"];
+	style: ViewSettings["spriteStyle"];
 	baseUri: string | null;
 	currentUri: string | null;
 	measure: (dataUri: string) => Promise<number>;
