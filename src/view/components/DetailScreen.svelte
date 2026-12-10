@@ -34,6 +34,7 @@
 	import { formatDexNumber, formatHeight, formatPokemonDisplayName, formatWeight } from "../../utils/pokemonDisplay";
 	import { romanNumeral } from "../../utils/romanNumeral";
 	import { shownDetailTab, tabsForBand, type DetailBand, type DetailTab } from "../../utils/detailBand";
+	import { DEFAULT_REMEMBERED_TABS, type RememberedTabs } from "../../utils/generationFallback";
 	import { VarietyToggleState, type VarietyToggleSnapshot } from "../VarietyToggleState";
 
 	// True game ceilings (unlike StatBars' MAX_STAT, not compressed) —
@@ -102,6 +103,16 @@
 	const tabs = $derived(tabsForBand(band));
 	const shownTab = $derived(shownDetailTab(selectedTab, band));
 
+	// The Remembered tabs (CONTEXT.md): move method, move game, flavor
+	// version. Held here rather than in MoveBrowser/FlavorTextPanel because
+	// both panels are unmounted on every prev/next load (the loading branch
+	// below) and every phone or rail tab switch; like selectedTab, they outlive
+	// those and reset only with this screen, on a return to the list.
+	let remembered = $state<RememberedTabs>({ ...DEFAULT_REMEMBERED_TABS });
+	function remember(patch: Partial<RememberedTabs>) {
+		remembered = { ...remembered, ...patch };
+	}
+
 	// Reset per-entry (see startLoad below) so switching Pokemon never
 	// leaves a previous one's shiny toggle silently applied.
 	let showShiny = $state(false);
@@ -115,7 +126,7 @@
 	// one move at a time (not part of entryLoad's wholesale mirror, since
 	// DetailLoadState.load() already fetches the whole movepool up front),
 	// and passed down to MoveBrowser as a read-only snapshot; MoveBrowser
-	// owns its own tab-selection state but never triggers a fetch itself.
+	// takes its tabs from `remembered` below and never triggers a fetch itself.
 	let moveDetails = $state<Record<string, MoveDetail>>({});
 
 	// Owns which Mega/Gigantamax variety (if any) is currently displayed and
@@ -423,7 +434,7 @@
 			{/snippet}
 
 			{#snippet flavor()}
-				<FlavorTextPanel flavorTexts={entry.flavorTexts} {activeGen} />
+				<FlavorTextPanel flavorTexts={entry.flavorTexts} {activeGen} {remembered} onRemember={remember} />
 			{/snippet}
 
 			{#snippet evolution(compact: boolean)}
@@ -503,7 +514,7 @@
 
 			{#snippet moves()}
 				<section class="panel moves-panel">
-					<MoveBrowser moves={entry.moves} {moveDetails} {useTypeIcons} {evolvesAtLevels} {activeGen} />
+					<MoveBrowser moves={entry.moves} {moveDetails} {useTypeIcons} {evolvesAtLevels} {activeGen} {remembered} onRemember={remember} />
 				</section>
 			{/snippet}
 

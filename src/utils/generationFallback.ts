@@ -21,6 +21,23 @@ export interface ResolvedTabs<T> {
 	selectedIndex: number;
 }
 
+// The three Remembered tab keys (CONTEXT.md "Remembered tab"). DetailScreen
+// owns them, next to its own selectedTab, so they outlive every remount of
+// MoveBrowser and FlavorTextPanel (each prev/next load and each phone or rail
+// tab switch unmounts both); the panels only resolve them and report a pick.
+export interface RememberedTabs {
+	moveMethod: string;
+	moveVersion: string;
+	flavorVersion: string;
+}
+
+// A fresh detail screen's keys. "" picks the first flavor tab the entry has.
+export const DEFAULT_REMEMBERED_TABS: RememberedTabs = {
+	moveMethod: "level-up",
+	moveVersion: "firered-leafgreen",
+	flavorVersion: "",
+};
+
 // The Remembered tab rule on its own: the remembered key when `tabs` has
 // it, else the first tab (null, index 0, when `tabs` is empty). The
 // remembered key itself is the caller's and is never rewritten here, so a

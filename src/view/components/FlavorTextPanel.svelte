@@ -1,18 +1,20 @@
 <script lang="ts">
 	import { FLAVOR_TEXT_TABS_BY_GEN } from "../../data/constants";
-	import { resolveTabsForGen } from "../../utils/generationFallback";
+	import { resolveTabsForGen, type RememberedTabs } from "../../utils/generationFallback";
 	import Icon from "./Icon.svelte";
 
-	let { flavorTexts, activeGen }: { flavorTexts: Record<string, string>; activeGen: number } = $props();
-
-	// Not reset on id change (this component instance persists across
-	// Pokemon navigation — see DetailScreen, which doesn't remount this
-	// panel when `id` changes, only when entry itself becomes null) — stays
-	// on e.g. "Emerald" while browsing several Pokemon, and also survives an
-	// Active Gen switch. Falls back to the first tab this entry actually has
-	// data for (see flavorTabs) if the remembered key isn't among them, so
-	// this never needs a null case.
-	let activeFlavorVersion = $state<string>("");
+	// The remembered flavor version is DetailScreen's (see RememberedTabs):
+	// this panel is unmounted on every prev/next load and every phone tab
+	// switch, so it keeps no tab state of its own. It stays on e.g. "Emerald"
+	// while browsing several Pokemon and across an Active Gen switch, and falls
+	// back to the first tab this entry has data for (see flavorTabs) when the
+	// remembered key isn't among them, so it never needs a null case.
+	let { flavorTexts, activeGen, remembered, onRemember }: {
+		flavorTexts: Record<string, string>;
+		activeGen: number;
+		remembered: RememberedTabs;
+		onRemember: (patch: Partial<RememberedTabs>) => void;
+	} = $props();
 
 	// Tabs for the active generation that this species actually has flavor
 	// text for (a cache written before a tab existed can be missing one
@@ -22,7 +24,7 @@
 	// Active Gen set to Gen 3, which has no data for it at all), see
 	// resolveTabsForGen.
 	const resolvedFlavor = $derived.by(() =>
-		resolveTabsForGen(FLAVOR_TEXT_TABS_BY_GEN, activeGen, (tab) => !!flavorTexts[tab.key], activeFlavorVersion),
+		resolveTabsForGen(FLAVOR_TEXT_TABS_BY_GEN, activeGen, (tab) => !!flavorTexts[tab.key], remembered.flavorVersion),
 	);
 	const flavorTabs = $derived(resolvedFlavor.tabs);
 	const activeFlavorIndex = $derived(resolvedFlavor.selectedIndex);
@@ -32,7 +34,7 @@
 	function cycleFlavorVersion(direction: 1 | -1) {
 		if (flavorTabs.length === 0) return;
 		const nextIndex = (activeFlavorIndex + direction + flavorTabs.length) % flavorTabs.length;
-		activeFlavorVersion = flavorTabs[nextIndex].key;
+		onRemember({ flavorVersion: flavorTabs[nextIndex].key });
 	}
 </script>
 

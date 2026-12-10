@@ -2,11 +2,12 @@
 	import type { MoveDetail, MoveEntry } from "../../data/types";
 	import { createInfoPopover } from "../infoPopover.svelte";
 	import { getScroller, watchSize } from "../viewportWatch";
+	import type { RememberedTabs } from "../../utils/generationFallback";
 	import { resolveMoveView } from "../../utils/moveRows";
 	import InfoPopoverBox from "./InfoPopoverBox.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
 
-	let { moves, moveDetails, useTypeIcons, evolvesAtLevels, activeGen }: {
+	let { moves, moveDetails, useTypeIcons, evolvesAtLevels, activeGen, remembered, onRemember }: {
 		moves: MoveEntry[];
 		moveDetails: Record<string, MoveDetail>;
 		useTypeIcons: boolean;
@@ -15,6 +16,13 @@
 		// member or an item/trade-driven evolution (no level to show).
 		evolvesAtLevels: number[];
 		activeGen: number;
+		// The remembered method and game, owned by DetailScreen (see
+		// RememberedTabs): this panel is unmounted on every prev/next load and
+		// every phone or rail tab switch, so it keeps no tab state of its own.
+		// resolveMoveView shows a remembered key when this entry/generation has
+		// it, else the first tab, and never rewrites it.
+		remembered: RememberedTabs;
+		onRemember: (patch: Partial<RememberedTabs>) => void;
 	} = $props();
 
 	// Unlike AbilitiesPanel's popover, no fetch-on-hover/loading state here —
@@ -23,18 +31,8 @@
 	// the time a row can be hovered.
 	const popover = createInfoPopover();
 
-	// Not reset on id change (this component instance persists across
-	// Pokemon navigation — see DetailScreen, which doesn't remount this
-	// panel when `id` changes, only when entry itself becomes null) — lets
-	// a user stay on e.g. "Machine" while browsing several Pokemon.
-	let activeMoveMethod = $state<string>("level-up");
-	// Remembered raw key (not derived from any one generation's tab set) —
-	// resolveMoveView shows it when this entry/generation has the game,
-	// else the first one, and never rewrites it.
-	let activeMoveVersion = $state<string>("firered-leafgreen");
-
 	const view = $derived(
-		resolveMoveView(moves, activeGen, { version: activeMoveVersion, method: activeMoveMethod }, evolvesAtLevels),
+		resolveMoveView(moves, activeGen, { version: remembered.moveVersion, method: remembered.moveMethod }, evolvesAtLevels),
 	);
 
 	// In the phone band the list under the method tabs is at least one
@@ -70,7 +68,7 @@ identity rail from 760px and a column from 1100px. -->
 					type="button"
 					class="move-tab"
 					class:active={view.version === tab.key}
-					onclick={() => (activeMoveVersion = tab.key)}
+					onclick={() => onRemember({ moveVersion: tab.key })}
 				>
 					{tab.label}
 				</button>
@@ -86,7 +84,7 @@ identity rail from 760px and a column from 1100px. -->
 					type="button"
 					class="move-tab"
 					class:active={view.method === tab.key}
-					onclick={() => (activeMoveMethod = tab.key)}
+					onclick={() => onRemember({ moveMethod: tab.key })}
 				>
 					{tab.label}
 				</button>

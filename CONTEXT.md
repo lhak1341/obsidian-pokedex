@@ -12,7 +12,7 @@ Not the same rule as `resolveStatsForGen` in `src/utils/stats.ts`, despite the s
 
 ## Remembered tab
 
-A tab choice kept across navigation and Active Gen switches (move version, move method, flavor-text version). A view shows the remembered tab when it has it, else its first tab; the choice itself is never overwritten, so a later view that has the tab again shows it again. `pickRemembered` in `src/utils/generationFallback.ts`, used by `resolveTabsForGen` and by `resolveMoveView` for move method tabs, the one Remembered tab with no Generation fallback (Champions teaches only by Train, so it opens there whatever is remembered).
+A tab choice kept across navigation and Active Gen switches (move version, move method, flavor-text version). Navigation here is a move between Pokémon on the detail screen (prev/next, the evolution chain, Quick Search), plus a band or detail tab switch; a return to the list resets the choices, as it does the detail tab. `DetailScreen` owns the keys (`RememberedTabs`, `src/utils/generationFallback.ts`) because `MoveBrowser` and `FlavorTextPanel` are unmounted on each of those moves; the panels only resolve them and report a pick. A view shows the remembered tab when it has it, else its first tab; the choice itself is never overwritten, so a later view that has the tab again shows it again. `pickRemembered` in `src/utils/generationFallback.ts`, used by `resolveTabsForGen` and by `resolveMoveView` for move method tabs, the one Remembered tab with no Generation fallback (Champions teaches only by Train, so it opens there whatever is remembered).
 
 ## Quick jump
 
