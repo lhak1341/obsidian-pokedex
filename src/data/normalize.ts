@@ -139,7 +139,9 @@ export function normalizeMoveDetail(raw: RawMove): MoveDetail {
 	return { type: raw.type.name, power: raw.power, accuracy: raw.accuracy, pp: raw.pp, description };
 }
 
-function idFromUrl(url: string): number {
+// A PokeAPI resource URL's trailing id (".../pokemon/10091/" -> 10091), 0
+// when it has none.
+export function idFromUrl(url: string): number {
 	const match = url.match(/\/(\d+)\/?$/);
 	return match ? Number(match[1]) : 0;
 }
@@ -1018,15 +1020,18 @@ export function normalizeEvYield(rawStats: RawPokemon["stats"]): EvYieldEntry[] 
 // currently knows about (see REGIONAL_FORMS) — unlike Mega, a match here
 // means a genuinely separate browsable row (see PokedexRepository's
 // fetchRow), not a same-row detail-page toggle, so this returns enough to
-// build one: `key` for the /pokemon/{key} fetch, `suffix` to thread into
+// build one: `id` for the /pokemon/{id} fetch and the form's one cache key
+// (from the variety's URL; a variety without one is left out), `key` (the
+// variety name) for its pokemon-form text, `suffix` to thread into
 // normalizeEvolutionChain's context, `label` for display.
 export function deriveRegionalForms(
 	species: RawSpecies,
-): { key: string; suffix: string; label: string }[] {
+): { key: string; id: number; suffix: string; label: string }[] {
 	return species.varieties.flatMap((v) => {
 		const suffix = extractFormSuffix(v.pokemon.name, species.name);
-		if (suffix === undefined || !(suffix in REGIONAL_FORMS)) return [];
-		return [{ key: v.pokemon.name, suffix, label: REGIONAL_FORMS[suffix].label }];
+		const id = idFromUrl(v.pokemon.url);
+		if (suffix === undefined || !(suffix in REGIONAL_FORMS) || id <= 0) return [];
+		return [{ key: v.pokemon.name, id, suffix, label: REGIONAL_FORMS[suffix].label }];
 	});
 }
 

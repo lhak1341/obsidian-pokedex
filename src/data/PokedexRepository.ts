@@ -24,6 +24,7 @@ import {
 	deriveGigantamaxForms,
 	deriveMegaForms,
 	deriveRegionalForms,
+	idFromUrl,
 	evolutionChainPredatesDefaults,
 	normalizeEvolutionChainForViewed,
 	resolveEvolutionVarietyIds,
@@ -155,12 +156,11 @@ export class PokedexRepository {
 	// common, and without this, each of those re-reads and
 	// re-parses the same ~400 files from disk even though
 	// nothing on disk changed since the last read a moment ago.
+	// Keyed by PokeAPI's numeric pokemon id, regional forms included (Alolan
+	// Rattata is 10091, read from its species' variety URL by
+	// deriveRegionalForms): one key per pokemon, so the table load, the Entry
+	// load and cacheRange all read and write the same record and sprite.
 	private pokemonMemCache = new Map<number, StoredPokemon>();
-	// Regional-form varieties (e.g. "rattata-alola") are fetched by PokeAPI
-	// *name*, not a numeric dex id — a separate cache/map so a variety name
-	// can never collide with a numeric pokemonMemCache key, and so
-	// `pokemon/{name}.json` and `pokemon/{id}.json` stay distinct disk paths.
-	private pokemonVariantMemCache = new Map<string, StoredPokemon>();
 	private speciesMemCache = new Map<number, RawSpecies>();
 	private evolutionChainMemCache = new Map<string, RawEvolutionChain>();
 	private imageMemCache: ImageMemory;
@@ -282,14 +282,10 @@ export class PokedexRepository {
 		}
 	}
 
-	// Shared fetch/isStale logic behind getOrFetchPokemon (numeric id)
-	// and getOrFetchPokemonVariant (name) below — both fetch the exact same
-	// /pokemon/{idOrName} shape and need the exact same projection/self-heal
-	// treatment, just keyed differently.
-	private async fetchStoredPokemon(idOrName: number | string): Promise<StoredPokemon> {
+	private async fetchStoredPokemon(id: number): Promise<StoredPokemon> {
 		// See toStoredPokemon: moves cut to the version groups shown and the
 		// three fields read, before the record is written or held in memory.
-		return toStoredPokemon(await this.client.fetchPokemon(idOrName));
+		return toStoredPokemon(await this.client.fetchPokemon(id));
 	}
 	// held_items and the version groups moves were cut to are both data a
 	// cached record can lack and no local transform can supply (unlike a
@@ -308,17 +304,6 @@ export class PokedexRepository {
 			id,
 			pokemonPath(id),
 			() => this.fetchStoredPokemon(id),
-			undefined,
-			(cached) => this.pokemonIsStale(cached),
-		);
-	}
-
-	private async getOrFetchPokemonVariant(name: string): Promise<StoredPokemon> {
-		return this.getOrFetch(
-			this.pokemonVariantMemCache,
-			name,
-			pokemonPath(name),
-			() => this.fetchStoredPokemon(name),
 			undefined,
 			(cached) => this.pokemonIsStale(cached),
 		);
@@ -697,19 +682,16 @@ export class PokedexRepository {
 			if (!cachedSpecies) continue;
 			for (const form of deriveRegionalForms(cachedSpecies)) {
 				if (REGIONAL_FORMS[form.suffix].generationId !== generation.id) continue;
-				// Two independent cache entries per variant — the name-keyed one
-				// table-load writes (getOrFetchPokemonVariant) and the
-				// numeric-id-keyed one the detail view writes (getOrFetchPokemon)
-				// — see this repo's CLAUDE.md cache-duplication gotcha. Read the
-				// name-keyed file first to learn the variant's own numeric id
-				// before removing it out from under itself.
-				const cachedVariant = await this.cache.readJson<StoredPokemon>(pokemonPath(form.key));
-				await this.evictPokemonAssets(this.pokemonVariantMemCache, form.key);
+				// One key per variant, its numeric id from the species' variety
+				// URL, so nothing has to be read before it is removed.
+				await this.evictPokemonAssets(this.pokemonMemCache, form.id);
 				this.formFlavorTextMemCache.delete(form.key);
 				await this.cache.remove(pokemonFormPath(form.key));
-				if (cachedVariant) {
-					await this.evictPokemonAssets(this.pokemonMemCache, cachedVariant.id);
-				}
+				// A store written before regional forms took one key also holds
+				// the table load's name-keyed copies (pokemon/rattata-alola.json
+				// and its images): removed here, never read.
+				await this.cache.remove(pokemonPath(form.key));
+				await this.evictImages(form.key);
 			}
 		}
 
@@ -812,7 +794,6 @@ export class PokedexRepository {
 	// the same window and it hasn't mattered.
 	async clearAll(): Promise<void> {
 		this.pokemonMemCache.clear();
-		this.pokemonVariantMemCache.clear();
 		this.speciesMemCache.clear();
 		this.formFlavorTextMemCache.clear();
 		this.evolutionChainMemCache.clear();
@@ -960,8 +941,8 @@ export class PokedexRepository {
 
 			for (const form of deriveRegionalForms(species)) {
 				try {
-					const formPokemon = await this.getOrFetchPokemonVariant(form.key);
-					const formSprite = await this.getOrFetchImage(formPokemon.sprites.front_default, form.key, "sprite");
+					const formPokemon = await this.getOrFetchPokemon(form.id);
+					const formSprite = await this.getOrFetchImage(formPokemon.sprites.front_default, form.id, "sprite");
 					builtRows.push(toTableRow(formPokemon, species, formSprite));
 				} catch {
 					// skip this one regional variant; the base row above is unaffected
@@ -1087,8 +1068,9 @@ export class PokedexRepository {
 
 	// Everything the detail view needs that's already sitting in mem cache by
 	// the time a row is clickable — pokemon + species were fetched for every
-	// visible row during the table load, and the sprite is the same file the
-	// table already showed. Resolves near-instantly; see entryExtras for
+	// row during the table load (a regional form's under the same numeric id
+	// this reads), and the sprite is the same file the table already showed.
+	// Resolves near-instantly; see entryExtras for
 	// the actually-slow, never-cached-until-now parts (evolution chain,
 	// official artwork, shiny) that the detail view was previously blocking on
 	// before showing anything at all.
@@ -1119,10 +1101,10 @@ export class PokedexRepository {
 				// its own) is a miss rather than a 404 fetch. A chain species
 				// outside the browsed range is a real fetch, so prefetch stores it.
 				async (dexNumber) =>
-					(await this.getOrFetchSpecies(dexNumber)).varieties.map((v) => ({
-						name: v.pokemon.name,
-						id: Number(/\/(\d+)\/?$/.exec(v.pokemon.url)?.[1]),
-					})),
+					(await this.getOrFetchSpecies(dexNumber)).varieties.flatMap((v) => {
+						const varietyId = idFromUrl(v.pokemon.url);
+						return varietyId > 0 ? [{ name: v.pokemon.name, id: varietyId }] : [];
+					}),
 			);
 		} catch {
 			evolutionChain = null; // non-fatal: detail view still renders without it

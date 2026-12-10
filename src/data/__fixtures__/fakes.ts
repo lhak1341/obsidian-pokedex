@@ -92,11 +92,14 @@ export class FakePokeApiClient extends PokeApiClient {
 	failImage = false;
 	failAbility = false;
 	failMoves = new Set<string>();
-	// Name-keyed fetches (Mega/regional-form varieties, e.g. "rattata-alola")
+	// Name-keyed fetches (Mega/Gigantamax varieties, e.g. "charizard-mega-x")
 	// go through here instead of the numeric-id branch below — a test
 	// populates this directly with whatever RawPokemon it wants that name to
 	// resolve to, rather than this fake trying to synthesize one generically.
 	variantPokemon = new Map<string, RawPokemon>();
+	// A numeric id that must answer as a pokemon of its own (a regional form,
+	// e.g. 10091 for Alolan Rattata) rather than as the bulbasaur fixture.
+	pokemonById = new Map<number, RawPokemon>();
 
 	fetchPokemon = vi.fn(async (idOrName: number | string): Promise<RawPokemon> => {
 		if (typeof idOrName === "string") {
@@ -106,7 +109,7 @@ export class FakePokeApiClient extends PokeApiClient {
 		}
 		const id = idOrName;
 		if (this.failIds.has(id)) throw new Error(`fake failure fetching pokemon ${id}`);
-		return { ...(bulbasaur as unknown as RawPokemon), id };
+		return this.pokemonById.get(id) ?? { ...(bulbasaur as unknown as RawPokemon), id };
 	});
 
 	fetchSpecies = vi.fn(async (idOrName: number | string): Promise<RawSpecies> => {

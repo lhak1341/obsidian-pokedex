@@ -223,7 +223,7 @@ describe("PokedexRepository", () => {
 			name: "rattata",
 			varieties: [
 				{ is_default: true, pokemon: { name: "rattata", url: "" } },
-				{ is_default: false, pokemon: { name: "rattata-alola", url: "" } },
+				{ is_default: false, pokemon: { name: "rattata-alola", url: "https://pokeapi.co/api/v2/pokemon/10091/" } },
 			],
 		};
 		await cache.writeJson("species/19.json", rattataSpecies);
@@ -233,7 +233,7 @@ describe("PokedexRepository", () => {
 			name: "rattata",
 			species: { name: "rattata", url: "" },
 		}));
-		client.variantPokemon.set("rattata-alola", {
+		client.pokemonById.set(10091, {
 			...(bulbasaur as unknown as RawPokemon),
 			id: 10091,
 			name: "rattata-alola",
@@ -253,14 +253,14 @@ describe("PokedexRepository", () => {
 	});
 
 	it("skips a failed regional-form variant without dropping the base row", async () => {
-		const { cache, repository } = makeRepository();
+		const { client, cache, repository } = makeRepository();
 		const rattataSpecies: RawSpecies = {
 			...bulbasaurSpecies,
 			id: 19,
 			name: "rattata",
 			varieties: [
 				{ is_default: true, pokemon: { name: "rattata", url: "" } },
-				{ is_default: false, pokemon: { name: "rattata-alola", url: "" } },
+				{ is_default: false, pokemon: { name: "rattata-alola", url: "https://pokeapi.co/api/v2/pokemon/10091/" } },
 			],
 		};
 		await cache.writeJson("species/19.json", rattataSpecies);
@@ -270,8 +270,7 @@ describe("PokedexRepository", () => {
 			name: "rattata",
 			species: { name: "rattata", url: "" },
 		}));
-		// No client.variantPokemon entry set for "rattata-alola" -> the fake
-		// throws when fetchPokemon is called with that name.
+		client.failIds.add(10091);
 
 		const result = await repository.getTableRows({ start: 19, end: 19 });
 
@@ -291,14 +290,14 @@ describe("PokedexRepository", () => {
 			name: "rattata",
 			varieties: [
 				{ is_default: true, pokemon: { name: "rattata", url: "" } },
-				{ is_default: false, pokemon: { name: "rattata-alola", url: "" } },
+				{ is_default: false, pokemon: { name: "rattata-alola", url: "https://pokeapi.co/api/v2/pokemon/10091/" } },
 			],
 		};
-		client.variantPokemon.set("rattata-alola", {
+		client.pokemonById.set(10091, {
 			...(bulbasaur as unknown as RawPokemon),
 			id: 10091,
 			name: "rattata-alola",
-			species: { name: "rattata", url: "" },
+			species: { name: "rattata", url: "https://pokeapi.co/api/v2/pokemon-species/19/" },
 		});
 		return Promise.all([
 			cache.writeJson("species/19.json", rattataSpecies),
@@ -370,24 +369,44 @@ describe("PokedexRepository", () => {
 
 		await repository.cacheRange({ id: 1, name: "Test Gen", start: 19, end: 19 }, "official-artwork");
 
-		// The extras stage for 10091 fetches by the variant's own NUMERIC id (a
-		// separate call from the name-keyed "rattata-alola" fetch the core
-		// phase already made) — confirms the extras phase reached beyond the
-		// static range ids to the row getTableRows actually discovered.
-		expect(client.fetchPokemon).toHaveBeenCalledWith(10091);
+		// The Entry load for 10091 reached beyond the static range ids to the
+		// row getTableRows discovered, and found the record the table load
+		// wrote: a regional form has one key, its numeric id, so it is fetched
+		// once and never by name.
+		expect(client.fetchPokemon.mock.calls.filter(([idOrName]) => idOrName === 10091)).toHaveLength(1);
+		expect(client.fetchPokemon).not.toHaveBeenCalledWith("rattata-alola");
 		expect(await cache.readJson("pokemon/10091.json")).not.toBeNull();
+		expect(await cache.readJson("pokemon/rattata-alola.json")).toBeNull();
+	});
+
+	it("opens a regional row's detail core from what the table load stored, with no request", async () => {
+		const { client, cache } = makeRepository();
+		await setUpRattataWithAlolanForm(client, cache);
+		await new PokedexRepository(client, cache, { objectUrls: new RecordingObjectUrls() }).getTableRows({ start: 19, end: 19 });
+		client.fetchPokemon.mockClear();
+		client.fetchSpecies.mockClear();
+		client.fetchImageBinary.mockClear();
+
+		// A second repository has no memory layer: only the store can answer.
+		const fresh = new PokedexRepository(client, cache, { objectUrls: new RecordingObjectUrls() });
+		const alolan = await coreOf(fresh, 10091);
+
+		expect(alolan.id).toBe(10091);
+		expect(client.fetchPokemon).not.toHaveBeenCalled();
+		expect(client.fetchSpecies).not.toHaveBeenCalled();
+		expect(client.fetchImageBinary).not.toHaveBeenCalled();
 	});
 
 	it("clearRange evicts a discovered regional-form row's cache entries when the variant's OWN generation matches, even when its base dex id sits outside the range being cleared", async () => {
 		const { client, cache, repository } = makeRepository();
 		await setUpRattataWithAlolanForm(client, cache);
-		// Populate both cache entities the way real usage would: the
-		// name-keyed file (table load) and the numeric-id-keyed one (a detail-
-		// view visit) — see this repo's CLAUDE.md cache-duplication gotcha.
 		await repository.getTableRows({ start: 19, end: 19 });
 		await extrasOf(repository, 10091, "official-artwork");
-		expect(await cache.readJson("pokemon/rattata-alola.json")).not.toBeNull();
 		expect(await cache.readJson("pokemon/10091.json")).not.toBeNull();
+		// A store written before regional forms took one key still holds the
+		// name-keyed copies; clearRange removes those too.
+		await cache.writeJson("pokemon/rattata-alola.json", {});
+		await cache.writeBinary("images/rattata-alola-sprite.png", new ArrayBuffer(4));
 
 		// "alola" is REGIONAL_FORMS-tagged generationId 7 (see constants.ts).
 		// Gen 7's REAL range (722-809) never reaches dex #19 — this is the
@@ -396,7 +415,9 @@ describe("PokedexRepository", () => {
 		await repository.clearRange({ id: 7, name: "Test Gen 7", start: 722, end: 809 });
 
 		expect(await cache.readJson("pokemon/rattata-alola.json")).toBeNull();
+		expect(await cache.exists("images/rattata-alola-sprite.png")).toBe(false);
 		expect(await cache.readJson("pokemon/10091.json")).toBeNull();
+		expect(await cache.exists("images/10091-sprite.png")).toBe(false);
 		// Dex #19 itself is outside this range, so its own base entry survives.
 		expect(await cache.readJson("pokemon/19.json")).not.toBeNull();
 		expect(await cache.readJson("species/19.json")).not.toBeNull();
@@ -413,8 +434,8 @@ describe("PokedexRepository", () => {
 		// variant that actually belongs to a different generation.
 		await repository.clearRange({ id: 1, name: "Test Gen 1", start: 1, end: 151 });
 
-		expect(await cache.readJson("pokemon/rattata-alola.json")).not.toBeNull();
 		expect(await cache.readJson("pokemon/10091.json")).not.toBeNull();
+		expect(await cache.exists("images/10091-sprite.png")).toBe(true);
 		// The base species/id itself is still in-range and still evicted.
 		expect(await cache.readJson("pokemon/19.json")).toBeNull();
 		expect(await cache.readJson("species/19.json")).toBeNull();

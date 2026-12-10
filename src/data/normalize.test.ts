@@ -1399,7 +1399,7 @@ describe("deriveRegionalForms", () => {
 			name,
 			varieties: [
 				{ is_default: true, pokemon: { name, url: "" } },
-				...varietyNames.map((n) => ({ is_default: false, pokemon: { name: n, url: "" } })),
+				...varietyNames.map((n, i) => ({ is_default: false, pokemon: { name: n, url: `https://pokeapi.co/api/v2/pokemon/${10091 + i}/` } })),
 			],
 		} as unknown as RawSpecies;
 	}
@@ -1410,8 +1410,16 @@ describe("deriveRegionalForms", () => {
 
 	it("labels an Alolan variety", () => {
 		expect(deriveRegionalForms(speciesWithVarieties("rattata", ["rattata-alola"]))).toEqual([
-			{ key: "rattata-alola", suffix: "alola", label: "Alolan" },
+			{ key: "rattata-alola", id: 10091, suffix: "alola", label: "Alolan" },
 		]);
+	});
+
+	// The id is the form's one cache key (pokemon/{id}.json), so a variety
+	// whose URL carries none can't be loaded and is left out.
+	it("skips a variety whose URL has no pokemon id", () => {
+		const species = speciesWithVarieties("rattata", ["rattata-alola"]);
+		species.varieties[1].pokemon.url = "";
+		expect(deriveRegionalForms(species)).toEqual([]);
 	});
 
 	// "raticate-totem-alola" ends with "-alola" but its real suffix (the
@@ -1420,7 +1428,7 @@ describe("deriveRegionalForms", () => {
 	// unplayable variant.
 	it("excludes a Totem variant despite it ending in the same suffix string", () => {
 		expect(deriveRegionalForms(speciesWithVarieties("raticate", ["raticate-alola", "raticate-totem-alola"]))).toEqual([
-			{ key: "raticate-alola", suffix: "alola", label: "Alolan" },
+			{ key: "raticate-alola", id: 10091, suffix: "alola", label: "Alolan" },
 		]);
 	});
 });

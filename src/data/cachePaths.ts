@@ -5,10 +5,10 @@
 // is what ties the write sites to the delete side.
 export type ImageSuffix = "sprite" | "artwork" | "shiny" | "shiny-artwork" | "home" | "shiny-home";
 
-// idOrName covers both a numeric dex id (getOrFetchPokemon) and a PokeAPI
-// variety name (getOrFetchPokemonVariant's regional forms, getMegaForm's
-// varietyKey) — the template output doesn't care which, only the mem-cache
-// layer (pokemonMemCache vs pokemonVariantMemCache) needs them kept apart.
+// idOrName covers both a numeric pokemon id (getOrFetchPokemon, regional
+// forms included) and a PokeAPI variety name (a Mega/Gigantamax form's
+// images, and the name-keyed regional-form files an older store still holds,
+// which clearRange removes).
 export function pokemonPath(idOrName: number | string): string {
 	return `pokemon/${idOrName}.json`;
 }

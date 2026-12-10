@@ -124,7 +124,7 @@ export class DetailLoadState {
 			// The order lives in the repository's detail-open plan (loadEntry),
 			// the same one cacheRange prefetches. Pokemon/species/sprite are
 			// already mem-cached from the table load that got the user to this
-			// row, so the core resolves almost instantly and renders before the
+			// row (a regional form's under the same numeric id), so the core resolves almost instantly and renders before the
 			// genuinely slow parts.
 			await this.repository.loadEntry(id, {
 				images: "hold",
