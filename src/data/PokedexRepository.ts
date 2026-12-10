@@ -388,7 +388,8 @@ export class PokedexRepository {
 	// Sprites stay resident (see ImageMemory): table rows, the hover preview
 	// and dex nav keep a sprite's URL for the whole view mount. The other
 	// suffixes are only held by the detail screen showing them, and go in the
-	// byte-bounded LRU.
+	// byte-bounded LRU. A clear forgets a path without revoking its URL
+	// (ADR-0028), so a view still showing it keeps loading it.
 	private async getOrFetchImage(url: string | null, key: number | string, suffix: ImageSuffix): Promise<string | null> {
 		if (!url) return null;
 		const relPath = imagePath(key, suffix);
@@ -779,7 +780,7 @@ export class PokedexRepository {
 
 	private async evictImages(key: number | string): Promise<void> {
 		for (const suffix of ALL_IMAGE_SUFFIXES) {
-			this.imageMemCache.delete(imagePath(key, suffix));
+			this.imageMemCache.forget(imagePath(key, suffix));
 			await this.cache.remove(imagePath(key, suffix));
 		}
 	}
@@ -791,13 +792,14 @@ export class PokedexRepository {
 	// the files never come back. A fetch already in flight when this runs
 	// isn't cancelled (emptying the in-flight maps only stops new callers
 	// joining it), so it can still write its file afterwards; clearRange has
-	// the same window and it hasn't mattered.
+	// the same window and it hasn't mattered. Like clearRange, it revokes no
+	// image URL (ADR-0028): open views keep showing what they were handed.
 	async clearAll(): Promise<void> {
 		this.pokemonMemCache.clear();
 		this.speciesMemCache.clear();
 		this.formFlavorTextMemCache.clear();
 		this.evolutionChainMemCache.clear();
-		this.imageMemCache.clear();
+		this.imageMemCache.forgetAll();
 		this.abilityDescriptionMemCache.clear();
 		this.itemDescriptionMemCache.clear();
 		this.moveDetailMemCache.clear();
@@ -806,6 +808,12 @@ export class PokedexRepository {
 		this.inFlight.clear();
 		this.imageInFlight.clear();
 		await this.cache.clear();
+	}
+
+	// The plugin's unload: revokes every image URL this repository made, the
+	// ones a clear forgot included (ADR-0028). No view is open by then.
+	dispose(): void {
+		this.imageMemCache.dispose();
 	}
 
 	// Every cached species id, discovered by listing the flat species/

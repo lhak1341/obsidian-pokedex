@@ -45,6 +45,11 @@ export default class PokedexPlugin extends Plugin {
 		this.addSettingTab(new PokedexSettingTab(this.app, this));
 	}
 
+	// Every Pokedex view is gone by now, so no <img> still needs a blob URL.
+	onunload(): void {
+		this.repository?.dispose();
+	}
+
 	private async removeSyncedCache(): Promise<void> {
 		const dirs = legacyDiskCacheDirs(this.app.vault.configDir, this.manifest);
 		if (await deleteLegacyDiskCache(this.app.vault.adapter, dirs)) new Notice(LEGACY_CACHE_NOTICE);

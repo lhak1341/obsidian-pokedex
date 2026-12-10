@@ -1000,6 +1000,7 @@ describe("PokedexRepository", () => {
 // Images held in memory are blob URLs. Artwork, shiny and shiny artwork sit in
 // an LRU bounded in bytes; sprites stay resident, since table rows keep their
 // sprite URL for the whole view mount and a revoked URL never loads again.
+// Only budget pressure and dispose revoke; a clear only forgets (ADR-0028).
 describe("PokedexRepository image memory", () => {
 	// The extras stage loads exactly the three budgeted images and no sprite.
 	function extrasUrls(extras: EntryExtras): string[] {
@@ -1047,27 +1048,70 @@ describe("PokedexRepository image memory", () => {
 		for (const row of rows) expect(objectUrls.live.has(row.spriteDataUri ?? "")).toBe(true);
 	});
 
-	it("clearAll revokes every live URL, sprites included", async () => {
-		const { objectUrls, repository } = makeRepository();
-		await repository.getTableRows({ start: 1, end: 3 });
+	// A clear forgets a path but revokes nothing (ADR-0028): a row, the hover
+	// preview or an open detail screen may still show the URL, and a revoked URL
+	// never loads in a new <img>, which a windowed layout makes on every scroll.
+	it("clearAll revokes no URL it handed out, and the next read makes a new one", async () => {
+		const { client, objectUrls, repository } = makeRepository();
+		const { rows } = await repository.getTableRows({ start: 1, end: 3 });
 		await extrasOf(repository, 2, "official-artwork");
-		expect(objectUrls.live.size).toBe(6);
+		const handedOut = [...objectUrls.live.keys()];
+		expect(handedOut).toHaveLength(6);
+		client.fetchImageBinary.mockClear();
 
 		await repository.clearAll();
 
-		expect(objectUrls.live.size).toBe(0);
+		for (const url of handedOut) expect(objectUrls.live.has(url)).toBe(true);
+		expect(objectUrls.revoke).not.toHaveBeenCalled();
+		const { rows: again } = await repository.getTableRows({ start: 1, end: 3 });
+		expect(client.fetchImageBinary).toHaveBeenCalled();
+		for (const [i, row] of again.entries()) {
+			expect(row.spriteDataUri).not.toBe(rows[i]?.spriteDataUri);
+			expect(repository.imagePathOf(row.spriteDataUri ?? "")).toBe(`images/${row.id}-sprite.png`);
+		}
 	});
 
-	it("clearRange revokes the URLs of the ids it clears and keeps the rest", async () => {
+	it("clearRange revokes no URL of the ids it clears, and forgets their paths", async () => {
 		const { objectUrls, repository } = makeRepository();
 		const { rows } = await repository.getTableRows({ start: 1, end: 2 });
 		const two = extrasUrls(await extrasOf(repository, 2, "official-artwork"));
-		const [one] = rows;
+		const [one, cleared] = rows;
 
 		await repository.clearRange({ id: 1, name: "Test Gen", start: 2, end: 2 });
 
-		expect([...objectUrls.live.keys()]).toEqual([one?.spriteDataUri]);
-		for (const url of [rows[1]?.spriteDataUri, ...two]) expect(objectUrls.log).toContain(`revoke ${url}`);
+		expect(objectUrls.revoke).not.toHaveBeenCalled();
+		for (const url of [cleared?.spriteDataUri, ...two]) {
+			expect(objectUrls.live.has(url ?? "")).toBe(true);
+			expect(repository.imagePathOf(url ?? "")).toBeNull();
+		}
+		expect(repository.imagePathOf(one?.spriteDataUri ?? "")).toBe("images/1-sprite.png");
+	});
+
+	it("still revokes a cleared budgeted image once the budget needs its room", async () => {
+		const { client, objectUrls, repository } = makeRepository(300);
+		client.imageSize = 100;
+		const two = extrasUrls(await extrasOf(repository, 2, "official-artwork"));
+		await repository.clearRange({ id: 1, name: "Test Gen", start: 2, end: 2 });
+		for (const url of two) expect(objectUrls.live.has(url)).toBe(true);
+
+		const three = extrasUrls(await extrasOf(repository, 3, "official-artwork"));
+
+		expect(objectUrls.peakLiveBytes).toBeLessThanOrEqual(300);
+		expect([...objectUrls.live.keys()].sort()).toEqual([...three].sort());
+		for (const url of two) expect(objectUrls.log).toContain(`revoke ${url}`);
+	});
+
+	it("dispose revokes every URL it handed out, sprites and cleared ones included", async () => {
+		const { objectUrls, repository } = makeRepository();
+		await repository.getTableRows({ start: 1, end: 3 });
+		await extrasOf(repository, 2, "official-artwork");
+		await repository.clearRange({ id: 1, name: "Test Gen", start: 2, end: 2 });
+		await repository.getTableRows({ start: 2, end: 2 });
+		expect(objectUrls.live.size).toBe(7);
+
+		repository.dispose();
+
+		expect(objectUrls.live.size).toBe(0);
 	});
 
 	// Mega/Gigantamax forms are cached as a whole record, unlike entries and
@@ -1156,7 +1200,7 @@ describe("PokedexRepository image memory", () => {
 		expect(urls).toContain([...objectUrls.live.keys()][0]);
 	});
 
-	it("leaves no URL behind when an image load spans clearAll and a second load of the same image", async () => {
+	it("dispose leaves no URL behind, even for an image load that spanned clearAll and a second load of the same image", async () => {
 		const { client, objectUrls, repository } = makeRepository();
 		let release = (): void => undefined;
 		const gate = new Promise<void>((resolve) => {
@@ -1175,7 +1219,7 @@ describe("PokedexRepository image memory", () => {
 		await vi.waitFor(() => expect(client.fetchImageBinary).toHaveBeenCalledTimes(6));
 		release();
 		await Promise.all([first, second]);
-		await repository.clearAll();
+		repository.dispose();
 
 		expect(objectUrls.live.size).toBe(0);
 	});

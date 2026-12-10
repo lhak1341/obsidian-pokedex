@@ -18,23 +18,29 @@ export const browserObjectUrls: ObjectUrls = {
 export const IMAGE_MEMORY_BUDGET_BYTES = 16 * 1024 * 1024;
 
 interface Held {
-	url: string;
+	// The cache path a read finds this URL under, or null once a clear forgot it.
+	path: string | null;
 	bytes: number;
 	budgeted: boolean;
 }
 
 // The session's in-memory images, as blob URLs over the bytes a CacheStore
-// returned. Keyed by cache path (`images/25-artwork.png`).
+// returned. Looked up by cache path (`images/25-artwork.png`).
 //
 // A budgeted image sits in an LRU bounded in bytes: making room evicts the
 // least recently used one and revokes its URL there and then. A resident one
-// (`budgeted: false`) is never evicted to make room, only by delete/clear —
-// the repository's call, since a revoked URL never loads again in a new <img>
-// (probed in Obsidian), so a URL a long-lived view keeps must stay resident.
+// (`budgeted: false`) is never evicted to make room. Revoking happens in two
+// places only, making room and dispose (ADR-0028): a revoked URL never loads
+// again in a new <img> (probed in Obsidian), and a long-lived view keeps the
+// URLs it was handed (table rows, the hover preview, dex nav, an open detail
+// screen whose panels remount). So a cache clear only forgets a path: the next
+// read makes a new URL, while the old one keeps loading and keeps its place
+// in the LRU, revoked by a later budget squeeze if budgeted, else at dispose.
 export class ImageMemory {
-	// Map order is recency: oldest first. get() moves a hit to the end.
+	// Every URL not yet revoked, by URL; Map order is recency, oldest first.
+	// get() moves a hit to the end.
 	private held = new Map<string, Held>();
-	private pathByUrl = new Map<string, string>();
+	private urlByPath = new Map<string, string>();
 	private budgetedBytes = 0;
 
 	constructor(
@@ -43,15 +49,16 @@ export class ImageMemory {
 	) {}
 
 	get(path: string): string | undefined {
-		const entry = this.held.get(path);
-		if (!entry) return undefined;
-		this.held.delete(path);
-		this.held.set(path, entry);
-		return entry.url;
+		const url = this.urlByPath.get(path);
+		const entry = url === undefined ? undefined : this.held.get(url);
+		if (url === undefined || !entry) return undefined;
+		this.held.delete(url);
+		this.held.set(url, entry);
+		return url;
 	}
 
 	has(path: string): boolean {
-		return this.held.has(path);
+		return this.urlByPath.has(path);
 	}
 
 	// Returns the URL to show. A path already held keeps its URL, since a
@@ -65,34 +72,51 @@ export class ImageMemory {
 		const bytes = buffer.byteLength;
 		if (budgeted) this.makeRoom(bytes);
 		const url = this.urls.create(new Blob([buffer], { type: mimeOf(path) }));
-		this.held.set(path, { url, bytes, budgeted });
-		this.pathByUrl.set(url, path);
+		this.held.set(url, { path, bytes, budgeted });
+		this.urlByPath.set(path, url);
 		if (budgeted) this.budgetedBytes += bytes;
 		return url;
 	}
 
 	private makeRoom(incoming: number): void {
-		for (const [path, entry] of this.held) {
+		for (const [url, entry] of this.held) {
 			if (this.budgetedBytes + incoming <= this.budgetBytes) return;
-			if (entry.budgeted) this.delete(path);
+			if (entry.budgeted) this.revoke(url);
 		}
 	}
 
-	delete(path: string): void {
-		const entry = this.held.get(path);
+	private revoke(url: string): void {
+		const entry = this.held.get(url);
 		if (!entry) return;
-		this.held.delete(path);
-		this.pathByUrl.delete(entry.url);
+		this.held.delete(url);
+		if (entry.path !== null) this.urlByPath.delete(entry.path);
 		if (entry.budgeted) this.budgetedBytes -= entry.bytes;
-		this.urls.revoke(entry.url);
+		this.urls.revoke(url);
 	}
 
-	clear(): void {
-		for (const path of [...this.held.keys()]) this.delete(path);
+	// A cache clear's half: the next read of this path misses and makes a new
+	// URL; the URL already handed out stays live (see the class comment).
+	forget(path: string): void {
+		const url = this.urlByPath.get(path);
+		if (url === undefined) return;
+		this.urlByPath.delete(path);
+		const entry = this.held.get(url);
+		if (entry) entry.path = null;
 	}
 
-	// The cache path behind a URL this memory handed out, while it is held.
+	forgetAll(): void {
+		for (const path of [...this.urlByPath.keys()]) this.forget(path);
+	}
+
+	// Revokes every URL still live, forgotten ones included. For the plugin's
+	// unload, once no view can show one.
+	dispose(): void {
+		for (const url of [...this.held.keys()]) this.revoke(url);
+	}
+
+	// The cache path behind a URL this memory handed out, while a read would
+	// still return that URL: null once revoked or forgotten.
 	pathOf(url: string): string | null {
-		return this.pathByUrl.get(url) ?? null;
+		return this.held.get(url)?.path ?? null;
 	}
 }
