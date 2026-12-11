@@ -22,12 +22,12 @@ Touch in emulation:
 
 ## iPhone (human, real vault)
 
-Vault: lhakZettel over iCloud. The phone receives the whole plugin cache (845 MB at last count, 428 MB of it iCloud conflict copies), so the first sync is slow.
+Vault: lhakZettel over iCloud. Only the plugin's own files sync: each device fills its own cache from PokeAPI (ADR-0011), so the phone's first load is a cold one.
 
 1. `bun run deploy` (the manifest ships `isDesktopOnly: false`).
 2. Wait for iCloud to deliver `.obsidian/plugins/pokedex/` to the phone (Files app → iCloud Drive → Obsidian → lhakZettel; the folder is hidden, so check the plugin appears under Settings → Community plugins instead). `obsidian-pokedex` (the old id) is in the synced `community-plugins.json`, so it loads on next app start.
 3. Inspector (**not yet done**: skipped in the first run, so no console or memory reading exists from a real device): iPhone Settings → Apps → Safari → Advanced → Web Inspector on; connect by cable; Mac Safari → Develop → <iPhone> → Obsidian (iOS 16.4+). Console, and Timelines → Memory for the warm-up/peak-memory fog.
-4. Open the Pokédex (command palette → "Open Pokedex"). Take a screenshot (side button + volume up) and AirDrop it to `temp/mobile-loop/iphone-table.png`. Done 2026-11-17: the plugin loads on the iPhone from lhakZettel, all 1082 rows from the synced cache.
+4. Open the Pokédex (command palette → "Open Pokedex"). Take a screenshot (side button + volume up) and AirDrop it to `temp/mobile-loop/iphone-table.png`. Done 2026-11-17: the plugin loads on the iPhone from lhakZettel, all 1082 rows, from the synced cache it still had then (before ADR-0011). A cold-cache first load on the phone is not recorded here.
 5. Touch checks carried from the Touch replacement for hover popovers ticket (**not yet done**: skipped in the first run, so every touch behaviour below is unverified on a real device):
    6. Long-press a table row and a Card view tile (#35): the favourites menu opens once, as a bottom sheet, with no iOS selection callout, and the tap that follows does not open the detail screen or tile panel. To see whether `contextmenu` also fires (inferred no on iOS; it must neither open a second menu nor close the first), Inspector console: `document.addEventListener('contextmenu', e => console.log('ctx', e.target), true)`.
    7. Tap an Info popover target: it opens once and does not flicker from the mouse events that follow the tap.

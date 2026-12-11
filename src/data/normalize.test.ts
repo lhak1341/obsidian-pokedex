@@ -247,7 +247,7 @@ describe("normalizeEvolutionChain", () => {
 	// Meowth-shaped: two evolution_details entries on the same evolves_to
 	// node, one for the regular line (Lv. 28), one form-divergent (Alolan,
 	// friendship) — verified live against the real Meowth evolution-chain
-	// response (see docs/multi-gen-expansion-plan.md Phase 4 log).
+	// response.
 	function evolutionDetail(overrides: Partial<RawEvolutionChainLink["evolution_details"][number]>) {
 		return {
 			min_level: null, trigger: null, item: null, min_happiness: null, time_of_day: "",

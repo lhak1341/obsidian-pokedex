@@ -1,6 +1,6 @@
 # Pokedex
 
-**Every Pokemon, Gen 1–9, inside Obsidian.** Browse, filter, and inspect the full National Dex (1082 entries, regional forms and Megas included) from a pane in your vault, powered by [PokeAPI](https://pokeapi.co/).
+**Every Pokemon, Gen 1–9, inside Obsidian.** Browse, filter, and inspect the full National Dex (1082 entries, regional forms included) from a pane in your vault, powered by [PokeAPI](https://pokeapi.co/).
 
 ![Card view in light and dark themes, split by a diagonal: sprite tiles tinted by type, with stat sparkbars underneath](docs/images/card-view.png)
 
