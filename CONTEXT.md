@@ -103,6 +103,14 @@ Not the same as Generation fallback: that rule picks a different generation's ta
 A row scoped to the Active Gen (`ActiveGenRow`, or `ActiveGen<T>` for a `PokedexEntry`): `stats` overlaid, and `heldItems` / `encounterLocations` in place of the `*AllGens` fields, holding the Active Gen's entries only. It has no `*AllGens` field, so a layout, Field, filter or sort that reads unscoped data fails typecheck. The browse screen scopes its rows once (`scopedRows` in `BrowseScreen.svelte`) and the table, Card view, Fields, Quirks, Traits, filter and sort all take Active Gen rows; the detail page scopes its entry once (`scopedEntry`). Memoized per source row, so the same row at the same Active Gen is the same object across streamed updates.
 
 
+## Shown game
+
+The version group whose moves the move table shows: its selected game tab, after Generation fallback (`resolveMoveView`'s `shownGen` names its generation). Data that belongs to a move row follows the Shown game, not Active Gen, because a move's values can change mid-generation (Platinum, Let's Go): the planned Category column (shown from Gen 4) and move values by era. Data that belongs to the Pokémon (typing, abilities, stats, EV yield) follows Active Gen. So switching the move table to another game tab changes the move rows' era and nothing else on the page.
+
+## Move category
+
+Whether a move is Physical, Special or Status. From Gen 4 each move has its own category; through Gen 3 a damaging move's category followed its type, so the move table shows Category only when the Shown game is Gen 4 or later. A Category exception is a game whose category for a move differs from PokeAPI's current one (Water Shuriken in X/Y and OR/AS, four moves in the Legends games).
+
 ## Filter group
 
 One of the eight groups the browse screen's FilterBar draws as a rail segment (or, on a Narrow pane, a section of the inline Filters panel): Type, Gen, Ability, Stats, Rarity, EV, Traits, Quirks, in `FILTER_GROUP_KEYS` order (`src/utils/filterGroups.ts`). Search and the favourites toggle are filters but not groups. Each group has a predicate (`GROUP_MATCHES`, `filterPokemon.ts`), a count (its badge; Stats has none) and its chrome (`GROUP_CHROME` in `FilterBar.svelte`), each a `Record` over the group's key, so a new group fails typecheck until it has all three (ADR-0027). Filters (n) counts the active groups.
