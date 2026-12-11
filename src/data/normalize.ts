@@ -10,11 +10,12 @@ import {
 	REGIONAL_FORMS,
 	resolveGenerationId,
 	VERSION_TO_GENERATION,
+	WRONG_PAST_EV_YIELDS,
 } from "./constants";
 import type { ImageBundle } from "./imageSet";
 import type {
+	DatedStats,
 	EvolutionNode,
-	EvYieldEntry,
 	GigantamaxFormDetail,
 	GigantamaxFormSummary,
 	MegaFormDetail,
@@ -50,15 +51,32 @@ export function sortBySlot<T extends { slot: number }>(items: readonly T[]): T[]
 	return [...items].sort((a, b) => a.slot - b.slot);
 }
 
-export function normalizeStats(rawStats: RawPokemon["stats"]): StatBlock {
-	const stats: StatBlock = {
-		hp: 0, attack: 0, defense: 0, specialAttack: 0, specialDefense: 0, speed: 0,
-	};
+function statValues(rawStats: RawPokemon["stats"], field: "base_stat" | "effort"): Partial<StatBlock> {
+	const values: Partial<StatBlock> = {};
 	for (const entry of rawStats) {
 		const key = STAT_KEY_MAP[entry.stat.name];
-		if (key) stats[key] = entry.base_stat;
+		if (key) values[key] = entry[field];
 	}
-	return stats;
+	return values;
+}
+
+// A pokemon's base stats ("base_stat") or EVs yielded ("effort"), today's and
+// dated. A past 0 is kept: it says the stat yielded nothing then. An entry with
+// none of the six stats is dropped, which is Gen 1's "special".
+export function normalizeDatedStats(
+	pokemon: Pick<RawPokemon, "stats" | "past_stats">,
+	field: "base_stat" | "effort",
+): DatedStats {
+	return {
+		current: {
+			hp: 0, attack: 0, defense: 0, specialAttack: 0, specialDefense: 0, speed: 0,
+			...statValues(pokemon.stats, field),
+		},
+		past: pokemon.past_stats
+			.map((entry) => ({ throughGen: idFromUrl(entry.generation.url), values: statValues(entry.stats, field) }))
+			.filter((entry) => Object.keys(entry.values).length > 0)
+			.sort((a, b) => a.throughGen - b.throughGen),
+	};
 }
 
 export function normalizeMoves(
@@ -1025,16 +1043,6 @@ export function normalizeHeldItemDetails(
 		.filter((h) => h.rarities.length > 0);
 }
 
-export function normalizeEvYield(rawStats: RawPokemon["stats"]): EvYieldEntry[] {
-	const yields: EvYieldEntry[] = [];
-	for (const entry of rawStats) {
-		if (entry.effort <= 0) continue;
-		const key = STAT_KEY_MAP[entry.stat.name];
-		if (key) yields.push({ stat: key, amount: entry.effort });
-	}
-	return yields;
-}
-
 // Regional-form varieties show up in species.varieties the same way Mega
 // ones do, exact-matching "{species}-{suffix}" for every suffix this app
 // currently knows about (see REGIONAL_FORMS) — unlike Mega, a match here
@@ -1118,14 +1126,14 @@ export function toGigantamaxFormDetail(images: ImageBundle): GigantamaxFormDetai
 // Mega (breeding, moves, evolution, flavor text) stays the base species'
 // own data, since Mega is a battle-only transform, not a distinct entry.
 export function toMegaFormDetail(
-	pokemon: Pick<RawPokemon, "types" | "abilities" | "stats">,
+	pokemon: Pick<RawPokemon, "types" | "abilities" | "stats" | "past_stats">,
 	images: ImageBundle,
 ): MegaFormDetail {
 	return {
 		types: sortBySlot(pokemon.types).map((t) => t.type.name),
 		abilities: sortBySlot(pokemon.abilities)
 			.map((a) => ({ name: a.ability.name, isHidden: a.is_hidden })),
-		stats: normalizeStats(pokemon.stats),
+		statsAllGens: normalizeDatedStats(pokemon, "base_stat"),
 		spriteDataUri: images.sprite,
 		artworkDataUri: images.artwork,
 		shinyDataUri: images.shiny,
@@ -1153,8 +1161,10 @@ export function toTableRow(
 		// how formLabel composes back in for the UI.
 		name: species.name,
 		types: sortBySlot(pokemon.types).map((t) => t.type.name),
-		stats: normalizeStats(pokemon.stats),
-		evYield: normalizeEvYield(pokemon.stats),
+		statsAllGens: normalizeDatedStats(pokemon, "base_stat"),
+		evYieldAllGens: normalizeDatedStats(
+			WRONG_PAST_EV_YIELDS.has(pokemon.name) ? { ...pokemon, past_stats: [] } : pokemon, "effort",
+		),
 		abilityNames: sortBySlot(pokemon.abilities).map((a) => a.ability.name),
 		levelUpMoveNames: [...new Set(
 			normalizeMoves(pokemon.moves)

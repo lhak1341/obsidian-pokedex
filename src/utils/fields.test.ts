@@ -57,12 +57,11 @@ describe("FIELDS", () => {
 	});
 
 	it("renders '-' for empty EV yield", () => {
-		expect(formatEvYield(makeRow({ evYield: [] }))).toBe("-");
+		expect(formatEvYield({ evYield: [] })).toBe("-");
 	});
 
 	it("renders EV yield entries with their stat labels, comma-joined", () => {
-		const row = makeRow({ evYield: [{ stat: "specialAttack", amount: 1 }, { stat: "hp", amount: 2 }] });
-		expect(formatEvYield(row)).toBe("1 SpA, 2 HP");
+		expect(formatEvYield({ evYield: [{ stat: "specialAttack", amount: 1 }, { stat: "hp", amount: 2 }] })).toBe("1 SpA, 2 HP");
 	});
 
 	it("passes catch rate and hatch counter through unchanged", () => {

@@ -6,7 +6,7 @@ Fetch, cache and normalization rules for raw PokeAPI data: `PokeApiClient`, `Pok
 
 - `PokeApiClient` throttles at the HTTP call site (an internal `Semaphore`, 10). Leave throttling there: splitting cache hits from misses in `PokedexRepository` once forced a full-range disk scan before the first table row could render.
 - The pokemon cache (store and mem) holds `StoredPokemon`, not `RawPokemon`: `toStoredPokemon` cuts moves to `MOVE_VERSION_GROUPS` and three fields (145 → ~38 MB over 1,025 pokemon). It is a projection only, so no normalize rule lives in the cache, and a cached finished row was rejected (ADR-0015). Normalize functions take `StoredPokemon`; tests seed a cache with `toStoredPokemon(fixture)`, never a raw fixture.
-- A field the cached records lack needs a staleness check on its read in `PokedexRepository.ts`, or an existing user's cache has it `undefined` and crashes instead of refetching. This covers a new raw field (`held_items`, in `pokemonIsStale`), a new move field (extend `StoredMove` too) and a new Mega/Gigantamax field (`isVarietyFormSource`). Moves added by a new game tab already refetch (`storedMovesAreStale` compares the record's `moveVersionGroups`); flavor text does not, and needs a Settings → Refresh.
+- A field the cached records lack needs a staleness check on its read in `PokedexRepository.ts`, or an existing user's cache has it `undefined` and crashes instead of refetching. This covers a new raw field (`held_items` and the `past_*` lists, in `pokemonIsStale`; check that the key is present, since an empty list is a real answer), a new move field (extend `StoredMove` too) and a new Mega/Gigantamax field (`isVarietyFormSource`). Moves added by a new game tab already refetch (`storedMovesAreStale` compares the record's `moveVersionGroups`); flavor text does not, and needs a Settings → Refresh.
 - A per-row value that needs more than the pokemon and species responses, and is stable until the next generation, is a committed table from `scripts/generate-*.ts`, never a runtime fetch (one visibly slowed the table load). The script calls the real exported function from `src/data` so it cannot drift (`generate-evolution-stages.ts`), or fetches an endpoint nothing else uses (`generate-encounters.ts`). A second fact from the same walk joins the same script and pass. Write `JSON.stringify(table) + "\n"`, or the missing newline shows as a diff.
 - No gate catches a committed table going stale: `generationTables.test.ts` checks only that the tables agree with `GENERATIONS`. A regen also picks up live PokeAPI drift (Meltan → Melmetal flipped #808/#809 once), so diff `evolutionStages.json`, `finalEvolutionStage.json` and `evolutionStageOverrides.json` and read the logged override list before keeping it.
 
@@ -28,8 +28,8 @@ Fetch, cache and normalization rules for raw PokeAPI data: `PokeApiClient`, `Pok
   - `getCacheStatus` counts only id 1 as cached after a table load.
   - A failed image URL (`failImagesWhere`) fails that image for every id not yet in memory.
   - An entry that must differ needs its own `pokemon.species` URL, `evolution_chain` URL and chain (`DetailLoadState.test.ts`, "a superseded load's chain members never land on the next entry"); a variety that must fail alone needs its own image URL.
-- A fixture is a frozen response, so one older than a staleness check is refetched on every read: the bulbasaur chain lacks `is_default`. A "served from the store" test uses a current-shape copy (`withDefaults` in `DetailLoadState.test.ts`), not an edit to the shared fixture.
-- Build a `PokedexTableRow` with `makeRow`, or `makeRegionalFormRow` when `id !== dexNumber` (it takes its generation explicitly); never a literal. Anything that receives an Active Gen row gets `makeActiveGenRow(overrides, activeGen)`. All in `__fixtures__/rows.ts`.
+- A fixture is a frozen response, so one older than a staleness check is refetched on every read: the bulbasaur chain lacks `is_default`, and `bulbasaur.json` the `past_*` lists. A "served from the store" test uses a current-shape copy (`withDefaults` in `DetailLoadState.test.ts`, `bulbasaur` from `fakes.ts`), not an edit to the shared fixture.
+- Build a `PokedexTableRow` with `makeRow`, or `makeRegionalFormRow` when `id !== dexNumber` (it takes its generation explicitly); never a literal. Plain `stats` / `evYield` overrides mean values that never changed. Anything that receives an Active Gen row gets `makeActiveGenRow(overrides, activeGen)`. All in `__fixtures__/rows.ts`.
 
 ## Cache
 
@@ -62,6 +62,8 @@ The store is per device, in IndexedDB, never in the vault (ADR-0011), behind the
 - `GET /pokemon?limit=N` silently truncates when `N` is below the true count (1351 as of Gen 8): pass `limit=2000` or read the response's count. A limit=1300 scan hid 46 "-mega" varieties and shipped a real bug.
 - Judge a resource by its data (`is_mega`, `move_learn_methods`, an empty learnset), not by its name or whether its game is out: Legends: Z-A's Megas and `champions` were placeholder data in 2026-07 and real by 2026-11.
 - List resources are not contiguous (8 of 541 evolution chain ids 404). Use `results[].url` from the list endpoint (`/evolution-chain?limit=600`).
+- Dated values (`past_*`) can be wrong, and so can memory of the games: six past EV yields were wrong, and two suspected ones were right. Before shipping a dated field, run the app's own rule over every cached record and diff it against game data.
+- Game data per species (stats, EV yields, types, abilities): Gen 3 `pret/pokeemerald` `src/data/pokemon/species_info.h`, Gen 4 `pret/pokeplatinum` `res/pokemon/*/data.json` (`gh api`; batch blobs by GraphQL). Later gens: Serebii's `pokedex-bw`/`-sm` pages. Bulbapedia answers 403.
 
 ## Debugging normalize.ts
 

@@ -130,14 +130,14 @@ describe("tableWidestRows", () => {
 	});
 
 	it("ranks EV yield by chip count before its text", () => {
-		const one = { stat: "hp" as const, amount: 1 };
+		const three = (["hp", "attack", "defense"] as const).map((stat) => ({ stat, amount: 1 }));
 		const rows = [
 			makeActiveGenRow({ id: 1 }),
 			makeActiveGenRow({ id: 2 }),
-			makeActiveGenRow({ id: 3, evYield: [one, one, one] }),
-			makeActiveGenRow({ id: 4, evYield: [one, { stat: "speed", amount: 2 }] }),
+			makeActiveGenRow({ id: 3, evYield: three }),
+			makeActiveGenRow({ id: 4, evYield: [{ stat: "hp", amount: 1 }, { stat: "speed", amount: 2 }] }),
 			makeActiveGenRow({ id: 5 }),
-			makeActiveGenRow({ id: 6, evYield: [one, one, one] }),
+			makeActiveGenRow({ id: 6, evYield: three }),
 		];
 		// Two chips whose text measures far wider than any three.
 		const { widths } = fakeWidths({ [formatEvYield(rows[3])]: 9_999 });

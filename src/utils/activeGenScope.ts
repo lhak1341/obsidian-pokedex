@@ -1,5 +1,6 @@
-import type { PokedexTableRow } from "../data/types";
-import { resolveStatsForGen } from "./stats";
+import { STAT_COLUMNS } from "../data/constants";
+import type { DatedStats, EvYieldEntry, MegaFormDetail, PokedexTableRow, StatBlock } from "../data/types";
+import { resolveDatedStats } from "./stats";
 
 // Active Gen scoping (CONTEXT.md): a row's generation-tagged data is stored for
 // every supported generation, and this is the one step that cuts it down to
@@ -9,8 +10,9 @@ import { resolveStatsForGen } from "./stats";
 // convention was missed independently for the table cell, its tooltip, the
 // detail page and the Quirks filter in one session.)
 //
-// - `stats`: overlaid by resolveStatsForGen (pre-buff values for the finite
-//   STAT_OVERRIDES list); same name, the type says which line it is.
+// - `stats`, `evYield`: each stat's value at the Active Gen, by PokeAPI's own
+//   dates (resolveDatedStats). Generations 1 and 2 get the oldest values, Gen 2's
+//   six stats and Gen 3's EVs. A Mega form's `stats` go through scopeMegaForm.
 // - `heldItems`: only the Active Gen's rarities; an item with none is dropped
 //   (Absorb Bulb, Diamond/Pearl only, disappears at Active Gen 3).
 // - `encounterLocations`: only the Active Gen's locations, deduped by name and
@@ -28,12 +30,23 @@ export interface ActiveEncounterLocation {
 	tradeFor: string | null;
 }
 
-export type ActiveGen<T extends PokedexTableRow> = Omit<T, "heldItemsAllGens" | "encounterLocationsAllGens"> & {
+type AllGensField = "statsAllGens" | "evYieldAllGens" | "heldItemsAllGens" | "encounterLocationsAllGens";
+
+export type ActiveGen<T extends PokedexTableRow> = Omit<T, AllGensField> & {
+	stats: StatBlock;
+	evYield: EvYieldEntry[];
 	heldItems: HeldItemForGen[];
 	encounterLocations: ActiveEncounterLocation[];
 };
 
 export type ActiveGenRow = ActiveGen<PokedexTableRow>;
+
+// Resolved per stat before the zeros go, so a yield that was or became 0 is
+// right on both sides of the change.
+function scopeEvYield(evYieldAllGens: DatedStats, activeGen: number): EvYieldEntry[] {
+	const amounts = resolveDatedStats(evYieldAllGens, activeGen);
+	return STAT_COLUMNS.filter((col) => amounts[col.key] > 0).map((col) => ({ stat: col.key, amount: amounts[col.key] }));
+}
 
 function scopeHeldItems(heldItemsAllGens: PokedexTableRow["heldItemsAllGens"], activeGen: number): HeldItemForGen[] {
 	return heldItemsAllGens.flatMap((item) => {
@@ -68,15 +81,24 @@ const memo = new WeakMap<PokedexTableRow, { activeGen: number; scoped: ActiveGen
 export function scopeToActiveGen<T extends PokedexTableRow>(row: T, activeGen: number): ActiveGen<T> {
 	const hit = memo.get(row);
 	if (hit && hit.activeGen === activeGen) return hit.scoped as ActiveGen<T>;
-	const { heldItemsAllGens, encounterLocationsAllGens, ...rest } = row;
+	const { statsAllGens, evYieldAllGens, heldItemsAllGens, encounterLocationsAllGens, ...rest } = row;
 	const scoped: ActiveGen<T> = {
 		...rest,
-		stats: resolveStatsForGen(row.stats, row.id, activeGen),
+		stats: resolveDatedStats(statsAllGens, activeGen),
+		evYield: scopeEvYield(evYieldAllGens, activeGen),
 		heldItems: scopeHeldItems(heldItemsAllGens, activeGen),
 		encounterLocations: scopeEncounterLocations(encounterLocationsAllGens, activeGen),
 	};
 	memo.set(row, { activeGen, scoped });
 	return scoped;
+}
+
+export type ActiveGenMegaForm = Omit<MegaFormDetail, "statsAllGens"> & { stats: StatBlock };
+
+// The same step for a Mega form, which is a detail of its base species and not
+// a row. Below Gen 6 it shows the form's oldest known values.
+export function scopeMegaForm({ statsAllGens, ...rest }: MegaFormDetail, activeGen: number): ActiveGenMegaForm {
+	return { ...rest, stats: resolveDatedStats(statsAllGens, activeGen) };
 }
 
 export function scopeRowsToActiveGen(rows: readonly PokedexTableRow[], activeGen: number): ActiveGenRow[] {

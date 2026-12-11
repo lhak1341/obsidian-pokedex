@@ -30,7 +30,7 @@
 	import { describeEncounters } from "../../utils/encounters";
 	import { resolvePortrait } from "../../utils/portrait";
 	import { portraitRenderFor } from "../../data/imageSet";
-	import { scopeToActiveGen } from "../../utils/activeGenScope";
+	import { scopeMegaForm, scopeToActiveGen } from "../../utils/activeGenScope";
 	import { formatDexNumber, formatHeight, formatPokemonDisplayName, formatWeight } from "../../utils/pokemonDisplay";
 	import { romanNumeral } from "../../utils/romanNumeral";
 	import { shownDetailTab, tabsForBand, type DetailBand, type DetailTab } from "../../utils/detailBand";
@@ -149,6 +149,7 @@
 	const activeMegaData = $derived(
 		varietySnapshot.activeMegaKey ? varietySnapshot.megaFormCache[varietySnapshot.activeMegaKey] ?? null : null,
 	);
+	const scopedMega = $derived(activeMegaData && scopeMegaForm(activeMegaData, activeGen));
 	const activeGigantamaxData = $derived(
 		varietySnapshot.activeGigantamaxKey
 			? varietySnapshot.gigantamaxFormCache[varietySnapshot.activeGigantamaxKey] ?? null
@@ -369,8 +370,9 @@
 			<button onclick={retry}>Retry</button>
 		{:else if entryLoad.entry}
 			{@const entry = entryLoad.entry}
-			<!-- The Active Gen's stats, held items and capture locations
-			(activeGenScope.ts): the same scoping the table's rows get. -->
+			<!-- The Active Gen's stats, EV yield, held items and capture
+			locations (activeGenScope.ts): the same scoping the table's rows
+			get. -->
 			{@const scopedEntry = scopeToActiveGen(entry, activeGen)}
 			{@const activeHeldItems = scopedEntry.heldItems}
 			{@const encounters = describeEncounters(scopedEntry.encounterLocations)}
@@ -429,7 +431,7 @@
 					</div>
 					<div class="ev-readout">
 						<dt>EV yield</dt>
-						<dd><EvChips evYield={entry.evYield} /></dd>
+						<dd><EvChips evYield={scopedEntry.evYield} /></dd>
 					</div>
 				</dl>
 			{/snippet}
@@ -456,12 +458,9 @@
 			{#snippet baseStats()}
 				<section class="panel stats-panel">
 					<h3 class="section-heading">Base stats</h3>
-					<!-- Mega stats are PokeAPI's current value for that variety
-					already — no historical divergence is possible (Mega Evolution
-					has only ever existed since its Gen 6 introduction), so unlike
-					the base species this skips the Active Gen stat overlay
-					(scopeToActiveGen) entirely. -->
-					<StatBars stats={activeMegaData ? activeMegaData.stats : scopedEntry.stats} />
+					<!-- A Mega form's stats follow the Active Gen too (Mega
+					Alakazam's Sp. Def changed in Gen 7). -->
+					<StatBars stats={(scopedMega ?? scopedEntry).stats} />
 				</section>
 			{/snippet}
 

@@ -2,7 +2,7 @@ import encounterLocationsData from "./encounterLocations.json";
 import evolutionStageOverridesData from "./evolutionStageOverrides.json";
 import evolutionStagesData from "./evolutionStages.json";
 import finalEvolutionStageData from "./finalEvolutionStage.json";
-import type { MoveCategory, StatBlock } from "./types";
+import type { MoveCategory } from "./types";
 
 export const POKEAPI_BASE = "https://pokeapi.co/api/v2";
 
@@ -375,8 +375,8 @@ export const REGIONAL_FORMS: Record<string, { label: string; generationId: numbe
 // How many evolution stages the WHOLE family a given dex number belongs to
 // has (0/1/2+, same value for every member of a family — see QUIRKS' no-
 // evolution/one-evolution/two-plus-evolutions options and
-// PokedexTableRow.evolutionStages). Unlike FOSSIL_IDS/REGIONAL_FORMS/
-// STAT_OVERRIDES this isn't hand-curated — it's a generated array (index =
+// PokedexTableRow.evolutionStages). Unlike FOSSIL_IDS/REGIONAL_FORMS
+// this isn't hand-curated — it's a generated array (index =
 // dex number, 1-1025; index 0 unused) computed once against every one of
 // PokeAPI's 541 evolution-chain resources, since the dex is fixed until Gen
 // 10 and this doesn't change without a new generation shipping. Deliberately
@@ -468,77 +468,16 @@ export const STAT_COLORS: Record<string, string> = {
 	speed: "var(--pkdx-stat-speed)",
 };
 
-// PokeAPI's /pokemon.stats only ever returns the CURRENT (latest-game) base
-// stat line — there's no per-generation stats field the way movepools have
-// version_group_details. Gen 6 (X/Y) buffed a specific, finite list of
-// underused species by +10 to one or two stats; every other species' stats
-// have never changed. This is a curated override table (FOSSIL_IDS-style,
-// not derived from any API) holding only the pre-buff value for whichever
-// stat(s) changed — an "Active Gen" stat lookup overlays this onto the
-// current stats when the active generation predates the buff
-// (validThroughGen: the last generation that still used the old value).
-// Sourced from https://bulbapedia.bulbagarden.net/wiki/Base_stats
-// ("Between generations" > Generation VI), restricted to dex #1-809 (the
-// generations this plugin currently supports at the time of the Gen 6 buff
-// research) — re-check that page for any future phase. A species can only
-// diverge from its Gen 6-onward stats via that buff wave if it existed
-// *before* Gen 6, so nothing native to Gen 6/7 is ever eligible there — but
-// this table isn't Gen-6-buff-only: Gen 8 separately nerfed Aegislash (#681,
-// Gen 6 native) via a patch, verified live against Bulbapedia + PokeAPI.
-// Keyed by PokedexTableRow.id (a specific form's own fetch id), not
-// dexNumber — Alolan Raichu (#26, same dexNumber as regular Raichu, which
-// IS in this table below) never existed pre-Gen 6 in any form, so it must
-// NOT inherit regular Raichu's pre-buff speed value; keying by id rather
-// than dexNumber keeps that correct for free (Alolan Raichu's own id simply
-// never matches a key here).
-export const STAT_OVERRIDES: Record<number, { validThroughGen: number; deltas: Partial<StatBlock> }> = {
-	12: { validThroughGen: 5, deltas: { specialAttack: 80 } }, // Butterfree
-	15: { validThroughGen: 5, deltas: { attack: 80 } }, // Beedrill
-	18: { validThroughGen: 5, deltas: { speed: 91 } }, // Pidgeot
-	25: { validThroughGen: 5, deltas: { defense: 30, specialDefense: 40 } }, // Pikachu
-	26: { validThroughGen: 5, deltas: { speed: 100 } }, // Raichu
-	31: { validThroughGen: 5, deltas: { attack: 82 } }, // Nidoqueen
-	34: { validThroughGen: 5, deltas: { attack: 92 } }, // Nidoking
-	36: { validThroughGen: 5, deltas: { specialAttack: 85 } }, // Clefable
-	40: { validThroughGen: 5, deltas: { specialAttack: 75 } }, // Wigglytuff
-	45: { validThroughGen: 5, deltas: { specialAttack: 100 } }, // Vileplume
-	62: { validThroughGen: 5, deltas: { attack: 85 } }, // Poliwrath
-	65: { validThroughGen: 5, deltas: { specialDefense: 85 } }, // Alakazam
-	71: { validThroughGen: 5, deltas: { specialDefense: 60 } }, // Victreebel
-	76: { validThroughGen: 5, deltas: { attack: 110 } }, // Golem
-	181: { validThroughGen: 5, deltas: { defense: 75 } }, // Ampharos
-	182: { validThroughGen: 5, deltas: { defense: 85 } }, // Bellossom
-	184: { validThroughGen: 5, deltas: { specialAttack: 50 } }, // Azumarill
-	189: { validThroughGen: 5, deltas: { specialDefense: 85 } }, // Jumpluff
-	267: { validThroughGen: 5, deltas: { specialAttack: 90 } }, // Beautifly
-	295: { validThroughGen: 5, deltas: { specialDefense: 63 } }, // Exploud
-	398: { validThroughGen: 5, deltas: { specialDefense: 50 } }, // Staraptor
-	407: { validThroughGen: 5, deltas: { defense: 55 } }, // Roserade
-	508: { validThroughGen: 5, deltas: { attack: 100 } }, // Stoutland
-	521: { validThroughGen: 5, deltas: { attack: 105 } }, // Unfezant
-	526: { validThroughGen: 5, deltas: { specialDefense: 70 } }, // Gigalith
-	537: { validThroughGen: 5, deltas: { attack: 85 } }, // Seismitoad
-	542: { validThroughGen: 5, deltas: { specialDefense: 70 } }, // Leavanny
-	545: { validThroughGen: 5, deltas: { attack: 90 } }, // Scolipede
-	553: { validThroughGen: 5, deltas: { defense: 70 } }, // Krookodile
-	// Gen 8's one base-stat change runs the opposite direction of the Gen 6
-	// buff wave above (a nerf, not a buff) — Aegislash's Shield Forme (its
-	// default variety) had Def/SpDef lowered 150 -> 140 in Sword/Shield
-	// onward, confirmed live against both Bulbapedia's Aegislash page and
-	// PokeAPI's current /pokemon/aegislash-shield stats (140/140). The
-	// lookup mechanism doesn't care about direction, so this reuses the same
-	// table rather than a separate one.
-	681: { validThroughGen: 7, deltas: { defense: 150, specialDefense: 150 } }, // Aegislash
-	// Gen 9 introduced no broad buff/nerf wave (checked live against
-	// Bulbapedia's Base_stats "Between generations" section) — the two
-	// Gen9-era stat changes that DO exist don't qualify for this table: the
-	// Treasures of Ruin's mid-cycle 1.0.1 patch adjustment is Gen-9-native (no
-	// earlier generation's stats to diverge from), and Hisuian Zorua/Zoroark/
-	// Kleavor's pre-1.2.0 stat mismatch was corrected back to their original
-	// Legends: Arceus values by the time this app's Active Gen 8 lookup would
-	// ever read them, i.e. current data already matches — nothing to override
-	// either way.
-};
+// Pokemon whose past EV yields on PokeAPI are wrong (2026-12), by RawPokemon.name.
+// In the games their yield never changed, so today's applies to every
+// generation; the base stats in the same past_stats entries are right. Found
+// by comparing every species with the Gen 3 and Gen 4 game data (pret's
+// pokeemerald and pokeplatinum), which agreed on everything else, then these
+// six with Serebii's Gen 5-7 pages. Drop a name once PokeAPI corrects it: a past
+// entry's `effort` should match the current one.
+export const WRONG_PAST_EV_YIELDS: ReadonlySet<string> = new Set([
+	"raichu", "alakazam", "electrode", "delcatty", "stoutland", "beartic",
+]);
 
 // Type badge colors: canonical domain data declared in
 // src/styles/pokemon-colours.css (see STAT_COLORS), one variable per type name.

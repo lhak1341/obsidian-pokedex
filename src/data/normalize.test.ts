@@ -4,6 +4,7 @@ import overrides from "./evolutionStageOverrides.json";
 import {
 	canonicalizeEvolutionChain,
 	collectChainIds,
+	normalizeDatedStats,
 	deriveGigantamaxForms,
 	deriveMegaForms,
 	deriveRegionalForms,
@@ -18,11 +19,9 @@ import {
 	normalizeEvolutionChainForViewed,
 	resolveEvolutionVarietyIds,
 	type SpeciesVariety,
-	normalizeEvYield,
 	normalizeHeldItemDetails,
 	normalizeMoveDetail,
 	normalizeMoves,
-	normalizeStats,
 	resolveRegionalFormSuffix,
 	sortBySlot,
 	toEntry,
@@ -35,10 +34,11 @@ import type { EvolutionNode, RawEvolutionChain, RawEvolutionChainLink, RawMove, 
 import bulbasaurChain from "./__fixtures__/bulbasaur-evolution-chain.json";
 import liveChains from "./__fixtures__/evolution-chains-2026-11.json";
 import bulbasaurSpecies from "./__fixtures__/bulbasaur-species.json";
-import bulbasaur from "./__fixtures__/bulbasaur.json";
+import { bulbasaur } from "./__fixtures__/fakes";
+import { scopeToActiveGen } from "../utils/activeGenScope";
 
 // PokeAPI's /pokemon shape, and the record the cache holds and normalize reads.
-const rawPokemon = bulbasaur as unknown as RawPokemon;
+const rawPokemon = bulbasaur;
 const pokemon = toStoredPokemon(rawPokemon);
 const species: RawSpecies = bulbasaurSpecies;
 const chain = bulbasaurChain as unknown as RawEvolutionChain;
@@ -111,15 +111,11 @@ describe("normalizeHeldItemDetails", () => {
 	});
 });
 
-describe("normalizeStats", () => {
-	it("maps PokeAPI stat names to camelCase keys", () => {
-		expect(normalizeStats(pokemon.stats)).toEqual({
-			hp: 45,
-			attack: 49,
-			defense: 49,
-			specialAttack: 65,
-			specialDefense: 65,
-			speed: 45,
+describe("normalizeDatedStats", () => {
+	it("maps PokeAPI stat names to camelCase keys, and drops Gen 1's Special entry", () => {
+		expect(normalizeDatedStats(pokemon, "base_stat")).toEqual({
+			current: { hp: 45, attack: 49, defense: 49, specialAttack: 65, specialDefense: 65, speed: 45 },
+			past: [],
 		});
 	});
 });
@@ -1004,12 +1000,6 @@ describe("describeEvolutionRequirement", () => {
 	});
 });
 
-describe("normalizeEvYield", () => {
-	it("only includes stats with non-zero effort", () => {
-		expect(normalizeEvYield(pokemon.stats)).toEqual([{ stat: "specialAttack", amount: 1 }]);
-	});
-});
-
 describe("toTableRow", () => {
 	it("produces a lightweight row with ability names for filtering and species-level fields", () => {
 		const row = toTableRow(pokemon, species, null);
@@ -1024,7 +1014,7 @@ describe("toTableRow", () => {
 		expect(row.weight).toBe(69);
 		expect(row.catchRate).toBe(45);
 		expect(row.hatchCounter).toBe(20);
-		expect(row.evYield).toEqual([{ stat: "specialAttack", amount: 1 }]);
+		expect(row.evYieldAllGens.current).toEqual({ hp: 0, attack: 0, defense: 0, specialAttack: 1, specialDefense: 0, speed: 0 });
 		expect(row.heldItemsAllGens).toEqual([]);
 		expect(row.isBaby).toBe(false);
 		expect(row.canMegaEvolve).toBe(false);
@@ -1117,7 +1107,7 @@ describe("toEntry", () => {
 	});
 
 	it("carries a single-stat EV yield (Bulbasaur: 1 Sp. Atk)", () => {
-		const entry = toEntry(pokemon, species, null, noImages);
+		const entry = scopeToActiveGen(toEntry(pokemon, species, null, noImages), 9);
 		expect(entry.evYield).toEqual([{ stat: "specialAttack", amount: 1 }]);
 	});
 
@@ -1128,7 +1118,7 @@ describe("toEntry", () => {
 			...pokemon,
 			stats: pokemon.stats.map((s) => ({ ...s, effort: effort[s.stat.name] ?? 0 })),
 		};
-		const entry = toEntry(infernape, species, null, noImages);
+		const entry = scopeToActiveGen(toEntry(infernape, species, null, noImages), 9);
 		expect(entry.evYield).toEqual([
 			{ stat: "attack", amount: 1 },
 			{ stat: "specialAttack", amount: 1 },

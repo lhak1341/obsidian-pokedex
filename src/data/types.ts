@@ -17,6 +17,17 @@ export interface RawPokemon {
 	types: { slot: number; type: NamedApiResource }[];
 	abilities: { ability: NamedApiResource; is_hidden: boolean; slot: number }[];
 	stats: { base_stat: number; effort: number; stat: NamedApiResource }[];
+	// The values from before a change, one entry per generation that was the
+	// last to have them. Stats and abilities list only what changed; types the
+	// whole typing. An empty list is a pokemon that never changed. past_stats
+	// also has a generation-i entry for Gen 1's single "special" stat, which
+	// this app does not show. A null ability is a slot that was empty then.
+	past_stats: { generation: NamedApiResource; stats: RawPokemon["stats"] }[];
+	past_types: { generation: NamedApiResource; types: RawPokemon["types"] }[];
+	past_abilities: {
+		generation: NamedApiResource;
+		abilities: { ability: NamedApiResource | null; is_hidden: boolean; slot: number }[];
+	}[];
 	sprites: {
 		front_default: string | null;
 		front_shiny: string | null;
@@ -221,6 +232,16 @@ export interface StatBlock {
 	speed: number;
 }
 
+// Six values (base stats, or the EVs each stat yields) for every generation:
+// today's, and the older ones PokeAPI dates. `throughGen` is the last
+// generation an entry's values held in, earliest entry first, and `values`
+// has only the stats that changed after it. Read through resolveDatedStats
+// (utils/stats.ts), never directly.
+export interface DatedStats {
+	current: StatBlock;
+	past: { throughGen: number; values: Partial<StatBlock> }[];
+}
+
 export interface EvolutionNode {
 	// PokeAPI's own numeric pokemon id for whichever form this node
 	// represents — the species' default-variety id for a regular node, or a
@@ -402,8 +423,11 @@ export interface PokedexTableRow {
 	// disabling Gen 7 should hide Alolan Rattata even with Gen 1 enabled.
 	generationId: number;
 	types: string[];
-	stats: StatBlock;
-	evYield: EvYieldEntry[];
+	// Base stats and EVs yielded (0 for a stat that yields none), for every
+	// generation like heldItemsAllGens below: `stats` and `evYield` exist only on an
+	// Active Gen row (utils/activeGenScope.ts).
+	statsAllGens: DatedStats;
+	evYieldAllGens: DatedStats;
 	abilityNames: string[];
 	// Deduped move names learned via level-up (across MOVE_VERSION_GROUPS) —
 	// powers the Quirks filter's Thief/Trick/Covet toggles without a
@@ -559,7 +583,8 @@ export type GigantamaxFormDetail = PortraitImageSource;
 export interface MegaFormDetail extends PortraitImageSource {
 	types: string[];
 	abilities: { name: string; isHidden: boolean }[];
-	stats: StatBlock;
+	// `stats` exists only once scopeMegaForm has applied the Active Gen.
+	statsAllGens: DatedStats;
 }
 
 // The saved settings are two halves, saved two ways (CONTEXT.md "View
@@ -582,10 +607,10 @@ export interface ViewSettings extends FontRoleSettings {
 	useCategoryIcons: boolean;
 	// Which generation's stats/moves/flavor text to prioritize for display,
 	// independent of enabledGenerations (which only controls which dex rows
-	// are fetched/visible at all) — see resolveStatsForGen and docs/
-	// multi-gen-expansion-plan.md's "Active Gen dropdown" design. Falls back
-	// to the latest supported generation's data wherever the active
-	// generation has nothing of its own for a given species.
+	// are fetched/visible at all). What shows when that generation has nothing
+	// of its own depends on the data: CONTEXT.md "Active Gen scoping" (stats,
+	// EV yield, held items, capture locations) and "Generation fallback"
+	// (move and flavor tabs).
 	activeGen: number;
 	// Makes every plugin transition instant (#26). styles.src.css does the same
 	// for the OS's prefers-reduced-motion (stricter than the kit, which keeps

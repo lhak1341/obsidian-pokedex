@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { FakePokeApiClient, MemoryCacheStore } from "../data/__fixtures__/fakes";
+import { bulbasaur, FakePokeApiClient, MemoryCacheStore } from "../data/__fixtures__/fakes";
 import { collectChainIds } from "../data/normalize";
 import { PokedexRepository } from "../data/PokedexRepository";
 import type { RawEvolutionChain, RawEvolutionChainLink, RawPokemon } from "../data/types";
-import bulbasaur from "../data/__fixtures__/bulbasaur.json";
 import bulbasaurChain from "../data/__fixtures__/bulbasaur-evolution-chain.json";
 import { DetailLoadState } from "./DetailLoadState";
 
@@ -27,7 +26,7 @@ function tick(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-const ARTWORK_URL = (bulbasaur as unknown as RawPokemon).sprites.other!["official-artwork"]!.front_default!;
+const ARTWORK_URL = bulbasaur.sprites.other!["official-artwork"]!.front_default!;
 
 // Holds the client's answer to the first fetch of `url` until the returned
 // release() is called; every other fetch answers at once.
@@ -307,7 +306,7 @@ describe("DetailLoadState", () => {
 
 		const firstLoad = loadState.load(1, "official-artwork");
 		const secondLoad = loadState.load(3, "official-artwork");
-		resolveFirst({ ...(bulbasaur as unknown as RawPokemon), id: 1 });
+		resolveFirst({ ...bulbasaur, id: 1 });
 		await Promise.all([firstLoad, secondLoad]);
 
 		expect(loadState.entry?.id).toBe(3);

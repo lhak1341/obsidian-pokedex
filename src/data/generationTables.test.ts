@@ -8,7 +8,6 @@ import {
 	IS_FINAL_EVOLUTION_STAGE,
 	MOVE_VERSION_TABS_BY_GEN,
 	REGIONAL_FORMS,
-	STAT_OVERRIDES,
 	VERSION_TO_GENERATION,
 } from "./constants";
 
@@ -76,12 +75,6 @@ describe("curated tables reference real generations", () => {
 	it("points every REGIONAL_FORMS entry at a real generation", () => {
 		for (const [suffix, form] of Object.entries(REGIONAL_FORMS)) {
 			expect(GENERATION_IDS.has(form.generationId), `regional form ${suffix}`).toBe(true);
-		}
-	});
-
-	it("points every STAT_OVERRIDES entry at a real generation", () => {
-		for (const [pokemonId, override] of Object.entries(STAT_OVERRIDES)) {
-			expect(GENERATION_IDS.has(override.validThroughGen), `stat override for #${pokemonId}`).toBe(true);
 		}
 	});
 

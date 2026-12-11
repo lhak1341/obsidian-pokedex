@@ -1,6 +1,16 @@
 import { resolveGenerationId } from "../constants";
-import type { PokedexTableRow } from "../types";
+import type { DatedStats, EvYieldEntry, PokedexTableRow, StatBlock } from "../types";
 import { type ActiveGenRow, scopeToActiveGen } from "../../utils/activeGenScope";
+
+// What a test may state about a row: any of its fields, or `stats` / `evYield`
+// as plain values for a pokemon whose own never changed between generations.
+export type RowOverrides = Partial<PokedexTableRow> & { stats?: StatBlock; evYield?: EvYieldEntry[] };
+
+const NO_EVS: StatBlock = { hp: 0, attack: 0, defense: 0, specialAttack: 0, specialDefense: 0, speed: 0 };
+
+function unchanged(values: StatBlock): DatedStats {
+	return { current: values, past: [] };
+}
 
 // The one place a PokedexTableRow literal is spelled out for tests, so a new
 // required field is a single edit here (tsc fails the return type until it is
@@ -8,7 +18,7 @@ import { type ActiveGenRow, scopeToActiveGen } from "../../utils/activeGenScope"
 // generationId are always consistent. Use makeRegionalFormRow for the
 // id !== dexNumber shape — never derive its generationId, the dex number's
 // range is the wrong generation for every regional form.
-export function makeRow(overrides: Partial<PokedexTableRow> = {}): PokedexTableRow {
+export function makeRow({ stats, evYield, ...overrides }: RowOverrides = {}): PokedexTableRow {
 	const id = overrides.id ?? 1;
 	const dexNumber = overrides.dexNumber ?? id;
 	return {
@@ -18,8 +28,8 @@ export function makeRow(overrides: Partial<PokedexTableRow> = {}): PokedexTableR
 		generationId: resolveGenerationId(dexNumber),
 		name: "bulbasaur",
 		types: ["grass", "poison"],
-		stats: { hp: 45, attack: 49, defense: 49, specialAttack: 65, specialDefense: 65, speed: 45 },
-		evYield: [],
+		statsAllGens: unchanged(stats ?? { hp: 45, attack: 49, defense: 49, specialAttack: 65, specialDefense: 65, speed: 45 }),
+		evYieldAllGens: unchanged({ ...NO_EVS, ...Object.fromEntries((evYield ?? []).map((y) => [y.stat, y.amount])) }),
 		abilityNames: ["overgrow"],
 		levelUpMoveNames: [],
 		heldItemsAllGens: [],
@@ -52,7 +62,7 @@ export function makeRegionalFormRow(
 // A row as every layout, Field, filter and sort receives it: scoped to an
 // Active Gen (activeGenScope.ts). Overrides are the unscoped row's, so a test
 // states a row's every-generation data and the generation it is viewed at.
-// The default, 9, overlays no stats and suits a test that ignores Active Gen.
-export function makeActiveGenRow(overrides: Partial<PokedexTableRow> = {}, activeGen = 9): ActiveGenRow {
+// The default, 9, is the latest and suits a test that ignores Active Gen.
+export function makeActiveGenRow(overrides: RowOverrides = {}, activeGen = 9): ActiveGenRow {
 	return scopeToActiveGen(makeRow(overrides), activeGen);
 }

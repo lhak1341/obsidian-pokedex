@@ -121,9 +121,19 @@ export interface TableLoadResult {
 // What mega-forms/ and gigantamax-forms/ store for a variety: the parts of its
 // /pokemon/{key} response a detail is built from, with the PokeAPI image
 // source URLs (stable) in place of the images (see fetchVarietyForm).
-type VarietyFormSource = Pick<RawPokemon, "types" | "abilities" | "stats"> & {
+type VarietyFormSource = Pick<
+	RawPokemon,
+	"types" | "abilities" | "stats" | "past_stats" | "past_types" | "past_abilities"
+> & {
 	sprites: ImageSources;
 };
+
+// Whether a cached record has PokeAPI's three lists of older values, which one
+// refetch brings together. Presence, not content: most pokemon never changed,
+// and their lists are empty.
+function hasPastValues(record: object): boolean {
+	return "past_stats" in record && "past_types" in record && "past_abilities" in record;
+}
 
 function toVarietyFormSource(pokemon: RawPokemon): VarietyFormSource {
 	const { front_default, front_shiny, other } = pokemon.sprites;
@@ -131,6 +141,9 @@ function toVarietyFormSource(pokemon: RawPokemon): VarietyFormSource {
 		types: pokemon.types,
 		abilities: pokemon.abilities,
 		stats: pokemon.stats,
+		past_stats: pokemon.past_stats,
+		past_types: pokemon.past_types,
+		past_abilities: pokemon.past_abilities,
 		sprites: {
 			front_default,
 			front_shiny,
@@ -141,9 +154,10 @@ function toVarietyFormSource(pokemon: RawPokemon): VarietyFormSource {
 
 // `home` is null, not absent, when a form has no HOME render: a record
 // written before the HOME style (no `home` key) is refetched once, or the
-// HOME style would show its artwork forever.
+// HOME style would show its artwork forever. Gigantamax records share the shape
+// and so the check, though nothing reads their past values.
 function isVarietyFormSource(value: unknown): value is VarietyFormSource {
-	if (typeof value !== "object" || value === null || !("sprites" in value) || !("types" in value)) return false;
+	if (typeof value !== "object" || value === null || !("sprites" in value) || !hasPastValues(value)) return false;
 	const other = (value as VarietyFormSource).sprites.other;
 	return other !== undefined && "home" in other;
 }
@@ -287,15 +301,15 @@ export class PokedexRepository {
 		// three fields read, before the record is written or held in memory.
 		return toStoredPokemon(await this.client.fetchPokemon(id));
 	}
-	// held_items and the version groups moves were cut to are both data a
-	// cached record can lack and no local transform can supply (unlike a
-	// trim-down, see getOrFetchSpecies' flavor-text comment), so either means
-	// a refetch: held_items would otherwise crash on undefined, and a version
+	// held_items, the past_* lists and the version groups moves were cut to are
+	// all data a cached record can lack and no local transform can supply
+	// (unlike a trim-down, see getOrFetchSpecies' flavor-text comment), so any
+	// means a refetch: a missing list would otherwise crash on undefined, and a version
 	// group added since (legends-za, champions) would show an empty tab for
 	// every cached pokemon. A record still in PokeAPI's move shape predates the
 	// marker and is refetched the same way.
 	private pokemonIsStale(cached: StoredPokemon): boolean {
-		return !("held_items" in cached) || storedMovesAreStale(cached);
+		return !("held_items" in cached) || !hasPastValues(cached) || storedMovesAreStale(cached);
 	}
 
 	private async getOrFetchPokemon(id: number): Promise<StoredPokemon> {

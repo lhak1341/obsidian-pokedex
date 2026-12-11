@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { FakePokeApiClient, MemoryCacheStore, RecordingObjectUrls } from "../data/__fixtures__/fakes";
+import { bulbasaur, FakePokeApiClient, MemoryCacheStore, RecordingObjectUrls } from "../data/__fixtures__/fakes";
 import { PokedexRepository } from "../data/PokedexRepository";
-import type { RawPokemon } from "../data/types";
-import bulbasaur from "../data/__fixtures__/bulbasaur.json";
 import { VarietyToggleState } from "./VarietyToggleState";
 
 function makeState(imageBudgetBytes?: number) {
@@ -31,7 +29,7 @@ async function openLargeImages(repository: PokedexRepository, id: number): Promi
 describe("VarietyToggleState", () => {
 	it("selectMega sets activeMegaKey and clears an active Gigantamax selection", () => {
 		const { client, toggle } = makeState();
-		client.variantPokemon.set("charizard-mega-x", { ...(bulbasaur as unknown as RawPokemon) });
+		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
 		toggle.selectGigantamax("charizard-gmax", "official-artwork");
 
 		toggle.selectMega("charizard-mega-x", "official-artwork");
@@ -42,7 +40,7 @@ describe("VarietyToggleState", () => {
 
 	it("selectGigantamax sets activeGigantamaxKey and clears an active Mega selection", () => {
 		const { client, toggle } = makeState();
-		client.variantPokemon.set("charizard-gmax", { ...(bulbasaur as unknown as RawPokemon) });
+		client.variantPokemon.set("charizard-gmax", { ...bulbasaur });
 		toggle.selectMega("charizard-mega-x", "official-artwork");
 
 		toggle.selectGigantamax("charizard-gmax", "official-artwork");
@@ -65,8 +63,8 @@ describe("VarietyToggleState", () => {
 	it("re-selecting a cached form refreshes it from the repository without refetching, so an image the LRU evicted meanwhile comes back live", async () => {
 		const { client, objectUrls, repository, toggle } = makeState(600);
 		client.imageSize = 100;
-		client.variantPokemon.set("charizard-mega-x", { ...(bulbasaur as unknown as RawPokemon) });
-		client.variantPokemon.set("charizard-gmax", { ...(bulbasaur as unknown as RawPokemon) });
+		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
+		client.variantPokemon.set("charizard-gmax", { ...bulbasaur });
 		toggle.selectMega("charizard-mega-x", "official-artwork");
 		toggle.selectGigantamax("charizard-gmax", "official-artwork");
 		await tick();
@@ -85,7 +83,7 @@ describe("VarietyToggleState", () => {
 
 	it("selecting a new key fetches, fills the cache, and fires onUpdate for the sync selection and the async cache-fill", async () => {
 		const { client, toggle } = makeState();
-		client.variantPokemon.set("charizard-mega-x", { ...(bulbasaur as unknown as RawPokemon) });
+		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
 		const updates: number[] = [];
 
 		toggle.selectMega("charizard-mega-x", "official-artwork", () => updates.push(Object.keys(toggle.megaFormCache).length));
@@ -142,7 +140,7 @@ describe("VarietyToggleState", () => {
 
 	it("a failure that lands after a switch to the other form changes nothing and reports nothing", async () => {
 		const { client, toggle } = makeState();
-		client.variantPokemon.set("charizard-gmax", { ...(bulbasaur as unknown as RawPokemon) });
+		client.variantPokemon.set("charizard-gmax", { ...bulbasaur });
 		const release = holdFailing(client, "charizard-mega-x");
 		const failed: string[] = [];
 		const onFailed = (key: string) => failed.push(key);
@@ -170,7 +168,7 @@ describe("VarietyToggleState", () => {
 
 	it("reselect() asks again for the selected form only, in the new render", async () => {
 		const { client, repository, toggle } = makeState();
-		client.variantPokemon.set("charizard-mega-x", { ...(bulbasaur as unknown as RawPokemon) });
+		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
 		toggle.selectMega("charizard-mega-x", "official-artwork");
 		await tick();
 		expect(repository.imagePathOf(toggle.megaFormCache["charizard-mega-x"].artworkDataUri!)).toBe(
@@ -198,7 +196,7 @@ describe("VarietyToggleState", () => {
 	// artwork answer landed after the switch's HOME one and overwrote it.
 	it("a render switch while the selected form is in flight keeps the new render's form", async () => {
 		const { client, repository, toggle } = makeState();
-		client.variantPokemon.set("charizard-mega-x", { ...(bulbasaur as unknown as RawPokemon) });
+		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
 		const getMegaForm = repository.getMegaForm.bind(repository);
 		let release!: () => void;
 		const held = new Promise<void>((resolve) => (release = resolve));
@@ -221,7 +219,7 @@ describe("VarietyToggleState", () => {
 
 	it("resetSelection clears both keys but leaves both caches untouched", async () => {
 		const { client, toggle } = makeState();
-		client.variantPokemon.set("charizard-mega-x", { ...(bulbasaur as unknown as RawPokemon) });
+		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
 		toggle.selectMega("charizard-mega-x", "official-artwork");
 		await tick();
 		expect(toggle.megaFormCache["charizard-mega-x"]).toBeDefined();

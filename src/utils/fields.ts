@@ -1,5 +1,5 @@
 import { STAT_COLUMNS } from "../data/constants";
-import type { PokedexTableRow, StatBlock } from "../data/types";
+import type { StatBlock } from "../data/types";
 import type { ActiveGenRow } from "./activeGenScope";
 import type { BrowseLayout } from "./browseLayout";
 import type { SortColumn, SortState } from "./sortPokemon";
@@ -21,7 +21,7 @@ export const STAT_LABEL_BY_KEY = new Map(STAT_COLUMNS.map((c) => [c.key, c.label
 
 // The EV yield as one string — the chip cell's hover tooltip. The cell body
 // itself is drawn by EvChips.svelte, so this is not a `render`.
-export function formatEvYield(row: Pick<PokedexTableRow, "evYield">): string {
+export function formatEvYield(row: Pick<ActiveGenRow, "evYield">): string {
 	return row.evYield.length === 0
 		? "-"
 		: row.evYield.map((y) => `${y.amount} ${STAT_LABEL_BY_KEY.get(y.stat) ?? y.stat}`).join(", ");

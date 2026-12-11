@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { PokedexTableRow } from "../data/types";
 import { nextSort, sortPokemon } from "./sortPokemon";
-import { makeActiveGenRow } from "../data/__fixtures__/rows";
+import { makeActiveGenRow, type RowOverrides } from "../data/__fixtures__/rows";
 import type { ActiveGenRow } from "./activeGenScope";
 
-function row(id: number, name: string, speed: number, overrides: Partial<PokedexTableRow> = {}): ActiveGenRow {
+function row(id: number, name: string, speed: number, overrides: RowOverrides = {}): ActiveGenRow {
 	return makeActiveGenRow({
 		id,
 		name,
