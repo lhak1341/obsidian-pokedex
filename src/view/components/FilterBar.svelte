@@ -118,6 +118,16 @@
 		// — that's the table's real live filter, not an ephemeral query, so
 		// Escape here only dismisses the dropdown (handled by the hook).
 		onEscape: () => {},
+		// Picking the Type suggestion turns that chip on and clears the search:
+		// left as "dark", the search would still require "dark" in the name and
+		// leave only Darkrai.
+		typeFilter: {
+			selected: () => filters.types,
+			onPick: (type) => {
+				filters.types = [...filters.types, type];
+				filters.search = "";
+			},
+		},
 	});
 </script>
 
@@ -283,19 +293,33 @@
 			onblur={quickJump.onBlur}
 			onkeydown={quickJump.onKeydown}
 		/>
-		<button
-			type="button"
-			class="favorites-filter-toggle"
-			class:active={filters.favoritesOnly}
-			aria-label={filters.favoritesOnly ? "Show all Pokemon" : "Show only favorites"}
-			aria-pressed={filters.favoritesOnly}
-			onclick={() => (filters.favoritesOnly = !filters.favoritesOnly)}
-		>
-			<Icon name="asterisk" size={15} strokeWidth={2.25} />
-		</button>
-		{#if quickJump.open && quickJump.matches.length > 0}
+		<div class="search-toggles">
+			<!-- Family search (CONTEXT.md): the search also shows each match's
+			whole evolution line. -->
+			<button
+				type="button"
+				class="search-toggle"
+				class:active={filters.familySearch}
+				aria-label={filters.familySearch ? "Match names only" : "Include evolution lines"}
+				aria-pressed={filters.familySearch}
+				onclick={() => (filters.familySearch = !filters.familySearch)}
+			>
+				<Icon name="dna" size={15} strokeWidth={2.25} />
+			</button>
+			<button
+				type="button"
+				class="search-toggle"
+				class:active={filters.favoritesOnly}
+				aria-label={filters.favoritesOnly ? "Show all Pokemon" : "Show only favorites"}
+				aria-pressed={filters.favoritesOnly}
+				onclick={() => (filters.favoritesOnly = !filters.favoritesOnly)}
+			>
+				<Icon name="asterisk" size={15} strokeWidth={2.25} />
+			</button>
+		</div>
+		{#if quickJump.open && quickJump.items.length > 0}
 			<QuickJumpDropdown
-				matches={quickJump.matches}
+				items={quickJump.items}
 				activeIndex={quickJump.activeIndex}
 				onSelect={quickJump.select}
 				onHover={(i) => (quickJump.activeIndex = i)}
@@ -377,22 +401,27 @@
 	}
 	.filter-search {
 		width: 100%;
-		/* Room for .favorites-filter-toggle sitting inside the same wrapper,
-		on top of the input's own right edge — see its own comment. */
-		padding-right: 28px;
+		/* Room for .search-toggles sitting inside the same wrapper, on top of
+		the input's own right edge — see its own comment: two 22px buttons,
+		their gap and the 4px inset. */
+		padding-right: 52px;
 	}
 	/* Sits inside .filter-search-wrapper on top of the input's own right
 	edge (position: relative on the wrapper, absolute here) rather than
-	beside it, so it reads as part of the search box itself ("seamless")
-	instead of a separate control — same idiom as a browser's inline
-	clear-search button. Toggles filters.favoritesOnly directly; no
-	separate FilterGroup entry since this is a single always-visible
-	on/off, not a set of chips needing a flyout. */
-	.favorites-filter-toggle {
+	beside it, so the toggles read as part of the search box itself
+	("seamless") instead of separate controls — same idiom as a browser's
+	inline clear-search button. Each toggles one boolean (familySearch,
+	favoritesOnly) directly; no FilterGroup entry, since each is a single
+	always-visible on/off, not a set of chips needing a flyout. */
+	.search-toggles {
 		position: absolute;
 		top: 50%;
 		right: 4px;
 		transform: translateY(-50%);
+		display: flex;
+		gap: 2px;
+	}
+	.search-toggle {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -406,12 +435,12 @@
 		cursor: pointer;
 		transition: color var(--lk-duration-fast) ease-out;
 	}
-	.favorites-filter-toggle:hover {
+	.search-toggle:hover {
 		color: var(--lk-text);
 		background: transparent;
 		box-shadow: none;
 	}
-	.favorites-filter-toggle.active {
+	.search-toggle.active {
 		color: var(--lk-accent);
 	}
 	.filter-rail {

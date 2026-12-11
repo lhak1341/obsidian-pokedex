@@ -35,6 +35,7 @@ export function makeRow(overrides: Partial<PokedexTableRow> = {}): PokedexTableR
 		canGigantamax: false,
 		evolutionStages: 0,
 		isFinalStage: false,
+		evolutionChainId: null,
 		...overrides,
 	};
 }

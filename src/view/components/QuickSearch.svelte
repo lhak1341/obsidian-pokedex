@@ -48,9 +48,9 @@
 		onblur={quickJump.onBlur}
 		onkeydown={quickJump.onKeydown}
 	/>
-	{#if quickJump.open && quickJump.matches.length > 0}
+	{#if quickJump.open && quickJump.items.length > 0}
 		<QuickJumpDropdown
-			matches={quickJump.matches}
+			items={quickJump.items}
 			activeIndex={quickJump.activeIndex}
 			onSelect={quickJump.select}
 			onHover={(i) => (quickJump.activeIndex = i)}

@@ -443,6 +443,14 @@ export interface PokedexTableRow {
 	// evolutionStages' 0 — a failed fetch should never silently include a row
 	// in a filter result.
 	isFinalStage: boolean;
+	// The id of this species' PokeAPI evolution chain (the number at the end of
+	// species.evolution_chain.url), read from the species response the row is
+	// built from, so no extra fetch. Every member of one evolution line shares
+	// it, regional forms included (Alolan Raichu has Pikachu's): Family search
+	// (CONTEXT.md) groups rows by it. Species-wide, so a form whose own line
+	// differs still carries its species' chain (plain Farfetch'd shares
+	// Sirfetch'd's). null only when the URL carries no id.
+	evolutionChainId: number | null;
 }
 
 // Full record shown in the detail screen.

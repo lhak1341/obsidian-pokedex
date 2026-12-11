@@ -1,5 +1,6 @@
+import { TYPE_NAMES } from "../data/constants";
 import type { PokedexTableRow } from "../data/types";
-import { matchesSearch } from "./filterPokemon";
+import { matchesSearch, typoMatches } from "./filterPokemon";
 
 // Shared by QuickSearch (detail screen) and FilterBar's own search box
 // (browse table) — both need "the first `limit` rows matching this query",
@@ -7,7 +8,41 @@ import { matchesSearch } from "./filterPokemon";
 // own no-op-filter default for the table's live filter).
 export function quickJumpMatches(rows: PokedexTableRow[], query: string, limit = 8): PokedexTableRow[] {
 	if (!query.trim()) return [];
-	return rows.filter((r) => matchesSearch(r, query)).slice(0, limit);
+	const nearMisses = typoMatches(rows, query);
+	if (nearMisses === null) return rows.filter((r) => matchesSearch(r, query)).slice(0, limit);
+	// Typo tolerance's fallback, fewest typos first (a stable sort keeps dex
+	// order within a count).
+	return nearMisses.sort((a, b) => a.typos - b.typos).slice(0, limit).map((match) => match.row);
+}
+
+// A Quick jump dropdown entry: a Pokemon to open, or a Type suggestion
+// (CONTEXT.md) that turns on that Type filter chip.
+export type QuickJumpItem =
+	| { kind: "pokemon"; row: PokedexTableRow }
+	| { kind: "type"; type: string };
+
+// The type a query names exactly ("dark", any case, spaces trimmed), unless
+// the Type filter already holds it. Exact only: a type word is also part of
+// names (Darkrai, Rockruff, Steelix, Dragonite), so "dar" suggests nothing
+// and those names still match as Pokemon below the suggestion.
+export function suggestedType(query: string, selectedTypes: readonly string[]): string | null {
+	const word = query.trim().toLowerCase();
+	const type = TYPE_NAMES.find((t) => t === word);
+	return type !== undefined && !selectedTypes.includes(type) ? type : null;
+}
+
+// The dropdown's entries: the Type suggestion first, then up to `limit`
+// Pokemon. `selectedTypes` is the caller's Type filter, null for a caller
+// with none (QuickSearch on the detail screen), which never suggests a type.
+export function quickJumpItems(
+	rows: PokedexTableRow[],
+	query: string,
+	selectedTypes: readonly string[] | null,
+	limit = 8,
+): QuickJumpItem[] {
+	const pokemon = quickJumpMatches(rows, query, limit).map((row): QuickJumpItem => ({ kind: "pokemon", row }));
+	const type = selectedTypes ? suggestedType(query, selectedTypes) : null;
+	return type ? [{ kind: "type", type }, ...pokemon] : pokemon;
 }
 
 export type QuickJumpNavResult =

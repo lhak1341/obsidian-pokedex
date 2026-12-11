@@ -1159,6 +1159,8 @@ export function toTableRow(
 		// form diverges from the species-wide table, e.g. plain Farfetch'd.
 		evolutionStages: stageOverride?.evolutionStages ?? EVOLUTION_STAGES[species.id] ?? 0,
 		isFinalStage: stageOverride?.isFinalStage ?? IS_FINAL_EVOLUTION_STAGE[species.id] ?? false,
+		// Chain ids start at 1, so idFromUrl's 0 (no id) reads as none.
+		evolutionChainId: idFromUrl(species.evolution_chain.url) || null,
 	};
 }
 

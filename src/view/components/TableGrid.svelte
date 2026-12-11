@@ -34,8 +34,8 @@
 	// would become their containing block, and .table-wrap's overflow: auto
 	// clips a preview that pokes out of a short table (see .sprite-preview).
 	let {
-		rows, fields, density, useTypeIcons, narrow, favoriteIds, sort, onSort, onSelect, favoriteMenu, heldItemTarget,
-		memory,
+		rows, fields, density, useTypeIcons, narrow, favoriteIds, familyOnly, sort, onSort, onSelect, favoriteMenu,
+		heldItemTarget, memory,
 	}: {
 		rows: ActiveGenRow[];
 		// The table's own Fields selection (ADR-0020): which columns it draws.
@@ -45,6 +45,8 @@
 		// A Narrow pane: No., sprite and Name pinned, the rest scrolls sideways.
 		narrow: boolean;
 		favoriteIds: ReadonlySet<number>;
+		// Rows only Family search brought in (familyOnlyIds): drawn dimmed.
+		familyOnly: ReadonlySet<number>;
 		sort: SortState;
 		onSort: (column: SortColumn) => void;
 		onSelect: (id: number) => void;
@@ -359,6 +361,7 @@ accessibility tree. -->
 				<tr
 					data-index={entry.index}
 					class:stripe={entry.index % 2 === 1}
+					class:family-only={familyOnly.has(row.id)}
 					onclick={() => onSelect(row.id)}
 					{...favoriteMenu.target(row.id)}
 				>
@@ -498,6 +501,17 @@ accessibility tree. -->
 	}
 	tbody tr.stripe {
 		--pkdx-row-bg: var(--lk-surface-chrome);
+	}
+	/* A row only Family search brought in (CONTEXT.md). Muted text and a
+	faded sprite rather than opacity on the row: in a Narrow pane the pinned
+	cells are sticky, and a see-through row would show the cells scrolled
+	under them. Only colour and opacity change, never size (the window's
+	spacers assume one row height). */
+	tbody tr.family-only {
+		color: var(--lk-text-faint);
+	}
+	tbody tr.family-only img {
+		opacity: 0.5;
 	}
 	tbody tr:not(.gap):hover {
 		--pkdx-row-bg: var(--lk-surface-hover);

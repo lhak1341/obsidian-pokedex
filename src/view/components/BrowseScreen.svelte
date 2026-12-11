@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PokedexRepository } from "../../data/PokedexRepository";
 	import type { PokedexTableRow } from "../../data/types";
-	import { EMPTY_FILTERS, filterPokemon } from "../../utils/filterPokemon";
+	import { EMPTY_FILTERS, familyOnlyIds, filterPokemon } from "../../utils/filterPokemon";
 	import { type HeldItemForGen, scopeRowsToActiveGen } from "../../utils/activeGenScope";
 	import type { BrowseLayout } from "../../utils/browseLayout";
 	import { nextSort, sortPokemon, type SortColumn, type SortState } from "../../utils/sortPokemon";
@@ -126,6 +126,9 @@
 	const visibleRows = $derived(
 		sortPokemon(filterPokemon(scopedRows, filters, { favoriteIds }), sort.column, sort.direction),
 	);
+	// Rows only Family search brought in (CONTEXT.md): both layouts dim them,
+	// and the result count says how many there are.
+	const familyOnly = $derived(familyOnlyIds(scopedRows, visibleRows, filters));
 	function setSort(column: SortColumn) {
 		sort = nextSort(sort, column);
 	}
@@ -242,7 +245,9 @@ second row on a Narrow pane. -->
 	<!-- On a Narrow pane Card size sits at the right of the count, above the
 	grid it sizes: that pane's toolbar row has no room left for it. -->
 	<div class="result-row">
-		<p class="result-count">{visibleRows.length} of {rows.length} Pokemon</p>
+		<p class="result-count">
+			{visibleRows.length} of {rows.length} Pokemon{#if familyOnly.size > 0}&nbsp;· {familyOnly.size} from evolution lines{/if}
+		</p>
 		{#if layout === "card" && narrow}
 			{@render cardSizeToggle()}
 		{/if}
@@ -254,6 +259,7 @@ second row on a Narrow pane. -->
 			tileFields={cardFieldKeys}
 			size={cardSize}
 			{favoriteIds}
+			{familyOnly}
 			{sort}
 			{repository}
 			onSort={setSort}
@@ -270,6 +276,7 @@ second row on a Narrow pane. -->
 			{useTypeIcons}
 			{narrow}
 			{favoriteIds}
+			{familyOnly}
 			{sort}
 			onSort={setSort}
 			{onSelect}

@@ -1,10 +1,10 @@
 import { getContext, onMount } from "svelte";
 import type { PokedexTableRow } from "../data/types";
-import { quickJumpMatches, stepQuickJumpNav } from "../utils/quickJump";
+import { type QuickJumpItem, quickJumpItems, stepQuickJumpNav } from "../utils/quickJump";
 import { LEAF_COMMANDS_CONTEXT, type LeafCommandRegistry } from "./LeafCommandRegistry";
 
 // Shared by QuickSearch (detail screen) and FilterBar's own search box
-// (browse table) — both wrap quickJumpMatches/stepQuickJumpNav with the same
+// (browse table) — both wrap quickJumpItems/stepQuickJumpNav with the same
 // open/activeIndex state, DOM event wiring, and the Cmd/Ctrl+Shift+L leaf
 // hotkey's focus handler. The two callers diverge only on what "search text" is bound
 // to (QuickSearch owns an ephemeral local string; FilterBar's is
@@ -29,14 +29,22 @@ export function createQuickJumpDropdown(options: {
 	// ephemeral query; FilterBar's dropdown dismisses without touching
 	// filters.search, the table's real live filter.
 	onEscape: () => void;
+	// The Type suggestion (CONTEXT.md): a caller with a Type filter passes it
+	// here, and the dropdown offers "dark" as that filter's chip. Only
+	// FilterBar has one; QuickSearch leaves it out and never sees a type entry.
+	typeFilter?: {
+		selected: () => readonly string[];
+		onPick: (type: string) => void;
+	};
 }) {
 	let open = $state(false);
 	let activeIndex = $state(0);
 
-	const matches = $derived.by(() => quickJumpMatches(options.rows(), options.query()));
+	const items = $derived.by(() =>
+		quickJumpItems(options.rows(), options.query(), options.typeFilter?.selected() ?? null));
 
 	$effect(() => {
-		void matches;
+		void items;
 		activeIndex = 0;
 	});
 
@@ -55,18 +63,19 @@ export function createQuickJumpDropdown(options: {
 	// Shared by the Enter-key path (onKeydown) and the dropdown's own
 	// mousedown-select — both are "commit to this id" and must go through
 	// the same open/activeIndex bookkeeping plus the caller's onSelect.
-	function select(id: number) {
+	function select(item: QuickJumpItem) {
 		open = false;
-		options.onSelect(id);
+		if (item.kind === "pokemon") options.onSelect(item.row.id);
+		else options.typeFilter?.onPick(item.type);
 	}
 
 	function onKeydown(e: KeyboardEvent) {
-		const result = stepQuickJumpNav(e.key, activeIndex, matches.length);
+		const result = stepQuickJumpNav(e.key, activeIndex, items.length);
 		if (result.action === "move") {
 			e.preventDefault();
 			activeIndex = result.index;
 		} else if (result.action === "select") {
-			select(matches[result.index].id);
+			select(items[result.index]);
 		} else if (e.key === "Escape") {
 			open = false;
 			// Both callers blur here unconditionally — unlike the Select path,
@@ -97,8 +106,8 @@ export function createQuickJumpDropdown(options: {
 		set activeIndex(value: number) {
 			activeIndex = value;
 		},
-		get matches() {
-			return matches;
+		get items() {
+			return items;
 		},
 		onFocus,
 		onInput,

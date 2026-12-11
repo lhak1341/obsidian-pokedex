@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PokedexTableRow } from "../data/types";
-import { quickJumpMatches, stepQuickJumpNav } from "./quickJump";
+import { type QuickJumpItem, quickJumpItems, quickJumpMatches, stepQuickJumpNav, suggestedType } from "./quickJump";
 import { makeRow } from "../data/__fixtures__/rows";
 
 const row = (id: number, name: string): PokedexTableRow => makeRow({ id, name });
@@ -19,6 +19,18 @@ describe("quickJumpMatches", () => {
 
 	it("caps results at the limit", () => {
 		expect(quickJumpMatches(rows, "mon", 3)).toHaveLength(3);
+	});
+});
+
+describe("quickJumpMatches typo fallback", () => {
+	it("lists near-miss names, fewest typos first, when nothing matches exactly", () => {
+		const rows = [row(26, "raichu"), row(25, "pikachu")];
+		// "pikachoo" is 2 typos from "pikachu" and more from "raichu".
+		expect(quickJumpMatches(rows, "pikachoo").map((r) => r.id)).toEqual([25]);
+		// A nine-letter query allows two typos: "bulbazuxr" is two away,
+		// "bulbasaur" one (a swapped pair counts once).
+		const ranked = [row(1, "bulbazuxr"), row(2, "bulbasaur")];
+		expect(quickJumpMatches(ranked, "bulbasuar").map((r) => r.id)).toEqual([2, 1]);
 	});
 });
 
@@ -42,5 +54,39 @@ describe("stepQuickJumpNav", () => {
 
 	it("returns none for an unrecognized key", () => {
 		expect(stepQuickJumpNav("a", 0, 3)).toEqual({ action: "none" });
+	});
+});
+
+describe("suggestedType", () => {
+	it("suggests the type a query names exactly, in any case and spacing", () => {
+		expect(suggestedType("dark", [])).toBe("dark");
+		expect(suggestedType("  Dark ", [])).toBe("dark");
+	});
+
+	it("suggests nothing for a partial or unknown word", () => {
+		expect(suggestedType("dar", [])).toBeNull();
+		expect(suggestedType("darkrai", [])).toBeNull();
+		expect(suggestedType("", [])).toBeNull();
+	});
+
+	it("suggests nothing for a type the Type filter already holds", () => {
+		expect(suggestedType("dark", ["dark"])).toBeNull();
+	});
+});
+
+describe("quickJumpItems", () => {
+	const rows = [makeRow({ id: 491, name: "darkrai" }), makeRow({ id: 1, name: "bulbasaur" })];
+	const describeItem = (item: QuickJumpItem) => (item.kind === "type" ? `type:${item.type}` : item.row.id);
+
+	it("puts the type suggestion ahead of the name matches", () => {
+		expect(quickJumpItems(rows, "dark", []).map(describeItem)).toEqual(["type:dark", 491]);
+	});
+
+	it("suggests a type even when no name matches", () => {
+		expect(quickJumpItems(rows, "fairy", []).map(describeItem)).toEqual(["type:fairy"]);
+	});
+
+	it("offers no type when the caller has no Type filter", () => {
+		expect(quickJumpItems(rows, "dark", null).map(describeItem)).toEqual([491]);
 	});
 });

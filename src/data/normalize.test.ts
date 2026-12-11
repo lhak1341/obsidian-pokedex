@@ -1029,6 +1029,13 @@ describe("toTableRow", () => {
 		expect(row.isBaby).toBe(false);
 		expect(row.canMegaEvolve).toBe(false);
 		expect(row.canGigantamax).toBe(false);
+		// The id at the end of species.evolution_chain.url (the fixture's is 1).
+		expect(row.evolutionChainId).toBe(1);
+	});
+
+	it("leaves evolutionChainId null when the species' chain URL has no id", () => {
+		const row = toTableRow(pokemon, { ...species, evolution_chain: { url: "" } }, null);
+		expect(row.evolutionChainId).toBeNull();
 	});
 
 	it("falls back to an empty list for a pokemon name absent from the static encounter table", () => {

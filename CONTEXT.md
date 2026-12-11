@@ -26,6 +26,20 @@ The two callers diverge in exactly two caller-supplied places, both taken as cal
 
 The search text itself (`query()` in the hook's options) also stays caller-owned rather than moving into the hook — QuickSearch's is a local ephemeral string, FilterBar's is `filters.search`, which the table's own live filter also reads.
 
+## Family search
+
+A modifier of the browse table's search: with it on, the search also shows every member of each match's evolution line, so "pika" shows Pichu, Pikachu, Raichu and Alolan Raichu, and "eevee" all nine. Turned on by the DNA button inside FilterBar's search box, left of the favourites asterisk; it is `PokedexFilters.familySearch`, so Clear filters turns it off, and it is not a filter group (it narrows nothing by itself, and Filters (n) does not count it). Quick jump's dropdown still lists name and number matches only. The rows only a line brought in are drawn dimmed (the table mutes their text and sprite, Card view fades the tile) and the result count names how many ("4 of 1082 Pokemon · 3 from evolution lines"): `familyOnlyIds` in `src/utils/filterPokemon.ts`.
+
+An evolution line is a PokeAPI evolution chain: rows sharing `evolutionChainId` (`PokedexTableRow`, read by `toTableRow` from `species.evolution_chain.url`, so no extra fetch). It is species-wide, so a form whose own line differs still joins its species' chain: "sirfetch" also shows plain Farfetch'd, and "persian" every Meowth. The lines come from every row the search matches before any other filter runs, so a match another filter hides still brings its line (Pikachu under a Gen 2 filter keeps Pichu). Implemented by `searchPredicate` in `src/utils/filterPokemon.ts`, tested in `filterPokemon.test.ts` ("family search").
+
+## Typo tolerance
+
+The search's fallback when no Pokémon matches by name or number: names within a few typos of the query match instead ("gyrados" finds Gyarados, "dragonight" Dragonite). A typo is a letter missing, extra or wrong, or two neighbours swapped, counted against any run of letters in the display name, so a half-typed name with a typo ("gyrad") still matches. A query allows none below five letters, one up to seven and two from eight, and none at all with a digit (a dex number) or as a type word (Type suggestion: "water" fell back to Caterpie and Wattrel). Only a fallback: while any name matches exactly no near miss is added, so "chari" shows Charizard and never Charmander. Always on, in the table's search (Family search expands a near miss's line too) and Quick jump, which lists the closest first. `typoDistance` and `typoAllowance` in `src/utils/typoMatch.ts`, `typoMatches` in `src/utils/filterPokemon.ts`; all tested.
+
+## Type suggestion
+
+The Quick jump dropdown's first entry when FilterBar's search names a type exactly ("dark", any case): "Filter" and that type's badge. Picking it (click, or Enter while it is the active entry) turns on that Type filter chip and clears the search, since a search left at "dark" would still require "dark" in the name and leave only Darkrai. Exact only, because type words are inside names (Darkrai, Rockruff, Steelix, Dragonite): those still match as Pokémon below the suggestion. No suggestion for a type the Type filter already holds, nor on the detail screen's QuickSearch, which has no Type filter. `suggestedType` and `quickJumpItems` in `src/utils/quickJump.ts` (tested in `quickJump.test.ts`); FilterBar passes its Type filter to `createQuickJumpDropdown` as `typeFilter`.
+
 ## Leaf hotkeys
 
 The keys a Pokédex tab answers: `[`/`]` step its View history, ←/→ step to the adjacent Pokémon on the detail screen, and Cmd/Ctrl+Shift+L focuses the showing screen's Quick jump box. Only the active Pokédex tab answers; in every other tab, a note included, the key is left to Obsidian. The plain keys don't fire while typing in an input or with Cmd/Ctrl held (Mod+`[`/`]` are Obsidian's own back/forward). Distinct from Quick jump's Up/Down/Enter/Escape, which are the search box's own handlers.

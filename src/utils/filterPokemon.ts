@@ -4,6 +4,7 @@ import { formatPokemonDisplayName } from "./pokemonDisplay";
 import type { ActiveGenRow } from "./activeGenScope";
 import type { FilterGroupKey } from "./filterGroups";
 import { type FlagDef, QUIRKS, TRAITS } from "./quirksAndTraits";
+import { typoAllowance, typoDistance } from "./typoMatch";
 
 export interface StatRange {
 	min: number;
@@ -12,6 +13,11 @@ export interface StatRange {
 
 export interface PokedexFilters {
 	search: string;
+	// Family search (CONTEXT.md): with it on, a search also shows every member
+	// of each match's evolution line (rows sharing its evolutionChainId), so
+	// "pika" finds Pichu, Pikachu, Raichu and Alolan Raichu. A modifier of
+	// `search`, not a filter group: it narrows nothing by itself.
+	familySearch: boolean;
 	// Dual-type search: with 2+ types selected a Pokemon must have ALL of
 	// them (e.g. Fire+Flying finds Charizard, not every Fire or every Flying
 	// mon). With 0 selected, no type filtering is applied.
@@ -43,6 +49,7 @@ export interface PokedexFilters {
 
 export const EMPTY_FILTERS: PokedexFilters = {
 	search: "",
+	familySearch: false,
 	types: [],
 	generations: [],
 	statRanges: {},
@@ -66,6 +73,64 @@ export function matchesSearch(row: Pick<PokedexTableRow, "name" | "formLabel" | 
 	if (!search.trim()) return true;
 	const needle = search.trim().toLowerCase();
 	return formatPokemonDisplayName(row).toLowerCase().includes(needle) || String(row.dexNumber) === needle;
+}
+
+// Typo tolerance (CONTEXT.md): when no row matches a search by name or number,
+// the rows whose display name is within the query's typo allowance, each with
+// its typo count. null while some row matches exactly: near misses are only a
+// fallback, so "chari" shows Charizard and never Charmander. Shared by the
+// table's search (filterPokemon) and Quick jump (quickJumpMatches), which
+// ranks by the count.
+export function typoMatches<T extends Pick<PokedexTableRow, "name" | "formLabel" | "dexNumber">>(
+	rows: T[],
+	search: string,
+): { row: T; typos: number }[] | null {
+	if (!search.trim() || rows.some((row) => matchesSearch(row, search))) return null;
+	const query = search.trim().toLowerCase();
+	const allowance = typoAllowance(query);
+	if (allowance === 0) return [];
+	return rows
+		.map((row) => ({ row, typos: typoDistance(query, formatPokemonDisplayName(row).toLowerCase()) }))
+		.filter((match) => match.typos <= allowance);
+}
+
+// The rows a search names itself, before Family search adds their lines: by
+// name or number, or by a near miss when nothing matches exactly.
+function directSearchPredicate(rows: ActiveGenRow[], search: string): (row: ActiveGenRow) => boolean {
+	const nearMisses = typoMatches(rows, search);
+	if (nearMisses === null) return (row) => matchesSearch(row, search);
+	const nearMissRows = new Set(nearMisses.map((match) => match.row));
+	return (row) => nearMissRows.has(row);
+}
+
+function familySearchActive(filters: PokedexFilters): boolean {
+	return filters.familySearch && filters.search.trim() !== "";
+}
+
+// The search predicate for one filterPokemon call. Family search needs the
+// whole list first: the evolution lines are those of every row the search
+// names itself, found before any other filter runs, so a match another filter
+// hides (Pikachu under a Gen 2 filter) still brings its line (Pichu). A row
+// with no chain id is never grouped with another.
+function searchPredicate(rows: ActiveGenRow[], filters: PokedexFilters): (row: ActiveGenRow) => boolean {
+	const direct = directSearchPredicate(rows, filters.search);
+	if (!familySearchActive(filters)) return direct;
+	const chains = new Set<number>();
+	for (const row of rows) {
+		if (row.evolutionChainId !== null && direct(row)) chains.add(row.evolutionChainId);
+	}
+	return (row) => direct(row) || (row.evolutionChainId !== null && chains.has(row.evolutionChainId));
+}
+
+// The ids among `shown` (filterPokemon's result) that only Family search
+// brought in, not the search itself: the layouts dim them and the result
+// count names how many. `rows` is the list filterPokemon was given, which
+// decides whether the search fell back to near misses. Empty while family
+// search is off or the search is empty.
+export function familyOnlyIds(rows: ActiveGenRow[], shown: ActiveGenRow[], filters: PokedexFilters): ReadonlySet<number> {
+	if (!familySearchActive(filters)) return new Set();
+	const direct = directSearchPredicate(rows, filters.search);
+	return new Set(shown.filter((row) => !direct(row)).map((row) => row.id));
 }
 
 function matchesTypes(row: ActiveGenRow, types: string[]): boolean {
@@ -177,8 +242,9 @@ export function filterPokemon(
 	context: FilterContext = {},
 ): ActiveGenRow[] {
 	const favoriteIds = context.favoriteIds ?? new Set<number>();
+	const matchesQuery = searchPredicate(rows, filters);
 	return rows.filter((row) =>
-		matchesSearch(row, filters.search) &&
+		matchesQuery(row) &&
 		GROUP_PREDICATES.every((matches) => matches(row, filters)) &&
 		matchesFavorite(row, filters.favoritesOnly, favoriteIds)
 	);

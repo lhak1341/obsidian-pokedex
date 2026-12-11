@@ -30,8 +30,8 @@
 	// keeps its asterisk toggle. A tile tap opens the tap panel; the panel's
 	// "Open ›" opens the detail screen (onSelect).
 	let {
-		rows, tileFields, size, favoriteIds, sort, repository, onSort, onSelect, onToggleFavorite, favoriteMenu,
-		heldItemTarget,
+		rows, tileFields, size, favoriteIds, familyOnly, sort, repository, onSort, onSelect, onToggleFavorite,
+		favoriteMenu, heldItemTarget,
 	}: {
 		rows: ActiveGenRow[];
 		// Card view's own Fields selection (ADR-0020): what the tile draws. The
@@ -40,6 +40,8 @@
 		// The Card size (CONTEXT.md): tile width, sprite zoom, strip values.
 		size: CardSize;
 		favoriteIds: ReadonlySet<number>;
+		// Tiles only Family search brought in (familyOnlyIds): drawn faded.
+		familyOnly: ReadonlySet<number>;
 		sort: SortState;
 		repository: PokedexRepository;
 		onSort: (column: SortColumn) => void;
@@ -318,6 +320,7 @@
 		{@const sortValue = tileSortValue(row, sort)}
 		<div
 			class="card-tile"
+			class:family-only={familyOnly.has(row.id)}
 			data-index={i}
 			role="button"
 			tabindex="0"
@@ -432,6 +435,11 @@
 	.card-grid {
 		display: grid;
 		overflow-anchor: none;
+	}
+	/* A tile only Family search brought in (CONTEXT.md); full strength again
+	under the pointer or focus. */
+	.card-tile.family-only:not(:hover, :focus-visible) {
+		opacity: 0.5;
 	}
 	.card-tile {
 		container-type: inline-size;

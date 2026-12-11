@@ -1,17 +1,18 @@
 <script lang="ts">
-	import type { PokedexTableRow } from "../../data/types";
+	import type { QuickJumpItem } from "../../utils/quickJump";
 	import { formatDexNumber, formatPokemonDisplayName } from "../../utils/pokemonDisplay";
+	import TypeBadge from "./TypeBadge.svelte";
 
-	let { matches, activeIndex, onSelect, onHover }: {
-		matches: PokedexTableRow[];
+	let { items, activeIndex, onSelect, onHover }: {
+		items: QuickJumpItem[];
 		activeIndex: number;
-		onSelect: (id: number) => void;
+		onSelect: (item: QuickJumpItem) => void;
 		onHover: (index: number) => void;
 	} = $props();
 </script>
 
 <ul class="quick-jump-dropdown-results">
-	{#each matches as row, i (row.id)}
+	{#each items as item, i (item.kind === "type" ? `type:${item.type}` : item.row.id)}
 		<li>
 			<!-- preventDefault keeps focus on the input instead of moving it to
 			this button, which would fire the input's onblur (closing this list)
@@ -19,11 +20,18 @@
 			<button
 				type="button"
 				class:active={i === activeIndex}
-				onmousedown={(e) => { e.preventDefault(); onSelect(row.id); }}
+				onmousedown={(e) => { e.preventDefault(); onSelect(item); }}
 				onmouseenter={() => onHover(i)}
 			>
-				<span class="quick-jump-dropdown-id">#{formatDexNumber(row.dexNumber)}</span>
-				<span class="quick-jump-dropdown-name">{formatPokemonDisplayName(row)}</span>
+				{#if item.kind === "type"}
+					<!-- Always the text badge, whatever the Type icons setting:
+					the word is what the user just typed. -->
+					<span class="quick-jump-dropdown-id">Filter</span>
+					<TypeBadge type={item.type} />
+				{:else}
+					<span class="quick-jump-dropdown-id">#{formatDexNumber(item.row.dexNumber)}</span>
+					<span class="quick-jump-dropdown-name">{formatPokemonDisplayName(item.row)}</span>
+				{/if}
 			</button>
 		</li>
 	{/each}

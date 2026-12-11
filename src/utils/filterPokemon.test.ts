@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PokedexTableRow } from "../data/types";
-import { EMPTY_FILTERS, type FilterContext, filterPokemon as filterPokemonIn } from "./filterPokemon";
-import { makeRow } from "../data/__fixtures__/rows";
+import { EMPTY_FILTERS, type FilterContext, familyOnlyIds, filterPokemon as filterPokemonIn } from "./filterPokemon";
+import { makeRegionalFormRow, makeRow } from "../data/__fixtures__/rows";
 import { type ActiveGenRow, scopeRowsToActiveGen } from "./activeGenScope";
 import { FILTER_GROUP_KEYS } from "./filterGroups";
 import { SAMPLE_ROWS, sampleFilters } from "./__fixtures__/filterGroupSamples";
@@ -231,6 +231,99 @@ describe("filterPokemon", () => {
 			const result = filterPokemon(regionalRows, { ...EMPTY_FILTERS, generations: [7] });
 			expect(result.map((r) => r.id)).toEqual([10091]);
 		});
+	});
+});
+
+describe("family search", () => {
+	// evolutionChainId groups a species' whole evolution line (PokeAPI's
+	// evolution chain), regional forms included: Alolan Raichu shares Pikachu's.
+	const family: PokedexTableRow[] = [
+		makeRow({ id: 25, name: "pikachu", types: ["electric"], evolutionChainId: 10 }),
+		makeRow({ id: 26, name: "raichu", types: ["electric"], evolutionChainId: 10 }),
+		makeRow({ id: 172, name: "pichu", types: ["electric"], evolutionChainId: 10 }),
+		makeRegionalFormRow(makeRow({ id: 26, name: "raichu", types: ["electric", "psychic"], evolutionChainId: 10 }), { id: 10100, generationId: 7, formLabel: "Alolan" }),
+		makeRow({ id: 1, name: "bulbasaur", evolutionChainId: 1 }),
+		makeRow({ id: 132, name: "ditto", types: ["normal"], evolutionChainId: null }),
+		makeRow({ id: 133, name: "dittoesque", types: ["normal"], evolutionChainId: null }),
+	];
+	const ids = (result: ActiveGenRow[]) => result.map((r) => r.id);
+
+	it("adds every member of a matching row's evolution line", () => {
+		const result = filterPokemon(family, { ...EMPTY_FILTERS, search: "pika", familySearch: true });
+		expect(ids(result)).toEqual([25, 26, 172, 10100]);
+	});
+
+	it("matches by name only while family search is off", () => {
+		const result = filterPokemon(family, { ...EMPTY_FILTERS, search: "pika" });
+		expect(ids(result)).toEqual([25]);
+	});
+
+	it("expands a dex-number match too", () => {
+		const result = filterPokemon(family, { ...EMPTY_FILTERS, search: "172", familySearch: true });
+		expect(ids(result)).toEqual([25, 26, 172, 10100]);
+	});
+
+	it("never groups rows that have no evolution chain", () => {
+		const result = filterPokemon(family, { ...EMPTY_FILTERS, search: "ditto", familySearch: true });
+		expect(ids(result)).toEqual([132, 133]);
+		const exact = filterPokemon(family, { ...EMPTY_FILTERS, search: "132", familySearch: true });
+		expect(ids(exact)).toEqual([132]);
+	});
+
+	it("expands before the other filters narrow, so a filtered-out match still brings its family", () => {
+		// Pikachu (Gen 1) is the only name match; the Gen 2 filter hides it but
+		// keeps Pichu, its family member.
+		const result = filterPokemon(family, { ...EMPTY_FILTERS, search: "pikachu", familySearch: true, generations: [2] });
+		expect(ids(result)).toEqual([172]);
+	});
+
+	it("shows every row for an empty search", () => {
+		const result = filterPokemon(family, { ...EMPTY_FILTERS, familySearch: true });
+		expect(result).toHaveLength(family.length);
+	});
+
+	describe("familyOnlyIds", () => {
+		const scoped = scopeRowsToActiveGen(family, 9);
+		const only = (filters: Partial<typeof EMPTY_FILTERS>) => {
+			const all = { ...EMPTY_FILTERS, ...filters };
+			return [...familyOnlyIds(scoped, filterPokemonIn(scoped, all), all)];
+		};
+
+		it("names the shown rows that only an evolution line brought in", () => {
+			expect(only({ search: "pika", familySearch: true })).toEqual([26, 172, 10100]);
+		});
+
+		it("is empty with family search off or no search", () => {
+			expect(only({ search: "pika" })).toEqual([]);
+			expect(only({ familySearch: true })).toEqual([]);
+		});
+
+		it("counts a near-miss match as a direct match", () => {
+			expect(only({ search: "pikachoo", familySearch: true })).toEqual([26, 172, 10100]);
+		});
+	});
+});
+
+describe("typo tolerance", () => {
+	const typoRows: PokedexTableRow[] = [
+		makeRow({ id: 130, name: "gyarados", evolutionChainId: 64 }),
+		makeRow({ id: 129, name: "magikarp", evolutionChainId: 64 }),
+		makeRow({ id: 4, name: "charmander" }),
+		makeRow({ id: 6, name: "charizard" }),
+	];
+	const ids = (result: ActiveGenRow[]) => result.map((r) => r.id);
+
+	it("falls back to near-miss names when nothing matches exactly", () => {
+		expect(ids(filterPokemon(typoRows, { ...EMPTY_FILTERS, search: "gyrados" }))).toEqual([130]);
+	});
+
+	it("adds no near-miss while any name matches exactly", () => {
+		// "chari" is one letter from "charm" too, but Charizard matches exactly.
+		expect(ids(filterPokemon(typoRows, { ...EMPTY_FILTERS, search: "chari" }))).toEqual([6]);
+	});
+
+	it("brings a near-miss's evolution line under family search", () => {
+		expect(ids(filterPokemon(typoRows, { ...EMPTY_FILTERS, search: "gyrados", familySearch: true }))).toEqual([130, 129]);
 	});
 });
 
