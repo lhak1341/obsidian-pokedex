@@ -1,4 +1,4 @@
-import { MOVE_VERSION_TABS_BY_GEN } from "../data/constants";
+import { FIRST_CATEGORY_GEN, MOVE_VERSION_TABS_BY_GEN } from "../data/constants";
 import type { MoveEntry } from "../data/types";
 import { pickRemembered, resolveTabsForGen } from "./generationFallback";
 
@@ -57,6 +57,9 @@ export interface MoveView {
 	// has moves for this entry.
 	shownGen: number;
 	version: string | null;
+	// Whether the Shown game gives moves a category of their own (the Category
+	// column): by shownGen, so a fallback to a later game shows it.
+	showCategory: boolean;
 	methodTabs: MoveTab[];
 	method: string | null;
 	// Empty exactly when nothing is taught by a shown method: a non-null
@@ -93,10 +96,13 @@ export function resolveMoveView(
 	const method = pickRemembered(methodTabs, remembered.method).selected?.key ?? null;
 	const shownMoves = versionMoves.filter((m) => m.learnMethod === method);
 
+	const shownGen = versions.gen ?? activeGen;
+
 	return {
 		versionTabs: versions.tabs,
-		shownGen: versions.gen ?? activeGen,
+		shownGen,
 		version,
+		showCategory: shownGen >= FIRST_CATEGORY_GEN,
 		methodTabs,
 		method,
 		rows: buildMoveRows(shownMoves, evolvesAtLevels, method === "level-up"),

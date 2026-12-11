@@ -3,14 +3,17 @@
 	import { createInfoPopover } from "../infoPopover.svelte";
 	import { getScroller, watchSize } from "../viewportWatch";
 	import type { RememberedTabs } from "../../utils/generationFallback";
+	import { resolveMoveForGame } from "../../utils/moveForGame";
 	import { resolveMoveView } from "../../utils/moveRows";
+	import CategoryBadge from "./CategoryBadge.svelte";
 	import InfoPopoverBox from "./InfoPopoverBox.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
 
-	let { moves, moveDetails, useTypeIcons, evolvesAtLevels, activeGen, remembered, onRemember }: {
+	let { moves, moveDetails, useTypeIcons, useCategoryIcons, evolvesAtLevels, activeGen, remembered, onRemember }: {
 		moves: MoveEntry[];
 		moveDetails: Record<string, MoveDetail>;
 		useTypeIcons: boolean;
+		useCategoryIcons: boolean;
 		// Level(s) at which this entry itself next evolves — see
 		// nextEvolutionLevels in data/normalize.ts. Empty for a final-stage
 		// member or an item/trade-driven evolution (no level to show).
@@ -105,7 +108,7 @@ identity rail from 760px and a column from 1100px. -->
 						aria-hidden="true">{narrowest}</span
 					>
 				{/snippet}
-				<table class="move-table">
+				<table class="move-table" class:with-category={view.showCategory}>
 					<thead>
 						<tr>
 							<th>Move</th>
@@ -113,6 +116,7 @@ identity rail from 760px and a column from 1100px. -->
 									>{@render columnLabel("Level", "Lv", "L")}</th
 								>{/if}
 							<th class="col-center" title="Type">{@render columnLabel("Type", "Type", "T")}</th>
+							{#if view.showCategory}<th class="col-center" title="Category">{@render columnLabel("Cat", "Cat", "C")}</th>{/if}
 							<th class="col-right" title="Power">{@render columnLabel("Pow", "Pow", "P")}</th>
 							<th class="col-right col-acc" title="Accuracy">{@render columnLabel("Acc", "Acc", "A")}</th>
 							<th class="col-right">PP</th>
@@ -122,7 +126,7 @@ identity rail from 760px and a column from 1100px. -->
 						{#each view.rows as row (row.kind === "move" ? row.move.name + row.move.levelLearnedAt : `divider-${row.level}`)}
 							{#if row.kind === "divider"}
 								<tr class="evolve-divider-row">
-									<td colspan={6}>
+									<td colspan={view.showCategory ? 7 : 6}>
 										<svg class="evolve-divider-line" width="100%" height="6">
 											<line x1="0" y1="3" x2="100%" y2="3" />
 										</svg>
@@ -140,12 +144,23 @@ identity rail from 760px and a column from 1100px. -->
 											Type icons setting's look, with the name as its
 											tooltip): "Electric" alone took a quarter of the
 											table. -->
-											<span class="type-wide"><TypeBadge type={detail.type} useIcon={useTypeIcons} /></span
-											><span class="type-narrow"><TypeBadge type={detail.type} useIcon small /></span>
+											<span class="badge-wide"><TypeBadge type={detail.type} useIcon={useTypeIcons} /></span
+											><span class="badge-narrow"><TypeBadge type={detail.type} useIcon small /></span>
 										{:else}
 											…
 										{/if}
 									</td>
+									{#if view.showCategory}
+										<td class="col-center">
+											{#if detail}
+												{@const { category } = resolveMoveForGame(move.name, detail, move.versionGroup)}
+												<span class="badge-wide"><CategoryBadge {category} useIcon={useCategoryIcons} /></span
+												><span class="badge-narrow"><CategoryBadge {category} useIcon small /></span>
+											{:else}
+												…
+											{/if}
+										</td>
+									{/if}
 									<td class="col-right num">{detail ? (detail.power ?? "-") : "…"}</td>
 									<td class="col-right num col-acc">{detail ? (detail.accuracy ?? "-") : "…"}</td>
 									<td class="col-right num">{detail ? detail.pp : "…"}</td>
@@ -263,8 +278,22 @@ identity rail from 760px and a column from 1100px. -->
 	}
 	.label-narrow,
 	.label-narrowest,
-	.type-narrow {
+	.badge-narrow {
 		display: none;
+	}
+	/* With Category, text pills in both badge columns need up to 490px, and a
+	1440px window's third column leaves the section 402px: closer cells and
+	slimmer pills keep PP on screen without giving up the text. Without
+	Category the table fits as it is. */
+	@container moves (400px <= width < 500px) {
+		.move-table.with-category {
+			--pkdx-badge-pad-x: 6px;
+			--pkdx-badge-gap: 0;
+		}
+		.move-table.with-category th,
+		.move-table.with-category td:not([colspan]) {
+			padding: 2px 4px;
+		}
 	}
 	/* Narrow: a 390px phone pane leaves the section 293px and a 1100px leaf's
 	third column 337px, where the full table (368px) ran past the panel and
@@ -281,11 +310,11 @@ identity rail from 760px and a column from 1100px. -->
 			font-size: 0.85em;
 		}
 		.label-wide,
-		.type-wide {
+		.badge-wide {
 			display: none;
 		}
 		.label-narrow,
-		.type-narrow {
+		.badge-narrow {
 			display: inline;
 		}
 	}
@@ -309,6 +338,18 @@ identity rail from 760px and a column from 1100px. -->
 		translucent, so the row stripes still show through it. */
 		.move-table .col-acc {
 			background-color: color-mix(in srgb, var(--lk-text) 7%, transparent);
+		}
+	}
+	/* Category's extra column ran PP over the edge by up to 6px at 280px and
+	23px at 223px, set by the longest unbroken names ("flamethrower"). */
+	@container moves (width < 300px) {
+		.move-table.with-category .move-name-cell {
+			font-size: 0.82em;
+		}
+	}
+	@container moves (width < 280px) {
+		.move-table.with-category {
+			--pkdx-badge-small: 18px;
 		}
 	}
 	/* The name is the Info popover target: its tap area (styles.src.css,

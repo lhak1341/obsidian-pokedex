@@ -159,6 +159,8 @@ export class FakePokeApiClient extends PokeApiClient {
 			accuracy: 100,
 			pp: 35,
 			type: { name: "normal", url: "" },
+			damage_class: { name: "physical", url: "" },
+			past_values: [],
 			flavor_text_entries: [
 				{
 					flavor_text: `${name} FRLG description`,

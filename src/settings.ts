@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 	visibleFields: DEFAULT_VISIBLE_FIELDS,
 	cardFields: DEFAULT_CARD_FIELDS,
 	useTypeIcons: false,
+	useCategoryIcons: false,
 	// Latest supported generation by default, so a fresh install (or anyone
 	// who never touches the Active Gen selector) sees exactly the same
 	// stats/moves/flavor text as before this setting existed.
@@ -101,6 +102,11 @@ export class PokedexSettingTab extends PluginSettingTab {
 						name: "Type icons",
 						desc: "Show an icon instead of the type name on type badges.",
 						control: { type: "toggle", key: "useTypeIcons" },
+					},
+					{
+						name: "Category icons",
+						desc: "Show an icon instead of the name for a move's category (physical, special or status) in the move table.",
+						control: { type: "toggle", key: "useCategoryIcons" },
 					},
 					{
 						name: "Default sort column",

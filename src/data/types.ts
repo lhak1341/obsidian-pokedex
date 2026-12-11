@@ -298,23 +298,56 @@ export interface MoveEntry {
 	versionGroup: string;
 }
 
+// CONTEXT.md "Move category".
+export type MoveCategory = "physical" | "special" | "status";
+
 export interface RawMove {
 	name: string;
 	power: number | null;
 	accuracy: number | null;
 	pp: number;
 	type: NamedApiResource;
+	// The move's current category; PokeAPI keeps no history of it (see
+	// CATEGORY_EXCEPTIONS).
+	damage_class: NamedApiResource & { name: MoveCategory };
+	// One entry per game a change took effect in (version_group), holding the
+	// values from before it. A field that game did not change is null.
+	past_values: {
+		type: NamedApiResource | null;
+		power: number | null;
+		accuracy: number | null;
+		pp: number | null;
+		version_group: NamedApiResource;
+	}[];
 	// Unlike species' flavor_text_entries (keyed by `version`, one entry per
 	// game), a move's is keyed by `version_group` (one entry per paired
 	// games, e.g. "firered-leafgreen" covers both) — see normalizeMoveDetail.
 	flavor_text_entries: { flavor_text: string; language: NamedApiResource; version_group: NamedApiResource }[];
 }
 
+// A move's values from before the game named by versionGroup changed them
+// (RawMove.past_values). null reads as "no older value known": the game left the
+// field alone, or it had no power or accuracy before (PokeAPI's 0, as in a
+// current value). The two cannot be told apart.
+export interface MovePastValues {
+	versionGroup: string;
+	type: string | null;
+	power: number | null;
+	accuracy: number | null;
+	pp: number | null;
+}
+
+// PokeAPI's values only, current and dated. What one game shows is resolved
+// when a row is drawn (resolveMoveForGame), never saved here.
 export interface MoveDetail {
 	type: string;
+	category: MoveCategory;
+	// null is "none", drawn as "-". PokeAPI writes some of these as 0, which
+	// normalizeMoveDetail reads as null.
 	power: number | null;
 	accuracy: number | null;
 	pp: number;
+	pastValues: MovePastValues[];
 	// FRLG-specific description (see MOVE_DESCRIPTION_VERSION_GROUP) shown as
 	// a hover tooltip on the move name — null when this move has no English
 	// FRLG flavor text entry at all (rare; PokeAPI gap, not a fetch failure).
@@ -544,6 +577,9 @@ export interface ViewSettings extends FontRoleSettings {
 	gridDensity: "compact" | "comfortable";
 	defaultSortColumn: "id" | "name";
 	useTypeIcons: boolean;
+	// The move table's Category column: icons instead of text pills, whatever
+	// useTypeIcons says.
+	useCategoryIcons: boolean;
 	// Which generation's stats/moves/flavor text to prioritize for display,
 	// independent of enabledGenerations (which only controls which dex rows
 	// are fetched/visible at all) — see resolveStatsForGen and docs/

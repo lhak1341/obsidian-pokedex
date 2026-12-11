@@ -471,8 +471,9 @@ export class PokedexRepository {
 	// getMoveDetailsForMoves' per-item error handling (via mapWithConcurrency)
 	// can tell "failed" apart from "successfully has no power" (status moves).
 	//
-	// isStale refetches a move cached before `description` existed (the
-	// move-name hover tooltip) — see getOrFetch's comment on why this one
+	// isStale refetches a move cached before `description` (the move-name hover
+	// tooltip), or `category` and `pastValues` (added together in #41, so one
+	// refetch fills both), existed — see getOrFetch's comment on why this one
 	// gets a real refetch instead of the usual migrate-in-place/Clear-cache
 	// pattern.
 	async getMoveDetails(name: string): Promise<MoveDetail> {
@@ -482,7 +483,7 @@ export class PokedexRepository {
 			`moves/${name}.json`,
 			async () => normalizeMoveDetail(await this.client.fetchMove(name)),
 			undefined,
-			(cached) => !("description" in cached),
+			(cached) => !("description" in cached && "category" in cached && "pastValues" in cached),
 		);
 	}
 

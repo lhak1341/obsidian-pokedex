@@ -10,7 +10,7 @@ import esbuild from "esbuild";
 import stylelint from "stylelint";
 import { describe, expect, it } from "vitest";
 import { stylesOptions } from "../scripts/styles.mjs";
-import { STAT_COLORS, STAT_COLUMNS, TYPE_COLORS, TYPE_NAMES } from "./data/constants";
+import { CATEGORY_COLORS, STAT_COLORS, STAT_COLUMNS, TYPE_COLORS, TYPE_NAMES } from "./data/constants";
 import filterBarSource from "./view/components/FilterBar.svelte?raw";
 import pokedexViewSource from "./view/PokedexView.ts?raw";
 
@@ -96,7 +96,7 @@ describe("built styles.css", () => {
 		}
 	});
 
-	it("inlines the type and stat colours on the view root", async () => {
+	it("inlines the type, stat and category colours on the view root", async () => {
 		const css = await buildStyles();
 		const outer = ruleBody(css, ".pokedex-outer");
 		expect(value(outer, "--pkdx-type-fire")).toBe("#F08030");
@@ -179,7 +179,16 @@ describe("reduce motion", () => {
 	});
 });
 
-describe("type and stat colours (domain data)", () => {
+/** WCAG contrast of a #RRGGBB colour against white. */
+function contrastWithWhite(hex: string): number {
+	const [r, g, b] = [1, 3, 5].map((i) => {
+		const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+		return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	});
+	return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+}
+
+describe("type, stat and category colours (domain data)", () => {
 	it("names one declared hex colour for every type", () => {
 		const declared = domainColours();
 		expect(Object.keys(TYPE_COLORS).sort()).toEqual([...TYPE_NAMES].sort());
@@ -198,8 +207,22 @@ describe("type and stat colours (domain data)", () => {
 		}
 	});
 
+	// The badge's glyph and text are white (--pkdx-type-text).
+	it("names one declared hex colour for every move category, each 3:1 or more under white", () => {
+		const declared = domainColours();
+		expect(Object.keys(CATEGORY_COLORS).sort()).toEqual(["physical", "special", "status"]);
+		for (const [category, colour] of Object.entries(CATEGORY_COLORS)) {
+			expect(varName(colour), category).toBe(`--pkdx-category-${category}`);
+			const hex = declared.get(varName(colour) ?? "") ?? "";
+			expect(hex, category).toMatch(/^#[0-9A-F]{6}$/);
+			expect(contrastWithWhite(hex), category).toBeGreaterThanOrEqual(3);
+		}
+	});
+
 	it("declares nothing TypeScript does not read, apart from the badge text", () => {
-		const read = new Set([...Object.values(TYPE_COLORS), ...Object.values(STAT_COLORS)].map(varName));
+		const read = new Set(
+			[...Object.values(TYPE_COLORS), ...Object.values(STAT_COLORS), ...Object.values(CATEGORY_COLORS)].map(varName),
+		);
 		const unread = [...domainColours().keys()].filter((n) => !read.has(n));
 		expect(unread.sort()).toEqual(["--pkdx-type-text", "--pkdx-type-text-shadow"]);
 	});

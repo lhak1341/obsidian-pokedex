@@ -89,6 +89,7 @@ export function hydrateSettings(saved: unknown, defaults: PluginSettings): Plugi
 			savedVisibleFields?.filter((key) => (TILE_FIELD_KEYS as readonly string[]).includes(key)) ??
 			[...defaults.cardFields],
 		useTypeIcons: typeof s.useTypeIcons === "boolean" ? s.useTypeIcons : defaults.useTypeIcons,
+		useCategoryIcons: typeof s.useCategoryIcons === "boolean" ? s.useCategoryIcons : defaults.useCategoryIcons,
 		activeGen:
 			typeof s.activeGen === "number" && knownGenerationIds.includes(s.activeGen) ? s.activeGen : defaults.activeGen,
 		favoritePokemonIds: numberArray(s.favoritePokemonIds, defaults.favoritePokemonIds),

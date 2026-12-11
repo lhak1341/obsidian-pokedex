@@ -112,6 +112,20 @@ describe("resolveMoveView", () => {
 		expect(view.version).toBe("diamond-pearl");
 	});
 
+	it("shows Category from Gen 4, judged by the game shown rather than the Active Gen", () => {
+		const gen3 = learned("pound", "level-up", "emerald", 1);
+		const gen4 = learned("pound", "level-up", "diamond-pearl", 1);
+		const at = (moves: MoveEntry[], activeGen: number) => {
+			const view = resolveMoveView(moves, activeGen, remembered, []);
+			return [view.version, view.showCategory];
+		};
+		expect(at([gen3, gen4], 3)).toEqual(["emerald", false]);
+		expect(at([gen3, gen4], 4)).toEqual(["diamond-pearl", true]);
+		// The Active Gen has no moves, so another generation's game is shown.
+		expect(at([gen4], 3)).toEqual(["diamond-pearl", true]);
+		expect(at([gen3], 9)).toEqual(["emerald", false]);
+	});
+
 	it("draws evolution dividers on Level-Up only", () => {
 		const moves = [
 			learned("tackle", "level-up", "scarlet-violet", 1),

@@ -2,7 +2,7 @@ import encounterLocationsData from "./encounterLocations.json";
 import evolutionStageOverridesData from "./evolutionStageOverrides.json";
 import evolutionStagesData from "./evolutionStages.json";
 import finalEvolutionStageData from "./finalEvolutionStage.json";
-import type { StatBlock } from "./types";
+import type { MoveCategory, StatBlock } from "./types";
 
 export const POKEAPI_BASE = "https://pokeapi.co/api/v2";
 
@@ -95,6 +95,46 @@ export const MOVE_VERSION_GROUPS: string[] = Object.values(MOVE_VERSION_TABS_BY_
 // generation (e.g. a Gen 4 signature move) simply has no firered-leafgreen
 // entry, so it falls through to the next group instead of coming up blank.
 export const MOVE_DESCRIPTION_VERSION_GROUPS: string[] = MOVE_VERSION_GROUPS;
+
+// The first generation whose games give each move its own category; before it
+// a damaging move's category followed its type, so there is nothing to show.
+export const FIRST_CATEGORY_GEN = 4;
+
+// What one game says about a move where PokeAPI's current values are wrong for
+// it. `power: null` is "no power in that game"; a row with no `power` key
+// leaves the power alone.
+export interface CategoryException {
+	category: MoveCategory;
+	power?: number | null;
+}
+
+// Category exceptions (CONTEXT.md "Move category"), by version group, then
+// move. Kept by hand because PokeAPI has no category history: a move has one
+// damage_class, and past_values has no category field. Applied when a move is
+// resolved for a game (resolveMoveForGame), never written to the cache.
+// Checked against Pokemon Showdown's per-generation mods (2026-12-11), Water
+// Shuriken is the only change among the mainline games.
+export const CATEGORY_EXCEPTIONS: Record<string, Record<string, CategoryException>> = {
+	// Physical until Sun/Moon made it Special. Showdown data/mods/gen6/moves.ts;
+	// https://www.serebii.net/attackdex-xy/watershuriken.shtml (covers both games)
+	"x-y": { "water-shuriken": { category: "physical" } },
+	"omega-ruby-alpha-sapphire": { "water-shuriken": { category: "physical" } },
+	"legends-arceus": {
+		// https://www.dittobase.com/legends-arceus/moves/spikes
+		spikes: { category: "physical", power: 40 },
+		// https://www.dittobase.com/legends-arceus/moves/stealth-rock
+		"stealth-rock": { category: "physical", power: 40 },
+		// https://www.dittobase.com/legends-arceus/moves/double-hit
+		"double-hit": { category: "status", power: null },
+	},
+	// Z-A was checked only for moves crossing between Status and damaging. A
+	// Physical/Special swap there would not have been found.
+	"legends-za": {
+		// https://www.serebii.net/legendsz-a/attacks.shtml, and Bulbapedia's Dark
+		// Void page. Sources disagree: Game8 and Dittobase list it as Status.
+		"dark-void": { category: "special", power: 60 },
+	},
+};
 
 // Pokedex description ("flavor text") is one tab per game the detail view
 // lets the user switch between, grouped per generation — Ruby and Sapphire
@@ -486,6 +526,19 @@ export const STAT_OVERRIDES: Record<number, { validThroughGen: number; deltas: P
 export const TYPE_COLORS: Record<string, string> = Object.fromEntries(
 	TYPE_NAMES.map((type) => [type, `var(--pkdx-type-${type})`]),
 );
+
+// Move category badge colours, declared beside the type colours.
+export const CATEGORY_COLORS: Record<MoveCategory, string> = {
+	physical: "var(--pkdx-category-physical)",
+	special: "var(--pkdx-category-special)",
+	status: "var(--pkdx-category-status)",
+};
+
+// Lucide icon names, none of them a Type icon, so a move row never shows one
+// glyph twice. All three are in Obsidian's bundled set.
+export const CATEGORY_ICONS: Record<MoveCategory, string> = {
+	physical: "astroid", special: "circle-dot", status: "eclipse",
+};
 
 // Lucide icon names, picked for a recognizable-at-a-glance match to each
 // type (verified against Obsidian's bundled icon set — not every Lucide

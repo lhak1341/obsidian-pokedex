@@ -694,7 +694,10 @@ describe("PokedexRepository", () => {
 		const first = await repository.getMoveDetails("tackle");
 		const second = await repository.getMoveDetails("tackle");
 
-		const expected = { type: "normal", power: 40, accuracy: 100, pp: 35, description: "tackle FRLG description" };
+		const expected = {
+			type: "normal", category: "physical", power: 40, accuracy: 100, pp: 35,
+			description: "tackle FRLG description", pastValues: [],
+		};
 		expect(first).toEqual(expected);
 		expect(second).toEqual(expected);
 		expect(client.fetchMove).toHaveBeenCalledTimes(1);
@@ -709,6 +712,25 @@ describe("PokedexRepository", () => {
 		const result = await repository.getMoveDetails("tackle");
 
 		expect(result.description).toBe("tackle FRLG description");
+		expect(client.fetchMove).toHaveBeenCalledTimes(1);
+	});
+
+	// Both were added together (#41), so a record missing either is refetched
+	// once and then good for both.
+	it.each([
+		["category", { pastValues: [] }],
+		["past values", { category: "physical" }],
+	])("getMoveDetails refetches a cached move without its %s once, then serves it from the store", async (_missing, has) => {
+		const { client, cache, repository } = makeRepository();
+		await cache.writeJson("moves/tackle.json", {
+			type: "normal", power: 40, accuracy: 100, pp: 35, description: "old", ...has,
+		});
+
+		const refetched = await repository.getMoveDetails("tackle");
+		const reopened = await new PokedexRepository(client, cache).getMoveDetails("tackle");
+
+		expect([refetched.category, refetched.pastValues]).toEqual(["physical", []]);
+		expect(reopened).toEqual(refetched);
 		expect(client.fetchMove).toHaveBeenCalledTimes(1);
 	});
 

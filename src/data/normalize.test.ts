@@ -1195,21 +1195,25 @@ describe("evolutionFamilyDepth", () => {
 });
 
 describe("normalizeMoveDetail", () => {
-	it("flattens the raw move response to type/power/accuracy/pp", () => {
+	it("flattens the raw move response to type/category/power/accuracy/pp", () => {
 		const raw: RawMove = {
 			name: "flamethrower",
 			power: 90,
 			accuracy: 100,
 			pp: 15,
 			type: { name: "fire", url: "" },
+			damage_class: { name: "special", url: "" },
+			past_values: [],
 			flavor_text_entries: [],
 		};
 		expect(normalizeMoveDetail(raw)).toEqual({
 			type: "fire",
+			category: "special",
 			power: 90,
 			accuracy: 100,
 			pp: 15,
 			description: null,
+			pastValues: [],
 		});
 	});
 
@@ -1220,14 +1224,18 @@ describe("normalizeMoveDetail", () => {
 			accuracy: null,
 			pp: 20,
 			type: { name: "normal", url: "" },
+			damage_class: { name: "status", url: "" },
+			past_values: [],
 			flavor_text_entries: [],
 		};
 		expect(normalizeMoveDetail(raw)).toEqual({
 			type: "normal",
+			category: "status",
 			power: null,
 			accuracy: null,
 			pp: 20,
 			description: null,
+			pastValues: [],
 		});
 	});
 
@@ -1238,6 +1246,8 @@ describe("normalizeMoveDetail", () => {
 			accuracy: 100,
 			pp: 35,
 			type: { name: "normal", url: "" },
+			damage_class: { name: "physical", url: "" },
+			past_values: [],
 			flavor_text_entries: [
 				{ flavor_text: "Attaque physique.", language: { name: "fr", url: "" }, version_group: { name: "firered-leafgreen", url: "" } },
 				{ flavor_text: "A physical attack\nin Emerald.", language: { name: "en", url: "" }, version_group: { name: "emerald", url: "" } },
@@ -1254,6 +1264,8 @@ describe("normalizeMoveDetail", () => {
 			accuracy: 100,
 			pp: 35,
 			type: { name: "normal", url: "" },
+			damage_class: { name: "physical", url: "" },
+			past_values: [],
 			flavor_text_entries: [
 				{ flavor_text: "A physical attack in Emerald.", language: { name: "en", url: "" }, version_group: { name: "emerald", url: "" } },
 			],
@@ -1268,12 +1280,55 @@ describe("normalizeMoveDetail", () => {
 			accuracy: 100,
 			pp: 35,
 			type: { name: "normal", url: "" },
+			damage_class: { name: "physical", url: "" },
+			past_values: [],
 			flavor_text_entries: [
 				{ flavor_text: "Attaque physique.", language: { name: "fr", url: "" }, version_group: { name: "firered-leafgreen", url: "" } },
 				{ flavor_text: "A physical attack.", language: { name: "en", url: "" }, version_group: { name: "brilliant-diamond-shining-pearl", url: "" } },
 			],
 		};
 		expect(normalizeMoveDetail(raw).description).toBeNull();
+	});
+
+	// PokeAPI's own shape: a field that did not change is null, and the entry
+	// is dated to the game the change took effect in. Charm's X/Y entry is
+	// real; the Sun/Moon one is made up to carry the numbers.
+	it("keeps each past entry's type, power, accuracy and PP under its version group", () => {
+		const raw: RawMove = {
+			name: "charm",
+			power: null,
+			accuracy: 100,
+			pp: 20,
+			type: { name: "fairy", url: "" },
+			damage_class: { name: "status", url: "" },
+			past_values: [
+				{ type: { name: "normal", url: "" }, power: null, accuracy: null, pp: null, version_group: { name: "x-y", url: "" } },
+				{ type: null, power: 35, accuracy: 95, pp: 15, version_group: { name: "sun-moon", url: "" } },
+			],
+			flavor_text_entries: [],
+		};
+		expect(normalizeMoveDetail(raw).pastValues).toEqual([
+			{ versionGroup: "x-y", type: "normal", power: null, accuracy: null, pp: null },
+			{ versionGroup: "sun-moon", type: null, power: 35, accuracy: 95, pp: 15 },
+		]);
+	});
+
+	it("reads a power or accuracy of 0 as none, current and past", () => {
+		const raw: RawMove = {
+			name: "me-first",
+			power: 0,
+			accuracy: 0,
+			pp: 20,
+			type: { name: "normal", url: "" },
+			damage_class: { name: "status", url: "" },
+			past_values: [
+				{ type: null, power: 0, accuracy: 0, pp: null, version_group: { name: "black-white", url: "" } },
+			],
+			flavor_text_entries: [],
+		};
+		const detail = normalizeMoveDetail(raw);
+		expect([detail.power, detail.accuracy]).toEqual([null, null]);
+		expect([detail.pastValues[0].power, detail.pastValues[0].accuracy]).toEqual([null, null]);
 	});
 });
 

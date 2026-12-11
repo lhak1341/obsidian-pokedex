@@ -136,7 +136,27 @@ export function normalizeMoveDetail(raw: RawMove): MoveDetail {
 		if (entry) break;
 	}
 	const description = entry?.flavor_text.replace(/[\n\f\r]+/g, " ").trim() ?? null;
-	return { type: raw.type.name, power: raw.power, accuracy: raw.accuracy, pp: raw.pp, description };
+	return {
+		type: raw.type.name,
+		category: raw.damage_class.name,
+		power: zeroAsNone(raw.power),
+		accuracy: zeroAsNone(raw.accuracy),
+		pp: raw.pp,
+		pastValues: raw.past_values.map((past) => ({
+			versionGroup: past.version_group.name,
+			type: past.type?.name ?? null,
+			power: zeroAsNone(past.power),
+			accuracy: zeroAsNone(past.accuracy),
+			pp: past.pp,
+		})),
+		description,
+	};
+}
+
+// PokeAPI writes "no power" or "never misses" as null on most moves and as 0
+// on a few (Me First's power before Black/White, Tachyon Cutter's accuracy).
+function zeroAsNone(value: number | null): number | null {
+	return value === 0 ? null : value;
 }
 
 // A PokeAPI resource URL's trailing id (".../pokemon/10091/" -> 10091), 0

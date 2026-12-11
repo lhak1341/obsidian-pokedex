@@ -27,7 +27,7 @@ Inline comments here are unusually thorough and load-bearing. Most "shallow modu
 
 PKDX reads the `@lhak/style` contract (vendored at `vendor/lhak-style`; re-vendor with `node scripts/vendor.mjs ../obsidian-pokedex` from lhak-style-guide, then `bun install`). `styles.css` is generated from `styles.src.css` by esbuild (`scripts/styles.mjs`) and gitignored; edit the source. Component CSS stays in each `.svelte` `<style>` and reads `--lk-` roles, which resolve only under `.lk-root` (`PokedexView`'s `contentEl`).
 
-- A colour literal goes only in `src/styles/pokemon-colours.css` (the Pokémon type and stat colours, domain data), which `TYPE_COLORS`/`STAT_COLORS` read through `var()` names; any other colour takes a `--lk-` role. PKDX's own variables take `--pkdx-`.
+- A colour literal goes only in `src/styles/pokemon-colours.css` (the Pokémon type, stat and move category colours, domain data), which `TYPE_COLORS`/`STAT_COLORS`/`CATEGORY_COLORS` read through `var()` names; any other colour takes a `--lk-` role. PKDX's own variables take `--pkdx-`.
 - Under Obsidian, `--lk-surface-raised` is `--lk-surface` (both `--background-primary`) and `--lk-surface-sunken` differs by ~2%, so a panel filled with either vanishes against the view: separate it with `--lk-border-strong` or a `color-mix` tint of `--lk-text`.
 - Svelte appends each component's `<style>` to the end of `<head>` at first mount, after the plugin's `styles.css`, and its scoped selectors carry an extra class. So a scoped rule beats a kit pattern rule of the same shape. Obsidian's `button` rules beat the chip pattern's rest state; `button.filter-chip` in `styles.src.css` restates them.
 

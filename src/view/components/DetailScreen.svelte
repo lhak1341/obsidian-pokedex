@@ -46,13 +46,14 @@
 	const MAX_HATCH_COUNTER = 120;
 
 	let {
-		repository, id, rows, spriteStyle, useTypeIcons, activeGen, band, isFavorite, onToggleFavorite, onBack, onSelect,
+		repository, id, rows, spriteStyle, useTypeIcons, useCategoryIcons, activeGen, band, isFavorite, onToggleFavorite, onBack, onSelect,
 	}: {
 		repository: PokedexRepository;
 		id: number;
 		rows: PokedexTableRow[];
 		spriteStyle: ViewSettings["spriteStyle"];
 		useTypeIcons: boolean;
+		useCategoryIcons: boolean;
 		activeGen: number;
 		// From the leaf width (PokedexApp's ResizeObserver, the same leaf the
 		// `pane` container queries read): the phone tabs below 760px (#32), the
@@ -514,7 +515,7 @@
 
 			{#snippet moves()}
 				<section class="panel moves-panel">
-					<MoveBrowser moves={entry.moves} {moveDetails} {useTypeIcons} {evolvesAtLevels} {activeGen} {remembered} onRemember={remember} />
+					<MoveBrowser moves={entry.moves} {moveDetails} {useTypeIcons} {useCategoryIcons} {evolvesAtLevels} {activeGen} {remembered} onRemember={remember} />
 				</section>
 			{/snippet}
 

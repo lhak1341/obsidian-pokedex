@@ -19,7 +19,7 @@ export default {
 			},
 		},
 		{
-			// Named exemption: the Pokémon type and stat colours are canonical domain
+			// Named exemption: the Pokémon type, stat and category colours are canonical domain
 			// data, outside the contract (lhak-style-adoption SPEC stories 38-39).
 			// Only this file, and only the colour rules; the prefix and font-size
 			// rules still apply to it.

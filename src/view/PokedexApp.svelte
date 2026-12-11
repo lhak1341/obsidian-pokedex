@@ -279,6 +279,7 @@
 				rows={view.rows}
 				spriteStyle={settings.spriteStyle}
 				useTypeIcons={settings.useTypeIcons}
+				useCategoryIcons={settings.useCategoryIcons}
 				activeGen={settings.activeGen}
 				band={pane.band}
 				isFavorite={favoriteIds.has(selectedId)}
