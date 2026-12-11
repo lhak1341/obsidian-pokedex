@@ -135,35 +135,35 @@ identity rail from 760px and a column from 1100px. -->
 							{:else}
 								{@const move = row.move}
 								{@const detail = moveDetails[move.name]}
+								{@const shown = detail && resolveMoveForGame(move.name, detail, move.versionGroup)}
 								<tr class:row-shaded={row.moveIndex % 2 === 0}>
 									<td class="move-name-cell"><span class="pkdx-info-target" {...popover.target(move.name)}>{move.name}</span></td>
 									{#if view.method === "level-up"}<td class="col-right num">{move.levelLearnedAt}</td>{/if}
 									<td class="col-center">
-										{#if detail}
+										{#if shown}
 											<!-- Narrow, the name gives way to the type's icon (the
 											Type icons setting's look, with the name as its
 											tooltip): "Electric" alone took a quarter of the
 											table. -->
-											<span class="badge-wide"><TypeBadge type={detail.type} useIcon={useTypeIcons} /></span
-											><span class="badge-narrow"><TypeBadge type={detail.type} useIcon small /></span>
+											<span class="badge-wide"><TypeBadge type={shown.type} useIcon={useTypeIcons} /></span
+											><span class="badge-narrow"><TypeBadge type={shown.type} useIcon small /></span>
 										{:else}
 											…
 										{/if}
 									</td>
 									{#if view.showCategory}
 										<td class="col-center">
-											{#if detail}
-												{@const { category } = resolveMoveForGame(move.name, detail, move.versionGroup)}
-												<span class="badge-wide"><CategoryBadge {category} useIcon={useCategoryIcons} /></span
-												><span class="badge-narrow"><CategoryBadge {category} useIcon small /></span>
+											{#if shown}
+												<span class="badge-wide"><CategoryBadge category={shown.category} useIcon={useCategoryIcons} /></span
+												><span class="badge-narrow"><CategoryBadge category={shown.category} useIcon small /></span>
 											{:else}
 												…
 											{/if}
 										</td>
 									{/if}
-									<td class="col-right num">{detail ? (detail.power ?? "-") : "…"}</td>
-									<td class="col-right num col-acc">{detail ? (detail.accuracy ?? "-") : "…"}</td>
-									<td class="col-right num">{detail ? detail.pp : "…"}</td>
+									<td class="col-right num">{shown ? (shown.power ?? "-") : "…"}</td>
+									<td class="col-right num col-acc">{shown ? (shown.accuracy ?? "-") : "…"}</td>
+									<td class="col-right num">{shown ? shown.pp : "…"}</td>
 								</tr>
 							{/if}
 						{/each}

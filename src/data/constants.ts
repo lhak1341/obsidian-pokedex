@@ -88,6 +88,25 @@ export const MOVE_VERSION_GROUPS: string[] = Object.values(MOVE_VERSION_TABS_BY_
 	tabs.map((t) => t.key),
 );
 
+// Version groups in release order, for dating a move's past values against the
+// Shown game (resolveMoveForGame). MOVE_VERSION_GROUPS cannot serve: it is in
+// tab order and lacks the games without a tab, whose changes are dated too
+// (Gold/Silver made Bite Dark). A game added to the tabs goes here as well
+// (pinned in moveForGame.test.ts).
+export const VERSION_GROUP_RELEASE_ORDER: readonly string[] = [
+	"red-blue", "yellow",
+	"gold-silver", "crystal",
+	"ruby-sapphire", "colosseum", "firered-leafgreen", "emerald", "xd",
+	"diamond-pearl", "platinum", "heartgold-soulsilver",
+	"black-white", "black-2-white-2",
+	"x-y", "omega-ruby-alpha-sapphire",
+	"sun-moon", "ultra-sun-ultra-moon", "lets-go-pikachu-lets-go-eevee",
+	"sword-shield", "the-isle-of-armor", "the-crown-tundra",
+	"brilliant-diamond-shining-pearl", "legends-arceus",
+	"scarlet-violet", "the-teal-mask", "the-indigo-disk",
+	"legends-za", "mega-dimension", "champions",
+];
+
 // Which version group's flavor text backs the move-name hover tooltip (see
 // normalizeMoveDetail) — tried in this priority order, first English match
 // wins, since a move's *description* barely differs between games and

@@ -23,3 +23,8 @@ Resolved 2026-12-11 with the user in one grill round; every recommendation was a
 - **Sort and filter:** none. The move table has no sort or filter for any column today.
 - **Handed on:** the Legends power of Spikes and Stealth Rock (40) goes to Move values by era, specified (06-move-values-spec.md). This ticket fixes only their category.
 - No ADR: the choice of applying the exceptions when rows are drawn rather than in the cache is easy to reverse.
+
+Added 2026-12-11 by Move values by era, specified (06-move-values-spec.md), agreed with the user:
+
+- **Data:** this issue also saves the move's past values (type, power, accuracy, PP, by version group) on `MoveDetail`. The staleness check covers both fields, so `moves/` records are refetched once. A power or accuracy of 0 is saved as `null`.
+- **Exception list:** a `CATEGORY_EXCEPTIONS` row may also carry power (Spikes and Stealth Rock 40, Double Hit none, Dark Void 60), so the Pow cell agrees with the Category beside it.

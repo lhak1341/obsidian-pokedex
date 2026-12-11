@@ -105,11 +105,11 @@ A row scoped to the Active Gen (`ActiveGenRow`, or `ActiveGen<T>` for a `Pokedex
 
 ## Shown game
 
-The version group whose moves the move table shows: its selected game tab, after Generation fallback (`resolveMoveView`'s `shownGen` names its generation). Data that belongs to a move row follows the Shown game, not Active Gen, because a move's values can change mid-generation (Platinum, Let's Go): the planned Category column (shown from Gen 4) and move values by era. Data that belongs to the Pokémon (typing, abilities, stats, EV yield) follows Active Gen. So switching the move table to another game tab changes the move rows' era and nothing else on the page.
+The version group whose moves the move table shows: its selected game tab, after Generation fallback (`resolveMoveView`'s `shownGen` names its generation). Data that belongs to a move row follows the Shown game, not Active Gen, because a move's values can change mid-generation (Platinum, Let's Go): the Category column (shown from Gen 4) and the move's type, power, accuracy and PP as they were in that game. Data that belongs to the Pokémon (typing, abilities, stats, EV yield) follows Active Gen. So switching the move table to another game tab changes the move rows' era and nothing else on the page.
 
 ## Move category
 
-Whether a move is Physical, Special or Status. From Gen 4 each move has its own category; through Gen 3 a damaging move's category followed its type, so the move table shows Category only when the Shown game is Gen 4 or later. A Category exception is a game whose category for a move differs from PokeAPI's current one (Water Shuriken in X/Y and OR/AS, four moves in the Legends games).
+Whether a move is Physical, Special or Status. From Gen 4 each move has its own category; through Gen 3 a damaging move's category followed its type, so the move table shows Category only when the Shown game is Gen 4 or later. A Category exception is a game whose category for a move differs from PokeAPI's current one (Water Shuriken in X/Y and OR/AS, four moves in the Legends games); for the Legends moves it also gives that game's power.
 
 ## Filter group
 
