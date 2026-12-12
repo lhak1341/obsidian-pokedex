@@ -19,12 +19,12 @@ function filterPokemon(
 }
 
 const rows: PokedexTableRow[] = [
-	makeRow({ id: 1, name: "bulbasaur", types: ["grass", "poison"], abilityNames: ["overgrow"] }),
-	makeRow({ id: 4, name: "charmander", types: ["fire"], abilityNames: ["blaze"], stats: { hp: 39, attack: 52, defense: 43, specialAttack: 60, specialDefense: 50, speed: 65 } }),
-	makeRow({ id: 6, name: "charizard", types: ["fire", "flying"], abilityNames: ["blaze"], stats: { hp: 78, attack: 84, defense: 78, specialAttack: 109, specialDefense: 85, speed: 100 } }),
-	makeRow({ id: 152, name: "chikorita", types: ["grass"], abilityNames: ["overgrow"] }),
-	makeRow({ id: 144, name: "articuno", types: ["ice", "flying"], abilityNames: ["pressure"], rarity: "legendary" }),
-	makeRow({ id: 151, name: "mew", types: ["psychic"], abilityNames: ["synchronize"], rarity: "mythical" }),
+	makeRow({ id: 1, name: "bulbasaur", types: ["grass", "poison"], abilities: ["overgrow"] }),
+	makeRow({ id: 4, name: "charmander", types: ["fire"], abilities: ["blaze"], stats: { hp: 39, attack: 52, defense: 43, specialAttack: 60, specialDefense: 50, speed: 65 } }),
+	makeRow({ id: 6, name: "charizard", types: ["fire", "flying"], abilities: ["blaze"], stats: { hp: 78, attack: 84, defense: 78, specialAttack: 109, specialDefense: 85, speed: 100 } }),
+	makeRow({ id: 152, name: "chikorita", types: ["grass"], abilities: ["overgrow"] }),
+	makeRow({ id: 144, name: "articuno", types: ["ice", "flying"], abilities: ["pressure"], rarity: "legendary" }),
+	makeRow({ id: 151, name: "mew", types: ["psychic"], abilities: ["synchronize"], rarity: "mythical" }),
 ];
 
 describe("filterPokemon", () => {
@@ -85,11 +85,11 @@ describe("filterPokemon", () => {
 
 	it("matches ANY selected quirk, across held-item/ability/move-based checks alike", () => {
 		const quirkRows: PokedexTableRow[] = [
-			makeRow({ id: 1, name: "bulbasaur", abilityNames: ["overgrow"] }),
-			makeRow({ id: 190, name: "aipom", abilityNames: ["pickup"] }),
+			makeRow({ id: 1, name: "bulbasaur", abilities: ["overgrow"] }),
+			makeRow({ id: 190, name: "aipom", abilities: ["pickup"] }),
 			makeRow({ id: 302, name: "sableye", levelUpMoveNames: ["covet"] }),
 			makeRow({ id: 12, name: "butterfree", heldItemsAllGens: [{ name: "silver-powder", rarities: [{ value: 50, generationId: 3 }] }] }),
-			makeRow({ id: 7, name: "squirtle", abilityNames: ["torrent"], levelUpMoveNames: [] }),
+			makeRow({ id: 7, name: "squirtle", abilities: ["torrent"], levelUpMoveNames: [] }),
 		];
 
 		const result = filterPokemon(quirkRows, { ...EMPTY_FILTERS, quirks: ["pickup", "covet", "held-item"] });

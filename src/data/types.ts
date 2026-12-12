@@ -242,6 +242,22 @@ export interface DatedStats {
 	past: { throughGen: number; values: Partial<StatBlock> }[];
 }
 
+// An ability as a Pokémon has it: the Abilities panel lists the regular ones
+// and the hidden one apart.
+export interface AbilityEntry {
+	name: string;
+	isHidden: boolean;
+}
+
+// Abilities for every generation, by slot. `throughGen` is the last generation
+// an entry's slots held in, earliest entry first, and like DatedStats an entry
+// lists only the slots that changed; a null name is a slot that was empty then.
+// Read through resolveDatedAbilities (utils/abilities.ts), never directly.
+export interface DatedAbilities {
+	current: (AbilityEntry & { slot: number })[];
+	past: { throughGen: number; slots: { slot: number; name: string | null; isHidden: boolean }[] }[];
+}
+
 // A typing (type names in slot order) for every generation, the same way:
 // `throughGen` is the last generation an entry's typing held in, earliest entry
 // first, and unlike DatedStats each entry is the whole typing. Read through
@@ -401,7 +417,7 @@ export interface EvYieldEntry {
 }
 
 // Lightweight row shown in the browse table; cheap to keep ~400 of in memory.
-// Carries ability names (not full ability detail) so the table's ability
+// Carries ability names (not their descriptions) so the table's ability
 // filter doesn't require a separate fetch per Pokemon. Also carries a few
 // species-level fields (catchRate, hatchCounter) so those can be shown as
 // optional table columns without a per-row detail fetch.
@@ -440,11 +456,14 @@ export interface PokedexTableRow {
 	// Active Gen row (utils/activeGenScope.ts).
 	statsAllGens: DatedStats;
 	evYieldAllGens: DatedStats;
-	abilityNames: string[];
+	// Abilities for every generation, hidden ones included, which the Ability
+	// filter, the Quirks and the detail page's Abilities panel all read:
+	// `abilities` exists only on an Active Gen row.
+	abilitiesAllGens: DatedAbilities;
 	// Deduped move names learned via level-up (across MOVE_VERSION_GROUPS) —
 	// powers the Quirks filter's Thief/Trick/Covet toggles without a
 	// per-Pokemon detail fetch, since the underlying move data is already
-	// part of the same RawPokemon response abilityNames/stats come from.
+	// part of the same RawPokemon response abilities/stats come from.
 	levelUpMoveNames: string[];
 	// Wild-encounter held items (see RawPokemon.held_items) — empty for most
 	// species, which is a real fact (nothing to hold), not missing data. Kept
@@ -524,7 +543,6 @@ export interface PokedexTableRow {
 
 // Full record shown in the detail screen.
 export interface PokedexEntry extends PokedexTableRow {
-	abilities: { name: string; isHidden: boolean }[];
 	artworkDataUri: string | null;
 	shinyDataUri: string | null;
 	shinyArtworkDataUri: string | null;
@@ -593,8 +611,9 @@ export type GigantamaxFormDetail = PortraitImageSource;
 // shiny-toggle derivation (resolvePortrait) can treat either shape
 // interchangeably.
 export interface MegaFormDetail extends PortraitImageSource {
-	abilities: { name: string; isHidden: boolean }[];
-	// `types` and `stats` exist only once scopeMegaForm has applied the Active Gen.
+	// `abilities`, `types` and `stats` exist only once scopeMegaForm has
+	// applied the Active Gen.
+	abilitiesAllGens: DatedAbilities;
 	typesAllGens: DatedTypes;
 	statsAllGens: DatedStats;
 }

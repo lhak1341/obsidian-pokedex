@@ -17,6 +17,7 @@ import type {
 	ChainMember,
 	DatedStats,
 	DatedTypes,
+	DatedAbilities,
 	EvolutionNode,
 	GigantamaxFormDetail,
 	GigantamaxFormSummary,
@@ -88,6 +89,20 @@ export function normalizeDatedTypes(pokemon: Pick<RawPokemon, "types" | "past_ty
 		current: names(pokemon.types),
 		past: pokemon.past_types
 			.map((entry) => ({ throughGen: idFromUrl(entry.generation.url), types: names(entry.types) }))
+			.sort((a, b) => a.throughGen - b.throughGen),
+	};
+}
+
+// A pokemon's abilities, today's and dated. PokeAPI lists a past entry's
+// changed slots only, and a null ability for a slot that did not exist then.
+export function normalizeDatedAbilities(pokemon: Pick<RawPokemon, "abilities" | "past_abilities">): DatedAbilities {
+	return {
+		current: sortBySlot(pokemon.abilities).map((a) => ({ slot: a.slot, name: a.ability.name, isHidden: a.is_hidden })),
+		past: pokemon.past_abilities
+			.map((entry) => ({
+				throughGen: idFromUrl(entry.generation.url),
+				slots: sortBySlot(entry.abilities).map((a) => ({ slot: a.slot, name: a.ability?.name ?? null, isHidden: a.is_hidden })),
+			}))
 			.sort((a, b) => a.throughGen - b.throughGen),
 	};
 }
@@ -1144,13 +1159,12 @@ export function toGigantamaxFormDetail(images: ImageBundle): GigantamaxFormDetai
 // Mega (breeding, moves, evolution, flavor text) stays the base species'
 // own data, since Mega is a battle-only transform, not a distinct entry.
 export function toMegaFormDetail(
-	pokemon: Pick<RawPokemon, "types" | "abilities" | "stats" | "past_stats" | "past_types">,
+	pokemon: Pick<RawPokemon, "types" | "abilities" | "stats" | "past_stats" | "past_types" | "past_abilities">,
 	images: ImageBundle,
 ): MegaFormDetail {
 	return {
 		typesAllGens: normalizeDatedTypes(pokemon),
-		abilities: sortBySlot(pokemon.abilities)
-			.map((a) => ({ name: a.ability.name, isHidden: a.is_hidden })),
+		abilitiesAllGens: normalizeDatedAbilities(pokemon),
 		statsAllGens: normalizeDatedStats(pokemon, "base_stat"),
 		spriteDataUri: images.sprite,
 		artworkDataUri: images.artwork,
@@ -1183,7 +1197,7 @@ export function toTableRow(
 		evYieldAllGens: normalizeDatedStats(
 			WRONG_PAST_EV_YIELDS.has(pokemon.name) ? { ...pokemon, past_stats: [] } : pokemon, "effort",
 		),
-		abilityNames: sortBySlot(pokemon.abilities).map((a) => a.ability.name),
+		abilitiesAllGens: normalizeDatedAbilities(pokemon),
 		levelUpMoveNames: [...new Set(
 			normalizeMoves(pokemon.moves)
 				.filter((m) => m.learnMethod === "level-up")
@@ -1220,8 +1234,6 @@ export function toEntry(
 ): PokedexEntry {
 	return {
 		...toTableRow(pokemon, species, images.sprite),
-		abilities: sortBySlot(pokemon.abilities)
-			.map((a) => ({ name: a.ability.name, isHidden: a.is_hidden })),
 		artworkDataUri: images.artwork,
 		shinyDataUri: images.shiny,
 		shinyArtworkDataUri: images.shinyArtwork,

@@ -1,5 +1,6 @@
 import { STAT_COLUMNS } from "../data/constants";
-import type { ChainMember, DatedStats, EvYieldEntry, MegaFormDetail, PokedexTableRow, StatBlock } from "../data/types";
+import type { AbilityEntry, ChainMember, DatedStats, EvYieldEntry, MegaFormDetail, PokedexTableRow, StatBlock } from "../data/types";
+import { resolveDatedAbilities } from "./abilities";
 import { resolveDatedStats } from "./stats";
 import { resolveDatedTypes } from "./typing";
 
@@ -14,6 +15,11 @@ import { resolveDatedTypes } from "./typing";
 // - `types`: the typing at the Active Gen, by PokeAPI's dates
 //   (resolveDatedTypes): Clefairy is Normal through Gen 5. A Mega form's and a
 //   Chain member's go through scopeMegaForm and scopeChainMembers.
+// - `abilities`: the abilities at the Active Gen, by PokeAPI's dates, per slot
+//   (resolveDatedAbilities): Gengar has Levitate through Gen 6, and a hidden
+//   ability is absent before Gen 5 where PokeAPI dates it. The Abilities panel,
+//   the Ability filter and its list, and the Quirks all read this one list. A
+//   Mega form's go through scopeMegaForm.
 // - `stats`, `evYield`: each stat's value at the Active Gen, by PokeAPI's own
 //   dates (resolveDatedStats). Generations 1 and 2 get the oldest values, Gen 2's
 //   six stats and Gen 3's EVs. A Mega form's `stats` go through scopeMegaForm.
@@ -34,9 +40,10 @@ export interface ActiveEncounterLocation {
 	tradeFor: string | null;
 }
 
-type AllGensField = "typesAllGens" | "statsAllGens" | "evYieldAllGens" | "heldItemsAllGens" | "encounterLocationsAllGens";
+type AllGensField = "abilitiesAllGens" | "typesAllGens" | "statsAllGens" | "evYieldAllGens" | "heldItemsAllGens" | "encounterLocationsAllGens";
 
 export type ActiveGen<T extends PokedexTableRow> = Omit<T, AllGensField> & {
+	abilities: AbilityEntry[];
 	types: string[];
 	stats: StatBlock;
 	evYield: EvYieldEntry[];
@@ -86,9 +93,10 @@ const memo = new WeakMap<PokedexTableRow, { activeGen: number; scoped: ActiveGen
 export function scopeToActiveGen<T extends PokedexTableRow>(row: T, activeGen: number): ActiveGen<T> {
 	const hit = memo.get(row);
 	if (hit && hit.activeGen === activeGen) return hit.scoped as ActiveGen<T>;
-	const { typesAllGens, statsAllGens, evYieldAllGens, heldItemsAllGens, encounterLocationsAllGens, ...rest } = row;
+	const { abilitiesAllGens, typesAllGens, statsAllGens, evYieldAllGens, heldItemsAllGens, encounterLocationsAllGens, ...rest } = row;
 	const scoped: ActiveGen<T> = {
 		...rest,
+		abilities: resolveDatedAbilities(abilitiesAllGens, activeGen),
 		types: resolveDatedTypes(typesAllGens, activeGen),
 		stats: resolveDatedStats(statsAllGens, activeGen),
 		evYield: scopeEvYield(evYieldAllGens, activeGen),
@@ -99,12 +107,24 @@ export function scopeToActiveGen<T extends PokedexTableRow>(row: T, activeGen: n
 	return scoped;
 }
 
-export type ActiveGenMegaForm = Omit<MegaFormDetail, "typesAllGens" | "statsAllGens"> & { types: string[]; stats: StatBlock };
+export type ActiveGenMegaForm = Omit<MegaFormDetail, "abilitiesAllGens" | "typesAllGens" | "statsAllGens"> & {
+	abilities: AbilityEntry[];
+	types: string[];
+	stats: StatBlock;
+};
 
 // The same step for a Mega form, which is a detail of its base species and not
 // a row. Below Gen 6 it shows the form's oldest known values.
-export function scopeMegaForm({ typesAllGens, statsAllGens, ...rest }: MegaFormDetail, activeGen: number): ActiveGenMegaForm {
-	return { ...rest, types: resolveDatedTypes(typesAllGens, activeGen), stats: resolveDatedStats(statsAllGens, activeGen) };
+export function scopeMegaForm(
+	{ abilitiesAllGens, typesAllGens, statsAllGens, ...rest }: MegaFormDetail,
+	activeGen: number,
+): ActiveGenMegaForm {
+	return {
+		...rest,
+		abilities: resolveDatedAbilities(abilitiesAllGens, activeGen),
+		types: resolveDatedTypes(typesAllGens, activeGen),
+		stats: resolveDatedStats(statsAllGens, activeGen),
+	};
 }
 
 export type ActiveGenChainMember = Omit<ChainMember, "typesAllGens"> & { types: string[] };

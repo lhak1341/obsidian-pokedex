@@ -377,7 +377,7 @@
 			<button onclick={retry}>Retry</button>
 		{:else if entryLoad.entry}
 			{@const entry = entryLoad.entry}
-			<!-- The Active Gen's typing, stats, EV yield, held items and capture
+			<!-- The Active Gen's abilities, typing, stats, EV yield, held items and capture
 			locations (activeGenScope.ts): the same scoping the table's rows
 			get. -->
 			{@const scopedEntry = scopeToActiveGen(entry, activeGen)}
@@ -475,7 +475,7 @@
 				<section class="panel abilities-panel">
 					<h3 class="section-heading">Abilities</h3>
 					<AbilitiesPanel
-						abilities={activeMegaData ? activeMegaData.abilities : entry.abilities}
+						abilities={(scopedMega ?? scopedEntry).abilities}
 						getDescription={(name) => repository.getAbilityDescription(name)}
 					/>
 				</section>

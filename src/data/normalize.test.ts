@@ -1001,7 +1001,7 @@ describe("describeEvolutionRequirement", () => {
 });
 
 describe("toTableRow", () => {
-	it("produces a lightweight row with ability names for filtering and species-level fields", () => {
+	it("produces a lightweight row with abilities for filtering and species-level fields", () => {
 		const row = toTableRow(pokemon, species, null);
 		expect(row.id).toBe(1);
 		expect(row.dexNumber).toBe(1);
@@ -1009,7 +1009,10 @@ describe("toTableRow", () => {
 		expect(row.generationId).toBe(1);
 		expect(row.name).toBe("bulbasaur");
 		expect(row.typesAllGens).toEqual({ current: ["grass", "poison"], past: [] });
-		expect(row.abilityNames).toEqual(["overgrow", "chlorophyll"]);
+		expect(row.abilitiesAllGens.current).toEqual([
+			{ slot: 1, name: "overgrow", isHidden: false },
+			{ slot: 3, name: "chlorophyll", isHidden: true },
+		]);
 		expect(row.height).toBe(7);
 		expect(row.weight).toBe(69);
 		expect(row.catchRate).toBe(45);

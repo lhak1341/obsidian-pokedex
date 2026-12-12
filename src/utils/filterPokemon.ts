@@ -175,7 +175,7 @@ function matchesStatRanges(row: ActiveGenRow, ranges: PokedexFilters["statRanges
 
 function matchesAbilities(row: ActiveGenRow, abilities: string[]): boolean {
 	if (abilities.length === 0) return true;
-	return abilities.some((ability) => row.abilityNames.includes(ability));
+	return row.abilities.some((a) => abilities.includes(a.name));
 }
 
 function matchesRarities(row: ActiveGenRow, rarities: string[]): boolean {

@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import bulbasaurSpecies from "../data/__fixtures__/bulbasaur-species.json";
 import { bulbasaur } from "../data/__fixtures__/fakes";
+import pastAbilities from "../data/__fixtures__/past-abilities-2026-12.json";
 import pastStats from "../data/__fixtures__/past-stats-2026-12.json";
 import pastTypes from "../data/__fixtures__/past-types-2026-12.json";
 import { makeRow } from "../data/__fixtures__/rows";
-import { toChainMember, toMegaFormDetail, toStoredPokemon, toTableRow } from "../data/normalize";
+import { toChainMember, toEntry, toMegaFormDetail, toStoredPokemon, toTableRow } from "../data/normalize";
 import type { PokedexTableRow } from "../data/types";
+import { offeredAbilities } from "./abilityOptions";
 import { scopeChainMembers, scopeMegaForm, scopeRowsToActiveGen, scopeToActiveGen } from "./activeGenScope";
 import { FIELDS, formatEvYield } from "./fields";
 import { EMPTY_FILTERS, filterPokemon } from "./filterPokemon";
+import { QUIRKS } from "./quirksAndTraits";
 import { sortPokemon } from "./sortPokemon";
 
 const encountersAt = (locations: PokedexTableRow["encounterLocationsAllGens"], activeGen: number) =>
@@ -201,6 +204,85 @@ describe("scopeToActiveGen: typing", () => {
 	});
 });
 
+// A row as the repository builds it, from the abilities PokeAPI serves for this
+// pokemon (past-abilities-2026-12.json) on top of the bulbasaur fixture's other fields.
+type AbilityFixture = Exclude<keyof typeof pastAbilities, "gengar-mega">;
+const abilityPokemon = (name: AbilityFixture) => toStoredPokemon({ ...bulbasaur, ...pastAbilities[name] });
+const abilityRow = (name: AbilityFixture) => toTableRow(abilityPokemon(name), bulbasaurSpecies, null);
+
+describe("scopeToActiveGen: abilities", () => {
+	const abilitiesAt = (name: AbilityFixture, activeGen: number) =>
+		scopeToActiveGen(abilityRow(name), activeGen).abilities.map((a) => (a.isHidden ? `${a.name} (hidden)` : a.name));
+
+	it("shows Gengar's Levitate through Gen 6 and Cursed Body from Gen 7", () => {
+		expect(abilitiesAt("gengar", 6)).toEqual(["levitate"]);
+		expect(abilitiesAt("gengar", 7)).toEqual(["cursed-body"]);
+	});
+
+	// Two past entries layered on one pokemon: slot 2 empty through Gen 3,
+	// slot 3 empty through Gen 4.
+	it("adds Clefairy's second ability in Gen 4 and its hidden one in Gen 5, and shows Gen 1 and 2 as Gen 3", () => {
+		for (const gen of [1, 2, 3]) expect(abilitiesAt("clefairy", gen), `Gen ${gen}`).toEqual(["cute-charm"]);
+		expect(abilitiesAt("clefairy", 4)).toEqual(["cute-charm", "magic-guard"]);
+		expect(abilitiesAt("clefairy", 5)).toEqual(["cute-charm", "magic-guard", "friend-guard (hidden)"]);
+	});
+
+	it("keeps a newer Pokémon's hidden ability below Gen 5 (Sylveon at Gen 3)", () => {
+		expect(abilitiesAt("sylveon", 3)).toEqual(["cute-charm", "pixilate (hidden)"]);
+	});
+
+	// PokeAPI has no "empty through Gen 4" entry for Zapdos, only its Gen 5
+	// hidden ability, so no rule of this app hides it earlier.
+	it("hides a hidden ability only where PokeAPI dates it (Zapdos keeps Lightning Rod at Gen 4)", () => {
+		expect(abilitiesAt("zapdos", 4)).toEqual(["pressure", "lightning-rod (hidden)"]);
+		expect(abilitiesAt("zapdos", 6)).toEqual(["pressure", "static (hidden)"]);
+	});
+
+	it("takes the earliest entry at or after the Active Gen for each slot, whatever order they are served in", () => {
+		const raw = pastAbilities.clefairy;
+		const row = toTableRow(
+			toStoredPokemon({ ...bulbasaur, ...raw, past_abilities: [...raw.past_abilities].reverse() }), bulbasaurSpecies, null,
+		);
+		expect(scopeToActiveGen(row, 3).abilities.map((a) => a.name)).toEqual(["cute-charm"]);
+		expect(scopeToActiveGen(row, 4).abilities.map((a) => a.name)).toEqual(["cute-charm", "magic-guard"]);
+	});
+
+	// Made up: no pokemon has one ability in two regular slots at any Active
+	// Gen (checked over all 1,351 PokeAPI records, 2026-12), but the Abilities
+	// panel keys its list by name and would throw on a repeat.
+	it("lists an ability held in two regular slots once", () => {
+		const raw = pastAbilities.gengar;
+		const secondSlot = { ...raw.past_abilities[0], abilities: [{ ...raw.past_abilities[0].abilities[0], slot: 2 }] };
+		const row = toTableRow(
+			toStoredPokemon({ ...bulbasaur, ...raw, abilities: [...raw.abilities, { ...raw.abilities[0], slot: 2 }], past_abilities: [secondSlot] }),
+			bulbasaurSpecies, null,
+		);
+		expect(scopeToActiveGen(row, 7).abilities).toEqual([{ name: "cursed-body", isHidden: false }]);
+		expect(scopeToActiveGen(row, 6).abilities).toEqual([
+			{ name: "cursed-body", isHidden: false }, { name: "levitate", isHidden: false },
+		]);
+	});
+
+	// The Abilities panel draws the scoped entry's abilities; the Ability
+	// filter, its list and the Quirks read the scoped row's.
+	it("gives the Abilities panel, the Ability filter, its list and the Compound Eyes quirk one set of abilities", () => {
+		const noImages = { sprite: null, artwork: null, shiny: null, shinyArtwork: null };
+		const entry = toEntry(abilityPokemon("dustox"), bulbasaurSpecies, null, noImages);
+		const row = abilityRow("dustox");
+		const compoundEyes = QUIRKS.find((q) => q.key === "compound-eyes");
+		if (!compoundEyes) throw new Error("no Compound Eyes quirk");
+		for (const [gen, names] of [[4, ["shield-dust"]], [5, ["shield-dust", "compound-eyes"]]] as const) {
+			const [scoped] = scopeRowsToActiveGen([row], gen);
+			const matchedBy = (ability: string) => filterPokemon([scoped], { ...EMPTY_FILTERS, abilities: [ability] }).length === 1;
+			expect(scopeToActiveGen(entry, gen).abilities.map((a) => a.name), `panel at Gen ${gen}`).toEqual(names);
+			expect(offeredAbilities([scoped], []), `Ability list at Gen ${gen}`).toEqual([...names].sort());
+			expect(names.every(matchedBy), `Ability filter at Gen ${gen}`).toBe(true);
+			expect(matchedBy("compound-eyes"), `Ability filter at Gen ${gen}`).toBe(gen === 5);
+			expect(compoundEyes.matches(scoped), `Compound Eyes at Gen ${gen}`).toBe(gen === 5);
+		}
+	});
+});
+
 describe("scopeMegaForm", () => {
 	const noImages = { sprite: null, artwork: null, shiny: null, shinyArtwork: null };
 	const megaAlakazam = toMegaFormDetail({ ...bulbasaur, ...pastStats["alakazam-mega"] }, noImages);
@@ -215,6 +297,11 @@ describe("scopeMegaForm", () => {
 	it("keeps Mega Gardevoir's Fairy typing below Gen 6, where its base form is Psychic", () => {
 		const megaGardevoir = toMegaFormDetail({ ...bulbasaur, ...pastTypes["gardevoir-mega"] }, noImages);
 		expect(scopeMegaForm(megaGardevoir, 3).types).toEqual(["psychic", "fairy"]);
+	});
+
+	it("shows a Mega form's abilities, which PokeAPI dates in no generation", () => {
+		const megaGengar = toMegaFormDetail({ ...bulbasaur, ...pastAbilities["gengar-mega"] }, noImages);
+		expect(scopeMegaForm(megaGengar, 3).abilities).toEqual([{ name: "shadow-tag", isHidden: false }]);
 	});
 
 	it("carries no every-generation field", () => {

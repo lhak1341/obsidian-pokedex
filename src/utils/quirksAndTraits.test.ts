@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { PokedexTableRow } from "../data/types";
 import { type FlagDef, QUIRKS, TRAITS } from "./quirksAndTraits";
-import { makeActiveGenRow } from "../data/__fixtures__/rows";
+import { makeActiveGenRow, type RowOverrides } from "../data/__fixtures__/rows";
 import type { ActiveGenRow } from "./activeGenScope";
 
 // Rows viewed at Active Gen 3, the generation GEN_3_ITEM is tagged with.
-const makeRow = (overrides: Partial<PokedexTableRow>): ActiveGenRow => makeActiveGenRow(overrides, 3);
+const makeRow = (overrides: RowOverrides): ActiveGenRow => makeActiveGenRow(overrides, 3);
 
 const GEN_3_ITEM = [{ name: "silver-powder", rarities: [{ value: 50, generationId: 3 }] }];
 
@@ -14,8 +13,8 @@ const GEN_3_ITEM = [{ name: "silver-powder", rarities: [{ value: 50, generationI
 // filter option can't ship with no test at all.
 const FIXTURES: Record<string, { hit: ActiveGenRow; miss: ActiveGenRow }> = {
 	"held-item": { hit: makeRow({ heldItemsAllGens: GEN_3_ITEM }), miss: makeRow({ heldItemsAllGens: [] }) },
-	"compound-eyes": { hit: makeRow({ abilityNames: ["compound-eyes"] }), miss: makeRow({ abilityNames: ["overgrow"] }) },
-	pickup: { hit: makeRow({ abilityNames: ["pickup"] }), miss: makeRow({ abilityNames: ["overgrow"] }) },
+	"compound-eyes": { hit: makeRow({ abilities: ["compound-eyes"] }), miss: makeRow({ abilities: ["overgrow"] }) },
+	pickup: { hit: makeRow({ abilities: ["pickup"] }), miss: makeRow({ abilities: ["overgrow"] }) },
 	thief: { hit: makeRow({ levelUpMoveNames: ["thief"] }), miss: makeRow({ levelUpMoveNames: ["covet"] }) },
 	trick: { hit: makeRow({ levelUpMoveNames: ["trick"] }), miss: makeRow({ levelUpMoveNames: ["thief"] }) },
 	covet: { hit: makeRow({ levelUpMoveNames: ["covet"] }), miss: makeRow({ levelUpMoveNames: ["trick"] }) },

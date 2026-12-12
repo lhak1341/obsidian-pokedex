@@ -25,12 +25,12 @@ export function sampleFilters(key: FilterGroupKey): PokedexFilters {
 // traits and quirks.
 export const SAMPLE_ROWS: PokedexTableRow[] = [
 	makeRow({
-		id: 4, name: "charmander", types: ["fire"], abilityNames: ["blaze"], generationId: 1, rarity: "normal",
+		id: 4, name: "charmander", types: ["fire"], abilities: ["blaze"], generationId: 1, rarity: "normal",
 		stats: { hp: 39, attack: 52, defense: 43, specialAttack: 60, specialDefense: 50, speed: 65 },
 		evYield: [{ stat: "speed", amount: 1 }], isBaby: false,
 	}),
 	makeRow({
-		id: 172, name: "pichu", types: ["electric"], abilityNames: ["pickup"], generationId: 2, rarity: "mythical",
+		id: 172, name: "pichu", types: ["electric"], abilities: ["pickup"], generationId: 2, rarity: "mythical",
 		stats: { hp: 80, attack: 40, defense: 15, specialAttack: 35, specialDefense: 35, speed: 60 },
 		evYield: [{ stat: "hp", amount: 1 }], isBaby: true,
 	}),

@@ -20,6 +20,8 @@
 	// `controls` (BrowseScreen draws them in its own toolbar there).
 	let { filters = $bindable(), abilityOptions, typeOptions, useTypeIcons, rows, narrow = false, controls, onQuickSelect }: {
 		filters: PokedexFilters;
+		// The Ability filter's chips before its search: offeredAbilities
+		// (utils/abilityOptions.ts), so a selected ability stays until turned off.
 		abilityOptions: string[];
 		// The Type filter's chips, in order: offeredTypes (utils/typing.ts), so a
 		// selected type stays until turned off. The Type suggestion offers the same.

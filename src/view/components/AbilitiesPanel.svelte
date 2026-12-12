@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { createInfoDescription } from "../infoDescription.svelte";
+	import type { AbilityEntry } from "../../data/types";
 	import InfoPopoverBox from "./InfoPopoverBox.svelte";
 
 	let { abilities, getDescription }: {
-		abilities: { name: string; isHidden: boolean }[];
+		// The Active Gen's (resolveDatedAbilities), which lists a regular ability
+		// once even where two slots hold it, so the name keys below never repeat.
+		abilities: AbilityEntry[];
 		getDescription: (name: string) => Promise<string | null>;
 	} = $props();
 
@@ -27,7 +30,7 @@
 </ul>
 {#each abilities.filter((a) => a.isHidden) as ability (ability.name)}
 	<div class="hidden-ability-block">
-		<p class="hidden-ability-label">Hidden Ability (G5+)</p>
+		<p class="hidden-ability-label">Hidden Ability</p>
 		<p class="hidden-ability-name pkdx-info-target" {...popover.target(ability.name)}>{ability.name}</p>
 	</div>
 {/each}

@@ -2,10 +2,15 @@ import { resolveGenerationId } from "../constants";
 import type { DatedStats, EvYieldEntry, PokedexTableRow, StatBlock } from "../types";
 import { type ActiveGenRow, scopeToActiveGen } from "../../utils/activeGenScope";
 
-// What a test may state about a row: any of its fields, or `types` / `stats` /
-// `evYield` as plain values for a pokemon whose own never changed between
-// generations.
-export type RowOverrides = Partial<PokedexTableRow> & { types?: string[]; stats?: StatBlock; evYield?: EvYieldEntry[] };
+// What a test may state about a row: any of its fields, or `abilities` (the
+// regular abilities' names, in slot order) / `types` / `stats` / `evYield` as
+// plain values for a pokemon whose own never changed between generations.
+export type RowOverrides = Partial<PokedexTableRow> & {
+	abilities?: string[];
+	types?: string[];
+	stats?: StatBlock;
+	evYield?: EvYieldEntry[];
+};
 
 const NO_EVS: StatBlock = { hp: 0, attack: 0, defense: 0, specialAttack: 0, specialDefense: 0, speed: 0 };
 
@@ -19,7 +24,7 @@ function unchanged(values: StatBlock): DatedStats {
 // generationId are always consistent. Use makeRegionalFormRow for the
 // id !== dexNumber shape — never derive its generationId, the dex number's
 // range is the wrong generation for every regional form.
-export function makeRow({ types, stats, evYield, ...overrides }: RowOverrides = {}): PokedexTableRow {
+export function makeRow({ abilities, types, stats, evYield, ...overrides }: RowOverrides = {}): PokedexTableRow {
 	const id = overrides.id ?? 1;
 	const dexNumber = overrides.dexNumber ?? id;
 	return {
@@ -31,7 +36,10 @@ export function makeRow({ types, stats, evYield, ...overrides }: RowOverrides = 
 		typesAllGens: { current: types ?? ["grass", "poison"], past: [] },
 		statsAllGens: unchanged(stats ?? { hp: 45, attack: 49, defense: 49, specialAttack: 65, specialDefense: 65, speed: 45 }),
 		evYieldAllGens: unchanged({ ...NO_EVS, ...Object.fromEntries((evYield ?? []).map((y) => [y.stat, y.amount])) }),
-		abilityNames: ["overgrow"],
+		abilitiesAllGens: {
+			current: (abilities ?? ["overgrow"]).map((name, i) => ({ slot: i + 1, name, isHidden: false })),
+			past: [],
+		},
 		levelUpMoveNames: [],
 		heldItemsAllGens: [],
 		encounterLocationsAllGens: [],

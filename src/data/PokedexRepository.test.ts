@@ -846,7 +846,7 @@ describe("PokedexRepository", () => {
 		const first = await repository.getMegaForm("charizard-mega-x", "official-artwork");
 		expect(client.fetchPokemon).not.toHaveBeenCalled();
 		expect(first.typesAllGens.current).toEqual(["fire", "flying"]);
-		expect(first.abilities).toEqual([{ name: "blaze", isHidden: false }]);
+		expect(first.abilitiesAllGens.current).toEqual([{ slot: 1, name: "blaze", isHidden: false }]);
 
 		const readJsonSpy = vi.spyOn(cache, "readJson");
 		await repository.getMegaForm("charizard-mega-x", "official-artwork");
