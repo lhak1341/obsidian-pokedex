@@ -29,7 +29,7 @@ Fetch, cache and normalization rules for raw PokeAPI data: `PokeApiClient`, `Pok
   - A failed image URL (`failImagesWhere`) fails that image for every id not yet in memory.
   - An entry that must differ needs its own `pokemon.species` URL, `evolution_chain` URL and chain (`DetailLoadState.test.ts`, "a superseded load's chain members never land on the next entry"); a variety that must fail alone needs its own image URL.
 - A fixture is a frozen response, so one older than a staleness check is refetched on every read: the bulbasaur chain lacks `is_default`, and `bulbasaur.json` the `past_*` lists. A "served from the store" test uses a current-shape copy (`withDefaults` in `DetailLoadState.test.ts`, `bulbasaur` from `fakes.ts`), not an edit to the shared fixture.
-- Build a `PokedexTableRow` with `makeRow`, or `makeRegionalFormRow` when `id !== dexNumber` (it takes its generation explicitly); never a literal. Plain `stats` / `evYield` overrides mean values that never changed. Anything that receives an Active Gen row gets `makeActiveGenRow(overrides, activeGen)`. All in `__fixtures__/rows.ts`.
+- Build a `PokedexTableRow` with `makeRow`, or `makeRegionalFormRow` when `id !== dexNumber` (it takes its generation explicitly); never a literal. Plain `types` / `stats` / `evYield` overrides mean values that never changed; a new `*AllGens` field gets one too, so tests that state plain values keep compiling. Anything that receives an Active Gen row gets `makeActiveGenRow(overrides, activeGen)`. All in `__fixtures__/rows.ts`.
 
 ## Cache
 
