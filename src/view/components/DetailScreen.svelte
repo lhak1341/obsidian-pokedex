@@ -377,9 +377,8 @@
 			<button onclick={retry}>Retry</button>
 		{:else if entryLoad.entry}
 			{@const entry = entryLoad.entry}
-			<!-- The Active Gen's abilities, typing, stats, EV yield, held items and capture
-			locations (activeGenScope.ts): the same scoping the table's rows
-			get. -->
+			<!-- The Active Gen row's fields (CONTEXT.md "Active Gen row",
+			activeGenScope.ts): the same scoping the table's rows get. -->
 			{@const scopedEntry = scopeToActiveGen(entry, activeGen)}
 			{@const activeHeldItems = scopedEntry.heldItems}
 			{@const encounters = describeEncounters(scopedEntry.encounterLocations)}

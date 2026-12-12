@@ -240,11 +240,20 @@ describe("scopeToActiveGen: abilities", () => {
 
 	it("takes the earliest entry at or after the Active Gen for each slot, whatever order they are served in", () => {
 		const raw = pastAbilities.clefairy;
+		const [gen3, gen4] = raw.past_abilities;
+		// Made up: a second slot through Gen 4 that differs from the real empty one
+		// through Gen 3, so the two entries disagree on one slot and served newest
+		// first, the newer would win if order decided.
+		const gen4WithSlot2 = {
+			...gen4,
+			abilities: [...gen4.abilities, { is_hidden: false, slot: 2, ability: { name: "sturdy", url: "" } }],
+		};
 		const row = toTableRow(
-			toStoredPokemon({ ...bulbasaur, ...raw, past_abilities: [...raw.past_abilities].reverse() }), bulbasaurSpecies, null,
+			toStoredPokemon({ ...bulbasaur, ...raw, past_abilities: [gen4WithSlot2, gen3] }), bulbasaurSpecies, null,
 		);
 		expect(scopeToActiveGen(row, 3).abilities.map((a) => a.name)).toEqual(["cute-charm"]);
-		expect(scopeToActiveGen(row, 4).abilities.map((a) => a.name)).toEqual(["cute-charm", "magic-guard"]);
+		expect(scopeToActiveGen(row, 4).abilities.map((a) => a.name)).toEqual(["cute-charm", "sturdy"]);
+		expect(scopeToActiveGen(row, 5).abilities.map((a) => a.name)).toEqual(["cute-charm", "magic-guard", "friend-guard"]);
 	});
 
 	// Made up: no pokemon has one ability in two regular slots at any Active

@@ -454,6 +454,38 @@ describe("PokedexRepository", () => {
 		expect(await cache.readJson("pokemon-forms/rattata-alola.json")).toBeNull();
 	});
 
+	// Delete forgets each record in memory as well as in the store: a memory copy
+	// left behind answers every read for the rest of the session, so Settings
+	// shows it cached and the store is never written again (src/data/CLAUDE.md,
+	// "Keys and clearing"). Each test asks the client again after the clear.
+	it("clearRange forgets a base id's pokemon and species in memory too, so the next load asks PokeAPI again", async () => {
+		const { client, repository } = makeRepository();
+		// Id 1: every fake pokemon links to species 1 (the bulbasaur fixture).
+		await coreOf(repository, 1);
+
+		await repository.clearRange({ id: 1, name: "Test Gen", start: 1, end: 1 });
+		client.fetchPokemon.mockClear();
+		client.fetchSpecies.mockClear();
+		await coreOf(repository, 1);
+
+		expect(client.fetchPokemon).toHaveBeenCalledWith(1);
+		expect(client.fetchSpecies).toHaveBeenCalledWith(1);
+	});
+
+	it("clearRange forgets a regional form's record and its Pokédex text in memory too", async () => {
+		const { client, cache, repository } = makeRepository();
+		await setUpAlolanRattataDetail(client, cache);
+		await coreOf(repository, 10091);
+
+		await repository.clearRange({ id: 7, name: "Test Gen 7", start: 722, end: 809 });
+		client.fetchPokemon.mockClear();
+		client.fetchPokemonForm.mockClear();
+		await coreOf(repository, 10091);
+
+		expect(client.fetchPokemon).toHaveBeenCalledWith(10091);
+		expect(client.fetchPokemonForm).toHaveBeenCalledWith("rattata-alola");
+	});
+
 	it("cacheRange also prefetches extras for a discovered regional-form row, not just the range's own ids", async () => {
 		const { client, cache, repository } = makeRepository();
 		await setUpRattataWithAlolanForm(client, cache);
@@ -1122,6 +1154,19 @@ describe("PokedexRepository", () => {
 		expect(await cache.readJson("gigantamax-forms/venusaur-gmax.json")).toBeNull();
 		expect(await cache.exists("images/venusaur-mega-sprite.png")).toBe(false);
 		expect(await cache.exists("images/venusaur-gmax-shiny.png")).toBe(false);
+	});
+
+	it("clearRange forgets a Mega and a Gigantamax form in memory too, so the toggle asks PokeAPI again", async () => {
+		const { client, cache, repository } = makeRepository();
+		await setUpVenusaurWithVarietyForms(client, cache, repository);
+
+		await repository.clearRange({ id: 1, name: "Test Gen 1", start: 1, end: 151 });
+		client.fetchPokemon.mockClear();
+		await repository.getMegaForm("venusaur-mega", "official-artwork");
+		await repository.getGigantamaxForm("venusaur-gmax", "official-artwork");
+
+		expect(client.fetchPokemon).toHaveBeenCalledWith("venusaur-mega");
+		expect(client.fetchPokemon).toHaveBeenCalledWith("venusaur-gmax");
 	});
 
 	// A generation of one species with a Mega and a Gigantamax variety, as

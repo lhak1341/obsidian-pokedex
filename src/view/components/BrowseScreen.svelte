@@ -122,9 +122,8 @@
 	});
 
 	// Rows are scoped to the Active Gen once, here (activeGenScope.ts), so every
-	// column, the Card view, sort and filters below read the Active Gen's
-	// abilities, typing, stats, held items and capture locations — the same ones
-	// the detail page shows.
+	// column, the Card view, sort and filters below read the same Active Gen row
+	// fields (CONTEXT.md "Active Gen row") the detail page shows.
 	const scopedRows = $derived(scopeRowsToActiveGen(rows, activeGen));
 	const abilityOptions = $derived(offeredAbilities(scopedRows, filters.abilities));
 	const typeOptions = $derived(offeredTypes(activeGen, enabledGenerations, filters.types));

@@ -650,12 +650,11 @@ export interface ViewSettings extends FontRoleSettings {
 	// The move table's Category column: icons instead of text pills, whatever
 	// useTypeIcons says.
 	useCategoryIcons: boolean;
-	// Which generation's stats/moves/flavor text to prioritize for display,
-	// independent of enabledGenerations (which only controls which dex rows
-	// are fetched/visible at all). What shows when that generation has nothing
-	// of its own depends on the data: CONTEXT.md "Active Gen scoping" (typing, stats,
-	// EV yield, held items, capture locations) and "Generation fallback"
-	// (move and flavor tabs).
+	// Which generation's data to show, independent of enabledGenerations (which
+	// only controls which dex rows are fetched/visible at all). What shows when
+	// that generation has nothing of its own depends on the data: CONTEXT.md
+	// "Active Gen scoping" (the Active Gen row's fields) and "Generation
+	// fallback" (move and flavor tabs).
 	activeGen: number;
 	// Makes every plugin transition instant (#26). styles.src.css does the same
 	// for the OS's prefers-reduced-motion (stricter than the kit, which keeps
