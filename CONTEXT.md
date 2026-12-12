@@ -156,7 +156,11 @@ The browse screen showing each Pokemon as a card instead of a table row. Same ro
 
 ## Card size
 
-Card view's tile size: Small, Medium or Large (the S / M / L toggle at the right of the result count, Card view only), remembered per pane-width class like the layout. Each size sets the tile's minimum width (72, 96, 144px: four, three or two tiles at a 390px pane), the sprite's whole-number zoom (1×, 1×, 2×, so pixel art stays crisp; a sprite too big for its tile at that zoom is scaled down and smoothed), and how many stats the strip prints values under (4, 5, 6). The tile image is the sprite at every size (ADR-0021: artwork measured and declined). A size change keeps the tile at the top of the viewport in place (`settleTopTile`, `src/utils/cardView.ts`; a newer size change stops an older one's settling and keeps its tile while that one is pending, so a quick S→M→L ends on the tile it started from). `CARD_SIZE_SPECS` in `src/utils/cardView.ts`; `cardSizeByWidthClass` in settings.
+Card view's tile size: Small, Medium or Large (the S / M / L toggle at the right of the result count, Card view only), remembered per pane-width class like the layout. Each size sets the tile's minimum width (72, 96, 144px: four, three or two tiles at a 390px pane), the sprite's whole-number zoom (1×, 1×, 2×, so pixel art stays crisp; a sprite too big for its tile at that zoom is scaled down and smoothed), and how many stats the strip prints values under (4, 5, 6). The tile image is the sprite at every size (ADR-0021: artwork measured and declined). A size change keeps the tile at the top of the viewport in place (Top row anchor). `CARD_SIZE_SPECS` in `src/utils/cardView.ts`; `cardSizeByWidthClass` in settings.
+
+## Top row anchor
+
+What a re-layout of a browse layout keeps: the row at the top of the viewport stays there, at the same offset, through a Card size change (Card view) or a Grid density change (the table), though every row above it changed height. A newer change stops an older one's settling and keeps its anchor while that one is pending, so a quick S→M→L ends on the tile it started from. At the top of the list nothing is kept, and a layout switch keeps only the scroller's offset (the new layout mounts afresh). `keepTopRow` in `src/view/topRowAnchor.ts`, which each layout calls with its list, its drawn-item selector and its own row arithmetic (`tableRowTop` in `src/utils/tableWindow.ts`, `cardRowTop` in `src/utils/cardView.ts`); tested in `topRowAnchor.test.ts` over a fake list (`view/__fixtures__/fakeDom.ts`).
 
 ## Card window
 

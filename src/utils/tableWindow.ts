@@ -103,6 +103,15 @@ export function tableRowMetrics(readings: readonly TableRowReading[], count: num
 	return null;
 }
 
+// Where row `index` starts, from the table body's top edge: every row is one
+// height, and row 0 is `leadExtra` taller (its share of the header's
+// collapsed border). The Top row anchor places an undrawn row with this, so
+// it must agree with what tableEntries draws above the row (pinned in
+// tableWindow.test.ts).
+export function tableRowTop(index: number, { rowHeight, leadExtra }: { rowHeight: number; leadExtra: number }): number {
+	return index * rowHeight + (index > 0 ? leadExtra : 0);
+}
+
 // What the table body draws, top to bottom: rows by their index in the list,
 // and a gap (one spacer row) for each run of undrawn rows. A gap's key is the
 // index of the row after it, so a gap keeps its key while its height changes.

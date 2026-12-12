@@ -46,7 +46,7 @@ function frameScheduler(win: Window, fn: () => void): { schedule: () => void; ca
 	};
 }
 
-// Resolves on the next frame of the window `el` is drawn in (settleTopTile's
+// Resolves on the next frame of the window `el` is drawn in (the Top row anchor's
 // layout wait).
 export function nextFrame(el: Element): Promise<void> {
 	return new Promise((resolve) => windowOf(el).requestAnimationFrame(() => resolve()));

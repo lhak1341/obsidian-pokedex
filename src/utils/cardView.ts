@@ -305,82 +305,13 @@ function gridRowRoom(input: CardRowsInput, columns: number, r: number): number {
 export type CardRowsInput = Pick<CardWindowInput, "rows" | "columns" | "rowHeight" | "rowGap" | "panel">;
 
 // Where grid row `gridRow` starts, from the grid's top edge. A Card size change
-// re-lays the grid out with a new column count; CardGrid scrolls the tile that
-// was at the top of the viewport back there with this.
+// re-lays the grid out with a new column count; the Top row anchor
+// (view/topRowAnchor.ts) places an undrawn tile's row with this.
 export function cardRowTop(input: CardRowsInput, gridRow: number): number {
 	const columns = Math.max(1, input.columns);
 	let top = 0;
 	for (let r = 0; r < gridRow; r++) top += gridRowRoom(input, columns, r) + input.rowGap;
 	return top;
-}
-
-// A Card size change re-lays the grid out with a new column count, so the
-// same scroll offset would show other Pokemon. The tile that was at the top
-// of the viewport (`index`, `offset` from the viewport's top edge) is put back
-// there. CardGrid supplies the DOM: `read` gives the viewport's and grid's top
-// edges and the tile's own top when the Card window draws it (else null), or
-// null when the grid is gone; `rowTop` is where the tile's grid row starts
-// (cardRowTop); `nextLayout` waits until the grid has re-laid out.
-export interface TopTileIo {
-	read: (index: number) => { viewTop: number; gridTop: number; tileTop: number | null } | null;
-	rowTop: (index: number) => number;
-	scrollBy: (delta: number) => void;
-	nextLayout: () => Promise<void>;
-}
-
-export const MAX_TOP_TILE_PASSES = 4;
-
-// Each pass puts the tile back at its offset: from the drawn tile when it is
-// drawn, else from the row arithmetic. A jump redraws the window and
-// re-measures heights, which can move the tile again, so it repeats until a
-// drawn tile is within a pixel (two passes in practice). A newer call on the
-// same `state` (another size change while this one runs) stops this one, or
-// the loops push the scroller toward each other's anchors in turn (probed:
-// three quick changes left the tile 55px off). The newer call keeps the older
-// one's anchor while it is pending: the anchor it read itself comes from a
-// grid laid out for one frame at the old offset, a tile the user never chose
-// (probed: S→M→L 30ms apart ended on #272, started on #986). Only the run
-// still current clears it, when it settles, caps or loses the grid. Resolves
-// "settled", "capped" (still moving after `maxPasses` scrolls) or "stopped"
-// (superseded, or no grid to read).
-export type TopTileAnchor = { index: number; offset: number };
-export interface TopTileState {
-	run: number;
-	pending: TopTileAnchor | null;
-}
-
-export async function settleTopTile(
-	state: TopTileState,
-	anchor: TopTileAnchor,
-	io: TopTileIo,
-	maxPasses = MAX_TOP_TILE_PASSES,
-): Promise<"settled" | "capped" | "stopped"> {
-	const run = ++state.run;
-	const kept = state.pending ?? anchor;
-	state.pending = kept;
-	const result = await settlePasses(state, run, kept, io, maxPasses);
-	if (run === state.run) state.pending = null;
-	return result;
-}
-
-async function settlePasses(
-	state: TopTileState,
-	run: number,
-	anchor: TopTileAnchor,
-	io: TopTileIo,
-	maxPasses: number,
-): Promise<"settled" | "capped" | "stopped"> {
-	for (let pass = 0; pass < maxPasses; pass++) {
-		await io.nextLayout();
-		if (run !== state.run) return "stopped";
-		const reading = io.read(anchor.index);
-		if (!reading) return "stopped";
-		const tileTop = reading.tileTop ?? reading.gridTop + io.rowTop(anchor.index);
-		const delta = tileTop - (reading.viewTop + anchor.offset);
-		if (reading.tileTop !== null && Math.abs(delta) < 1) return "settled";
-		io.scrollBy(delta);
-	}
-	return "capped";
 }
 
 // The tap panel shows every Field, whatever the tile's selection (ADR-0020):

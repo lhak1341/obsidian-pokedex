@@ -33,13 +33,13 @@ The Svelte components, view-state classes, and table/detail-screen UI. CONTEXT.m
 - Both layouts draw a window of their rows (ADR-0016, ADR-0019), so spacers must stay exact:
   - Table: every row is one height, so a cell never wraps or grows taller than the sprite. Every content-sized column needs a score in `tableWidestRows` (`utils/tableColumns.ts`), or its width changes as rows scroll in; a text Field is scored by its `render` automatically.
   - Card view: a new per-tile height difference must reach `isTallCardRow`. Its derivations are pure, in `utils/cardView.ts`.
-  - A Card size or Grid density change keeps the top row in place through `settleTopTile`, with the layout's own row arithmetic. A layout switch keeps only the scroller's offset.
+  - A Card size or Grid density change keeps the top row in place through `keepTopRow` (CONTEXT.md "Top row anchor"), with the layout's own row arithmetic (`tableRowTop`, `cardRowTop`). A layout switch keeps only the scroller's offset.
   - A live probe sees only the slice: scroll a tile into view before probing `.card-tile`; under `tbody tr`, `tr[data-index]` is a real row and `tr.gap` a spacer, plus the widest rows.
 - Fields (`utils/fields.ts`, `FIELDS`) are text Fields (`{ render, title? }`, called with the Active Gen) or `{ custom }` Fields a layout draws itself (held items, EV yield). A value that only needs Active Gen scoping is a text Field. Typecheck names every piece a new one lacks: a custom Field's branches in `TableGrid`, `tableWidestRows` and `CardPanel` (`unhandledCustomCell`), and a sortable Field's case in `tileSortValue` ("lacks ending return statement", ADR-0023). A text Field sorts when it has `sortBy`, the raw number its `render` formats.
 
 ## Testing
 
-- Vitest has no Svelte plugin or jsdom (ADR-0003), so a `.svelte.ts` rune module can't be tested. Put the branching in `utils/` (`infoPopoverPin.ts`, `pressHold.ts`), and give a DOM-bound module its DOM piece as a parameter so a test passes a fake: `resolvePortraitScale(…, measure)`, `settleEvolutionLayout(…, read, apply)`, `settleTopTile`, the `watch*` functions, and the press bindings' `PressWatch` and `openMenu` (fakes in `view/__fixtures__/`; they stay two bindings, ADR-0013).
+- Vitest has no Svelte plugin or jsdom (ADR-0003), so a `.svelte.ts` rune module can't be tested. Put the branching in `utils/` (`infoPopoverPin.ts`, `pressHold.ts`), and give a DOM-bound module its DOM piece as a parameter so a test passes a fake: `resolvePortraitScale(…, measure)`, `settleEvolutionLayout(…, read, apply)`, `keepTopRow` (`fakeScrollList`), the `watch*` functions, and the press bindings' `PressWatch` and `openMenu` (fakes in `view/__fixtures__/`; they stay two bindings, ADR-0013).
 - Tests stub `ResizeObserver` with `vi.stubGlobal`, and a global `requestAnimationFrame` that throws, since frames come from the element's own window.
 - An async settle loop that an event starts takes a run counter so a newer event stops the older run, and a superseded unsettled run's target carries to the newer one (two Card size loops once scrolled toward their own anchors in turn, 55px off).
 

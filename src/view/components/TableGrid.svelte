@@ -6,12 +6,12 @@
 	import {
 		TABLE_COLUMNS, columnWidth, rememberedRowTextWidths, tableFrame, tableWidestRows, type TableMemory,
 	} from "../../utils/tableColumns";
-	import { tick, untrack } from "svelte";
-	import { tableEntries, tableRowMetrics, tableWindow } from "../../utils/tableWindow";
+	import { untrack } from "svelte";
+	import { tableEntries, tableRowMetrics, tableRowTop, tableWindow } from "../../utils/tableWindow";
 	import { artPreviewPosition } from "../../utils/overlayPosition";
 	import { getScreenRoot, measureOverlay } from "../domPosition";
-	import { getScroller, isShown, nextFrame, watchLayout, watchViewport } from "../viewportWatch";
-	import { settleTopTile, type TopTileAnchor, type TopTileIo, type TopTileState } from "../../utils/cardView";
+	import { getScroller, watchLayout, watchViewport } from "../viewportWatch";
+	import { keepTopRow, topRowState } from "../topRowAnchor";
 	import type { FavoriteMenu } from "../favoriteMenu";
 	import { createInfoPopover, type InfoTargetProps } from "../infoPopover.svelte";
 	import EvChips from "./EvChips.svelte";
@@ -227,63 +227,24 @@
 		});
 	});
 
-	// A density change gives every row a new height, so the same scroll offset
-	// would show other Pokemon (33px rows put row 606 where 45px rows put row
-	// 444). The row at the top of the viewport is kept there: read before the
-	// change, put back after by Card view's loop (settleTopTile), with the
-	// table's own row arithmetic. A layout switch is not this: the table mounts
-	// afresh then, with no row of its own to keep.
+	// A density change gives every row a new height: the Top row anchor keeps
+	// the row at the top of the viewport there, with the table's own row
+	// arithmetic for a row the Table window no longer draws.
+	const topRun = topRowState();
 	let laidOutDensity = untrack(() => density);
 	$effect.pre(() => {
 		const next = density;
 		if (next === laidOutDensity) return;
 		laidOutDensity = next;
-		const anchor = untrack(topRow);
-		if (anchor) void settleTopTile(topRowRun, anchor, topRowIo);
+		void untrack(() =>
+			keepTopRow(topRun, {
+				list: () => bodyEl,
+				scroller: scrollerOf,
+				item: "tr[data-index]",
+				rowTop: (index) => tableRowTop(index, { rowHeight, leadExtra }),
+			}),
+		);
 	});
-
-	function topRow(): TopTileAnchor | null {
-		const el = bodyEl;
-		const scroller = scrollerOf();
-		if (!el || !scroller || !isShown(el) || scroller.scrollTop === 0) return null;
-		const viewTop = scroller.getBoundingClientRect().top;
-		// From the DOM: in this pre-effect the rows are still the old density's.
-		for (const row of el.querySelectorAll<HTMLElement>(":scope > tr[data-index]")) {
-			const rect = row.getBoundingClientRect();
-			if (rect.bottom > viewTop) return { index: Number(row.dataset.index), offset: rect.top - viewTop };
-		}
-		return null;
-	}
-
-	// settleTopTile's DOM. Every row is one height, so a row's top is its
-	// index times the row height, plus row 0's extra (leadExtra) after it.
-	// nextLayout's two frames let watchLayout measure the new height first.
-	const topRowRun: TopTileState = { run: 0, pending: null };
-	const topRowIo: TopTileIo = {
-		read(index) {
-			const el = bodyEl;
-			const scroller = scrollerOf();
-			if (!el || !scroller) return null;
-			const row = el.querySelector<HTMLElement>(`:scope > tr[data-index="${index}"]`);
-			return {
-				viewTop: scroller.getBoundingClientRect().top,
-				gridTop: el.getBoundingClientRect().top,
-				tileTop: row ? row.getBoundingClientRect().top : null,
-			};
-		},
-		rowTop: (index) => index * rowHeight + (index > 0 ? leadExtra : 0),
-		scrollBy(delta) {
-			const scroller = scrollerOf();
-			if (scroller) scroller.scrollTop += delta;
-		},
-		async nextLayout() {
-			await tick();
-			const el = bodyEl;
-			if (!el) return;
-			await nextFrame(el);
-			await nextFrame(el);
-		},
-	};
 
 	function sortIndicator(column: SortColumn): string {
 		if (sort.column !== column) return "";

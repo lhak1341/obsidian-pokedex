@@ -5,7 +5,7 @@
 	import type { PokedexRepository } from "../../data/PokedexRepository";
 	import {
 		CARD_GRID_GAP, CARD_SIZE_SPECS, cardGrid, cardRowHeights, cardRowTop, type CardRowsInput, type CardSize, cardWindow, type ContentBounds, fitSprite, panelColumns, panelPlacement, SORT_CHIPS,
-		settleTopTile, type SpritePlacement, statStrip, tileCorners, tileSortValue, type TopTileIo, type TopTileState,
+		type SpritePlacement, statStrip, tileCorners, tileSortValue,
 	} from "../../utils/cardView";
 	import { formatEvYield, STAT_LABEL_BY_KEY } from "../../utils/fields";
 	import { formatDexNumber, formatPokemonDisplayName } from "../../utils/pokemonDisplay";
@@ -14,7 +14,8 @@
 	import type { ActiveGenRow, HeldItemForGen } from "../../utils/activeGenScope";
 	import { contentBounds } from "../imageBounds";
 	import { getScreenRoot } from "../domPosition";
-	import { getScroller, isShown, nextFrame, watchLayout, watchSize, watchViewport } from "../viewportWatch";
+	import { getScroller, watchLayout, watchSize, watchViewport } from "../viewportWatch";
+	import { keepTopRow, topRowState } from "../topRowAnchor";
 	import type { FavoriteMenu } from "../favoriteMenu";
 	import type { InfoTargetProps } from "../infoPopover.svelte";
 	import CardPanel from "./CardPanel.svelte";
@@ -125,7 +126,7 @@
 		const plain = plainHeight ?? grid.tileWidth + ESTIMATED_TILE_TEXT;
 		return { plain, tall: tallHeight ?? plain + ESTIMATED_FORM_LINE };
 	});
-	// Where the grid rows are, for the Card window and for settleTopTile's
+	// Where the grid rows are, for the Card window and for the Top row anchor's
 	// cardRowTop alike.
 	const rowLayout = $derived<CardRowsInput>({
 		rows,
@@ -218,65 +219,29 @@
 		return { scale: zoom, left: offset, top: offset, width: side, height: side };
 	}
 
-	// A Card size change re-lays the grid out with a new column count, so the
-	// same scroll offset would show other Pokemon. The tile at the top of the
-	// viewport is kept there: read before the change, put back after
-	// (settleTopTile).
+	// A Card size change re-lays the grid out with a new column count: the Top
+	// row anchor keeps the tile at the top of the viewport there, with the
+	// grid's own row arithmetic (cardRowTop) for a tile the Card window no
+	// longer draws.
+	const topRun = topRowState();
 	let laidOutSize = untrack(() => size);
 	$effect.pre(() => {
 		const next = size;
 		if (next === laidOutSize) return;
 		laidOutSize = next;
-		const anchor = untrack(topTile);
-		// Heights measured at the old size are wrong at the new one.
+		void untrack(() =>
+			keepTopRow(topRun, {
+				list: () => gridEl,
+				scroller: scrollerOf,
+				item: ".card-tile",
+				rowTop: (index) => cardRowTop(rowLayout, Math.floor(index / rowLayout.columns)),
+			}),
+		);
+		// Heights measured at the old size are wrong at the new one. Cleared
+		// after the anchor read, which keepTopRow does at once, from the DOM.
 		plainHeight = null;
 		tallHeight = null;
-		if (anchor) void settleTopTile(topTileRun, anchor, topTileIo);
 	});
-
-	function topTile(): { index: number; offset: number } | null {
-		const el = gridEl;
-		const scroller = scrollerOf();
-		if (!el || !scroller || !isShown(el) || scroller.scrollTop === 0) return null;
-		const viewTop = scroller.getBoundingClientRect().top;
-		// The index comes from the DOM: in this pre-effect the window is already
-		// derived for the new size while the tiles are still the old one's.
-		for (const tile of el.querySelectorAll<HTMLElement>(":scope > .card-tile")) {
-			const rect = tile.getBoundingClientRect();
-			if (rect.bottom > viewTop) return { index: Number(tile.dataset.index), offset: rect.top - viewTop };
-		}
-		return null;
-	}
-
-	// settleTopTile's DOM. Its state lets a newer size change stop the loop an
-	// older one started, and keep that one's anchor while it is pending.
-	const topTileRun: TopTileState = { run: 0, pending: null };
-	const topTileIo: TopTileIo = {
-		read(index) {
-			const el = gridEl;
-			const scroller = scrollerOf();
-			if (!el || !scroller) return null;
-			const tile = el.querySelector<HTMLElement>(`:scope > .card-tile[data-index="${index}"]`);
-			return {
-				viewTop: scroller.getBoundingClientRect().top,
-				gridTop: el.getBoundingClientRect().top,
-				tileTop: tile ? tile.getBoundingClientRect().top : null,
-			};
-		},
-		rowTop: (index) => cardRowTop(rowLayout, Math.floor(index / rowLayout.columns)),
-		scrollBy(delta) {
-			const scroller = scrollerOf();
-			if (scroller) scroller.scrollTop += delta;
-		},
-		async nextLayout() {
-			await tick();
-			const el = gridEl;
-			if (!el) return;
-			await nextFrame(el);
-			await nextFrame(el);
-		},
-	};
-
 
 	function onTileKeydown(e: KeyboardEvent, id: number) {
 		if (e.key !== "Enter" && e.key !== " ") return;

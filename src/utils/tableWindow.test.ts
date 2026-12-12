@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import captured from "./__fixtures__/tableRowReadings.json";
-import { type TableEntry, tableEntries, tableRowMetrics, type TableRowReading, tableWindow, widestRows } from "./tableWindow";
+import { type TableEntry, tableEntries, tableRowMetrics, type TableRowReading, tableRowTop, tableWindow, widestRows } from "./tableWindow";
 
 // Sums what the entries stand for: every row once, and the table's full height.
 function cover(entries: TableEntry[], rowHeight: number): { indices: number[]; height: number } {
@@ -119,6 +119,31 @@ describe("tableEntries", () => {
 	it("drops an extra row past the end of the list", () => {
 		const { indices } = cover(tableEntries({ count: 5, start: 0, end: 5, extra: [7], rowHeight: 45 }), 45);
 		expect(indices).toEqual([0, 1, 2, 3, 4]);
+	});
+});
+
+describe("tableRowTop", () => {
+	// The Top row anchor places an undrawn row with tableRowTop while the
+	// spacers come from tableEntries: the two must agree on where every drawn
+	// row starts, row 0's extra and the last row's included.
+	it("puts every drawn row where the entries above it end", () => {
+		const edges = { rowHeight: 45, leadExtra: 0.5, tailExtra: -0.5 };
+		const windows = [
+			{ count: 100, start: 40, end: 60, extra: [3, 70, 99] },
+			{ count: 100, start: 0, end: 20, extra: [50] },
+			{ count: 30, start: 10, end: 30, extra: [0] },
+		];
+		for (const w of windows) {
+			let top = 0;
+			for (const e of tableEntries({ ...w, ...edges })) {
+				if (e.kind === "gap") {
+					top += e.height;
+					continue;
+				}
+				expect(tableRowTop(e.index, edges)).toBeCloseTo(top, 9);
+				top += edges.rowHeight + (e.index === 0 ? edges.leadExtra : 0) + (e.index === w.count - 1 ? edges.tailExtra : 0);
+			}
+		}
 	});
 });
 
