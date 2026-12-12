@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { GENERATIONS, RARITIES, STAT_COLORS, STAT_COLUMNS, TYPE_NAMES } from "../../data/constants";
+	import { GENERATIONS, RARITIES, STAT_COLORS, STAT_COLUMNS } from "../../data/constants";
 	import { QUIRKS, TRAITS } from "../../utils/quirksAndTraits";
 	import { filterAndOrderAbilityOptions } from "../../utils/abilityOptions";
 	import { EMPTY_FILTERS, type PokedexFilters } from "../../utils/filterPokemon";
@@ -18,9 +18,12 @@
 	// Filters button opens an inline panel of collapsible sections instead of
 	// the rail's anchored flyouts. Wide panes draw today's rail and ignore
 	// `controls` (BrowseScreen draws them in its own toolbar there).
-	let { filters = $bindable(), abilityOptions, useTypeIcons, rows, narrow = false, controls, onQuickSelect }: {
+	let { filters = $bindable(), abilityOptions, typeOptions, useTypeIcons, rows, narrow = false, controls, onQuickSelect }: {
 		filters: PokedexFilters;
 		abilityOptions: string[];
+		// The Type filter's chips, in order: offeredTypes (utils/typing.ts), so a
+		// selected type stays until turned off. The Type suggestion offers the same.
+		typeOptions: readonly string[];
 		useTypeIcons: boolean;
 		rows: PokedexTableRow[];
 		narrow?: boolean;
@@ -122,7 +125,7 @@
 		// left as "dark", the search would still require "dark" in the name and
 		// leave only Darkrai.
 		typeFilter: {
-			selected: () => filters.types,
+			filter: () => ({ selected: filters.types, offered: typeOptions }),
 			onPick: (type) => {
 				filters.types = [...filters.types, type];
 				filters.search = "";
@@ -133,7 +136,7 @@
 
 {#snippet typeContent()}
 	<div class="filter-chips type-chips">
-		{#each TYPE_NAMES as type (type)}
+		{#each typeOptions as type (type)}
 			<button
 				type="button"
 				class="type-chip"

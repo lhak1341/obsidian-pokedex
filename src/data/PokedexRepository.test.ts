@@ -293,7 +293,7 @@ describe("PokedexRepository", () => {
 			{ id: 19, dexNumber: 19, formLabel: null, name: "rattata" },
 			{ id: 10091, dexNumber: 19, formLabel: "Alolan", name: "rattata" },
 		]);
-		expect(result.rows[1].types).toEqual(["dark"]);
+		expect(result.rows[1].typesAllGens.current).toEqual(["dark"]);
 	});
 
 	it("skips a failed regional-form variant without dropping the base row", async () => {
@@ -668,7 +668,7 @@ describe("PokedexRepository", () => {
 		expect(Object.keys(visuals)).toEqual(["1", "2", "3"]);
 		for (const id of [1, 2, 3]) {
 			expect(visuals[id].sprite).not.toBeNull();
-			expect(visuals[id].types.length).toBeGreaterThan(0);
+			expect(visuals[id].typesAllGens.current.length).toBeGreaterThan(0);
 		}
 	});
 
@@ -685,7 +685,7 @@ describe("PokedexRepository", () => {
 
 		expect(visuals[1].sprite).not.toBeNull();
 		expect(visuals[2].sprite).toBeNull();
-		expect(visuals[2].types).toEqual([]);
+		expect(visuals[2].typesAllGens).toEqual({ current: [], past: [] });
 		expect(visuals[3].sprite).not.toBeNull();
 	});
 
@@ -700,7 +700,7 @@ describe("PokedexRepository", () => {
 		expect(visuals[1].sprite).not.toBeNull();
 		for (const id of [2, 3]) {
 			expect(visuals[id].sprite).toBeNull();
-			expect(visuals[id].types.length).toBeGreaterThan(0);
+			expect(visuals[id].typesAllGens.current.length).toBeGreaterThan(0);
 		}
 	});
 
@@ -845,7 +845,7 @@ describe("PokedexRepository", () => {
 
 		const first = await repository.getMegaForm("charizard-mega-x", "official-artwork");
 		expect(client.fetchPokemon).not.toHaveBeenCalled();
-		expect(first.types).toEqual(["fire", "flying"]);
+		expect(first.typesAllGens.current).toEqual(["fire", "flying"]);
 		expect(first.abilities).toEqual([{ name: "blaze", isHidden: false }]);
 
 		const readJsonSpy = vi.spyOn(cache, "readJson");
@@ -1050,7 +1050,7 @@ describe("PokedexRepository", () => {
 		const gmax = await reopened.getGigantamaxForm("bulbasaur-gmax", "official-artwork");
 
 		for (const request of requests) expect(request.mock.calls).toEqual([]);
-		expect(mega.types.length).toBeGreaterThan(0);
+		expect(mega.typesAllGens.current.length).toBeGreaterThan(0);
 		for (const detail of [mega, gmax]) {
 			expect(detail.spriteDataUri).not.toBeNull();
 			expect(detail.artworkDataUri).not.toBeNull();
@@ -1236,7 +1236,7 @@ describe("PokedexRepository image memory", () => {
 		const detail = await new PokedexRepository(client, cache, { objectUrls: nextSession }).getMegaForm("venusaur-mega", "official-artwork");
 
 		expect(client.fetchPokemon).not.toHaveBeenCalled();
-		expect(detail.types).toEqual(["grass", "poison"]);
+		expect(detail.typesAllGens.current).toEqual(["grass", "poison"]);
 		for (const url of megaUrls(detail)) expect(nextSession.live.has(url)).toBe(true);
 	});
 

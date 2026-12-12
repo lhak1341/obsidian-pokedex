@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 import bulbasaurSpecies from "../data/__fixtures__/bulbasaur-species.json";
 import { bulbasaur } from "../data/__fixtures__/fakes";
 import pastStats from "../data/__fixtures__/past-stats-2026-12.json";
+import pastTypes from "../data/__fixtures__/past-types-2026-12.json";
 import { makeRow } from "../data/__fixtures__/rows";
-import { toMegaFormDetail, toStoredPokemon, toTableRow } from "../data/normalize";
+import { toChainMember, toMegaFormDetail, toStoredPokemon, toTableRow } from "../data/normalize";
 import type { PokedexTableRow } from "../data/types";
-import { scopeMegaForm, scopeRowsToActiveGen, scopeToActiveGen } from "./activeGenScope";
+import { scopeChainMembers, scopeMegaForm, scopeRowsToActiveGen, scopeToActiveGen } from "./activeGenScope";
 import { FIELDS, formatEvYield } from "./fields";
 import { EMPTY_FILTERS, filterPokemon } from "./filterPokemon";
 import { sortPokemon } from "./sortPokemon";
@@ -143,6 +144,63 @@ describe("scopeToActiveGen: base stats and EV yield", () => {
 	});
 });
 
+// A row as the repository builds it, from the typing PokeAPI serves for this
+// pokemon (past-types-2026-12.json) on top of the bulbasaur fixture's other fields.
+const typedRow = (name: Exclude<keyof typeof pastTypes, "gardevoir-mega">) =>
+	toTableRow(toStoredPokemon({ ...bulbasaur, ...pastTypes[name] }), bulbasaurSpecies, null);
+
+describe("scopeToActiveGen: typing", () => {
+	const typesAt = (name: Parameters<typeof typedRow>[0], activeGen: number) => scopeToActiveGen(typedRow(name), activeGen).types;
+
+	it("shows Magnemite as pure Electric at Gen 1 and Electric/Steel from Gen 2", () => {
+		expect(typesAt("magnemite", 1)).toEqual(["electric"]);
+		expect(typesAt("magnemite", 2)).toEqual(["electric", "steel"]);
+	});
+
+	it("shows the whole pre-Fairy typing through Gen 5 (Clefairy, Togetic)", () => {
+		expect(typesAt("clefairy", 5)).toEqual(["normal"]);
+		expect(typesAt("clefairy", 6)).toEqual(["fairy"]);
+		expect(typesAt("togetic", 5)).toEqual(["normal", "flying"]);
+		expect(typesAt("togetic", 6)).toEqual(["fairy", "flying"]);
+		expect(typesAt("gardevoir", 3)).toEqual(["psychic"]);
+	});
+
+	it("takes the earliest entry at or after the Active Gen, whatever order they are served in", () => {
+		const [gen1] = pastTypes.magnemite.past_types;
+		const gen3 = { generation: { name: "generation-iii", url: "https://pokeapi.co/api/v2/generation/3/" }, types: [{ slot: 1, type: { name: "steel", url: "" } }] };
+		const row = toTableRow(toStoredPokemon({ ...bulbasaur, ...pastTypes.magnemite, past_types: [gen3, gen1] }), bulbasaurSpecies, null);
+		expect(scopeToActiveGen(row, 1).types).toEqual(["electric"]);
+		expect(scopeToActiveGen(row, 2).types).toEqual(["steel"]);
+	});
+
+	it("keeps a newer Pokémon's oldest known typing below its own generation (Sylveon at Gen 3)", () => {
+		expect(typesAt("sylveon", 3)).toEqual(["fairy"]);
+	});
+
+	it("leaves the Type filter to the scoped typing", () => {
+		const names = (gen: number) =>
+			filterPokemon(scopeRowsToActiveGen([typedRow("clefairy")], gen), { ...EMPTY_FILTERS, types: ["normal"] }).map((r) => r.name);
+		expect(names(5)).toEqual(["bulbasaur"]);
+		expect(names(6)).toEqual([]);
+	});
+
+	// The table's Type column, Card view and the detail badges all draw the
+	// Active Gen row's types; the evolution card draws its Chain member's.
+	it("gives the badges, the Type filter and the evolution card one typing", () => {
+		const pokemon = toStoredPokemon({ ...bulbasaur, ...pastTypes.togetic });
+		const row = toTableRow(pokemon, bulbasaurSpecies, null);
+		const members = { [row.id]: toChainMember(pokemon, null) };
+		for (const [gen, typing] of [[5, ["normal", "flying"]], [6, ["fairy", "flying"]]] as const) {
+			const [scoped] = scopeRowsToActiveGen([row], gen);
+			const matchedBy = (type: string) => filterPokemon([scoped], { ...EMPTY_FILTERS, types: [type] }).length === 1;
+			expect(scoped.types, `badges at Gen ${gen}`).toEqual(typing);
+			expect(scopeChainMembers(members, gen)[row.id].types, `evolution card at Gen ${gen}`).toEqual(typing);
+			expect(typing.every(matchedBy), `Type filter at Gen ${gen}`).toBe(true);
+			expect(matchedBy(gen === 5 ? "fairy" : "normal"), `Type filter at Gen ${gen}`).toBe(false);
+		}
+	});
+});
+
 describe("scopeMegaForm", () => {
 	const noImages = { sprite: null, artwork: null, shiny: null, shinyArtwork: null };
 	const megaAlakazam = toMegaFormDetail({ ...bulbasaur, ...pastStats["alakazam-mega"] }, noImages);
@@ -154,8 +212,13 @@ describe("scopeMegaForm", () => {
 		});
 	});
 
+	it("keeps Mega Gardevoir's Fairy typing below Gen 6, where its base form is Psychic", () => {
+		const megaGardevoir = toMegaFormDetail({ ...bulbasaur, ...pastTypes["gardevoir-mega"] }, noImages);
+		expect(scopeMegaForm(megaGardevoir, 3).types).toEqual(["psychic", "fairy"]);
+	});
+
 	it("carries no every-generation field", () => {
-		expect(Object.keys(scopeMegaForm(megaAlakazam, 3))).not.toContain("statsAllGens");
+		expect(Object.keys(scopeMegaForm(megaAlakazam, 3)).filter((key) => key.endsWith("AllGens"))).toEqual([]);
 	});
 });
 

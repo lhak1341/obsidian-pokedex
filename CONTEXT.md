@@ -38,7 +38,11 @@ The search's fallback when no Pokémon matches by name or number: names within a
 
 ## Type suggestion
 
-The Quick jump dropdown's first entry when FilterBar's search names a type exactly ("dark", any case): "Filter" and that type's badge. Picking it (click, or Enter while it is the active entry) turns on that Type filter chip and clears the search, since a search left at "dark" would still require "dark" in the name and leave only Darkrai. Exact only, because type words are inside names (Darkrai, Rockruff, Steelix, Dragonite): those still match as Pokémon below the suggestion. No suggestion for a type the Type filter already holds, nor on the detail screen's QuickSearch, which has no Type filter. `suggestedType` and `quickJumpItems` in `src/utils/quickJump.ts` (tested in `quickJump.test.ts`); FilterBar passes its Type filter to `createQuickJumpDropdown` as `typeFilter`.
+The Quick jump dropdown's first entry when FilterBar's search names a type exactly ("dark", any case): "Filter" and that type's badge. Picking it (click, or Enter while it is the active entry) turns on that Type filter chip and clears the search, since a search left at "dark" would still require "dark" in the name and leave only Darkrai. Exact only, because type words are inside names (Darkrai, Rockruff, Steelix, Dragonite): those still match as Pokémon below the suggestion. No suggestion for a type the Type filter already holds or does not offer (Offered types), nor on the detail screen's QuickSearch, which has no Type filter. `suggestedType` and `quickJumpItems` in `src/utils/quickJump.ts` (tested in `quickJump.test.ts`); FilterBar passes its Type filter to `createQuickJumpDropdown` as `typeFilter`.
+
+## Offered types
+
+The types the Type filter shows as chips, and so the only ones the Type suggestion offers. Dark and Steel date from Gen 2, Fairy from Gen 6, the rest from Gen 1 (`TYPE_INTRODUCED_GEN`, `src/data/constants.ts`). A type is hidden only when it is newer than the Active Gen and newer than every enabled generation, since a later Pokémon keeps its oldest typing: at Active Gen 3 with every generation enabled the Fairy chip stays and finds only the later Pokémon, while with Gens 1-3 enabled it goes. A selected type that stops being offered keeps its chip, still selected, until the user turns it off, and the filter keeps applying and counting meanwhile: nothing clears it on its own. Typo tolerance still treats every type word as one, so "steel" in a Gen 1-only list suggests nothing and does not fall back to Seel. `offeredTypes` in `src/utils/typing.ts` (tested); `BrowseScreen` hands FilterBar the result as `typeOptions`.
 
 ## Leaf hotkeys
 
@@ -90,17 +94,19 @@ Decided by `settleEvolutionLayout` (`src/utils/evolutionLayout.ts`, tested in `e
 
 ## Active Gen scoping
 
-Generation-tagged data (base stats, EV yield, wild held items, capture locations) is stored for every supported generation and shown for the Active Gen only. One step does the scoping: `scopeToActiveGen(row, activeGen)` in `src/utils/activeGenScope.ts`, which turns a row into an **Active Gen row**. A Mega form is not a row, so `scopeMegaForm` does the same for its stats.
+Generation-tagged data (typing, base stats, EV yield, wild held items, capture locations) is stored for every supported generation and shown for the Active Gen only. One step does the scoping: `scopeToActiveGen(row, activeGen)` in `src/utils/activeGenScope.ts`, which turns a row into an **Active Gen row**. A Mega form is not a row, so `scopeMegaForm` does the same for its typing and stats, and `scopeChainMembers` for the Chain members' typing.
 
 Capture locations are then formatted by one module, `describeEncounters(row.encounterLocations)` in `src/utils/encounters.ts`, which returns everything the UI shows from the scoped list: `summary` (the Capture Field's text), `tooltip` (its hover title), `groups` (detail page lines) and `showRegion`. `showRegion` is the one rule for "a line needs its region header": more than one distinct region, not merely more than one line (a single-region Pokemon with a wild line and a trade line has two lines and one region). The helpers inside `encounters.ts` are exported only for their own regression tests (Mirage Tower, compass/bike slugs); callers use `describeEncounters`.
 
 Base stats and EV yield change rarely, and PokeAPI dates each change (`past_stats`): an entry names the last generation its values held in and lists only the stats that changed. Per stat, the Active Gen takes the entry with the earliest generation at or after it, else today's value (`resolveDatedStats`, `src/utils/stats.ts`). So a generation older than the data shows the oldest known values: Gens 1 and 2 show six stats (PokeAPI's Gen 1 Special entry is ignored) and the Gen 3 EV yields, and a Mega form below Gen 6 its Gen 6 ones. The one hand-kept correction is `WRONG_PAST_EV_YIELDS` (`src/data/constants.ts`): six Pokémon whose past EV yields PokeAPI has wrong (Raichu read as yielding nothing before Gen 6), which keep today's yield in every generation.
 
+Typing follows the same dating (`past_types`), except that an entry is the whole typing: the Active Gen takes the entry with the earliest generation at or after it, else today's typing (`resolveDatedTypes`, `src/utils/typing.ts`). So Clefairy is Normal through Gen 5 and Magnemite pure Electric in Gen 1, while a newer Pokémon or form keeps its oldest known typing: Sylveon and Mega Gardevoir are Fairy at Active Gen 3. It reaches every place a Pokémon's typing is drawn or filtered: detail badges and accent colour, Type column, Card view, evolution cards, Mega forms and the Type filter. A move's type is not part of it (Shown game). An old typing carries no marker.
+
 Not the same as Generation fallback: that rule picks a different generation's tabs when the Active Gen has no data. Held items and capture locations are only filtered, so they can come out empty.
 
 ## Active Gen row
 
-A row scoped to the Active Gen (`ActiveGenRow`, or `ActiveGen<T>` for a `PokedexEntry`): `stats`, `evYield`, `heldItems` and `encounterLocations` in place of the `*AllGens` fields, holding the Active Gen's values only. It has no `*AllGens` field, so a layout, Field, filter or sort that reads unscoped data fails typecheck. The browse screen scopes its rows once (`scopedRows` in `BrowseScreen.svelte`) and the table, Card view, Fields, Quirks, Traits, filter and sort all take Active Gen rows; the detail page scopes its entry once (`scopedEntry`). Memoized per source row, so the same row at the same Active Gen is the same object across streamed updates.
+A row scoped to the Active Gen (`ActiveGenRow`, or `ActiveGen<T>` for a `PokedexEntry`): `types`, `stats`, `evYield`, `heldItems` and `encounterLocations` in place of the `*AllGens` fields, holding the Active Gen's values only. It has no `*AllGens` field, so a layout, Field, filter or sort that reads unscoped data fails typecheck. The browse screen scopes its rows once (`scopedRows` in `BrowseScreen.svelte`) and the table, Card view, Fields, Quirks, Traits, filter and sort all take Active Gen rows; the detail page scopes its entry once (`scopedEntry`). Memoized per source row, so the same row at the same Active Gen is the same object across streamed updates.
 
 
 ## Shown game
@@ -126,7 +132,7 @@ What opening one Pokemon's detail screen loads, in order: the core (pokemon, spe
 
 ## Chain member
 
-One record per id in the evolution chain a detail screen shows: that Pokemon's sprite and its types, in slot order. The Entry load's extras stage loads them after the chain (`loadEntryExtras`), by id, whatever range is browsed, so a member outside it (Pichu on Pikachu's screen while browsing Gen 1) still gets its sprite and type badges. A member that fails to load is an empty one (no sprite, no types) and does not blank the others. They travel as one record, keyed by id, from the repository to each Evolution layout card.
+One record per id in the evolution chain a detail screen shows: that Pokemon's sprite and its typing for every generation (`typesAllGens`), which `scopeChainMembers` cuts to the Active Gen's types, in slot order, so each card's badges agree with the detail page's. The Entry load's extras stage loads them after the chain (`loadEntryExtras`), by id, whatever range is browsed, so a member outside it (Pichu on Pikachu's screen while browsing Gen 1) still gets its sprite and type badges. A member that fails to load is an empty one (no sprite, no types) and does not blank the others. They travel as one record, keyed by id, from the repository to each Evolution layout card.
 
 ## Image set
 

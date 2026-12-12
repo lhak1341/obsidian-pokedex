@@ -1008,7 +1008,7 @@ describe("toTableRow", () => {
 		expect(row.formLabel).toBeNull();
 		expect(row.generationId).toBe(1);
 		expect(row.name).toBe("bulbasaur");
-		expect(row.types).toEqual(["grass", "poison"]);
+		expect(row.typesAllGens).toEqual({ current: ["grass", "poison"], past: [] });
 		expect(row.abilityNames).toEqual(["overgrow", "chlorophyll"]);
 		expect(row.height).toBe(7);
 		expect(row.weight).toBe(69);

@@ -260,6 +260,7 @@
 				useTypeIcons={settings.useTypeIcons}
 				{repository}
 				activeGen={settings.activeGen}
+				enabledGenerations={settings.enabledGenerations}
 				{favoriteIds}
 				{layout}
 				narrow={pane.widthClass === "narrow"}

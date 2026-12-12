@@ -30,7 +30,7 @@
 	import { describeEncounters } from "../../utils/encounters";
 	import { resolvePortrait } from "../../utils/portrait";
 	import { portraitRenderFor } from "../../data/imageSet";
-	import { scopeMegaForm, scopeToActiveGen } from "../../utils/activeGenScope";
+	import { scopeChainMembers, scopeMegaForm, scopeToActiveGen } from "../../utils/activeGenScope";
 	import { formatDexNumber, formatHeight, formatPokemonDisplayName, formatWeight } from "../../utils/pokemonDisplay";
 	import { romanNumeral } from "../../utils/romanNumeral";
 	import { shownDetailTab, tabsForBand, type DetailBand, type DetailTab } from "../../utils/detailBand";
@@ -150,6 +150,15 @@
 		varietySnapshot.activeMegaKey ? varietySnapshot.megaFormCache[varietySnapshot.activeMegaKey] ?? null : null,
 	);
 	const scopedMega = $derived(activeMegaData && scopeMegaForm(activeMegaData, activeGen));
+	// The typing the hero's badges and the accent colour show: the selected
+	// Mega form's, else the entry's, at the Active Gen (scopeToActiveGen is
+	// memoized, so this and the template's scopedEntry are one scoping).
+	const heroTypes = $derived(
+		scopedMega?.types ?? (entryLoad.entry ? scopeToActiveGen(entryLoad.entry, activeGen).types : []),
+	);
+	// The evolution cards' typing, scoped the same way so they agree with the
+	// badges above them.
+	const chainMembers = $derived(scopeChainMembers(entryLoad.chainMembers, activeGen));
 	const activeGigantamaxData = $derived(
 		varietySnapshot.activeGigantamaxKey
 			? varietySnapshot.gigantamaxFormCache[varietySnapshot.activeGigantamaxKey] ?? null
@@ -230,9 +239,7 @@
 	// ever used decoratively (glow, accent rule, eyebrow) — never as body
 	// text color — so it can't create a contrast problem in a theme it
 	// happens to clash with.
-	const accentColor = $derived(
-		TYPE_COLORS[(activeMegaData ?? entryLoad.entry)?.types[0] ?? ""] ?? "var(--lk-accent)",
-	);
+	const accentColor = $derived(TYPE_COLORS[heroTypes[0] ?? ""] ?? "var(--lk-accent)");
 
 	// Level(s) at which the CURRENTLY VIEWED entry itself next evolves — not
 	// the chain root's own level, see nextEvolutionLevels. Empty for a
@@ -370,7 +377,7 @@
 			<button onclick={retry}>Retry</button>
 		{:else if entryLoad.entry}
 			{@const entry = entryLoad.entry}
-			<!-- The Active Gen's stats, EV yield, held items and capture
+			<!-- The Active Gen's typing, stats, EV yield, held items and capture
 			locations (activeGenScope.ts): the same scoping the table's rows
 			get. -->
 			{@const scopedEntry = scopeToActiveGen(entry, activeGen)}
@@ -410,7 +417,7 @@
 							<FavoriteToggle active={isFavorite} onToggle={() => onToggleFavorite(entry.id)} size={18} />
 						</div>
 						<div class="type-row">
-							{#each (activeMegaData ?? entry).types as type (type)}
+							{#each heroTypes as type (type)}
 								<TypeBadge {type} useIcon={useTypeIcons} />
 							{/each}
 						</div>
@@ -447,7 +454,7 @@
 						<EvolutionTree
 							chain={entry.evolutionChain}
 							{onSelect}
-							chainMembers={entryLoad.chainMembers}
+							{chainMembers}
 							{useTypeIcons}
 							{compact}
 						/>

@@ -242,6 +242,15 @@ export interface DatedStats {
 	past: { throughGen: number; values: Partial<StatBlock> }[];
 }
 
+// A typing (type names in slot order) for every generation, the same way:
+// `throughGen` is the last generation an entry's typing held in, earliest entry
+// first, and unlike DatedStats each entry is the whole typing. Read through
+// resolveDatedTypes (utils/typing.ts), never directly.
+export interface DatedTypes {
+	current: string[];
+	past: { throughGen: number; types: string[] }[];
+}
+
 export interface EvolutionNode {
 	// PokeAPI's own numeric pokemon id for whichever form this node
 	// represents — the species' default-variety id for a regular node, or a
@@ -379,10 +388,11 @@ export interface MoveDetail {
 // (PokedexRepository.loadEntryExtras) hands over for each evolution-chain id,
 // sprite AND types together, fetched by id whatever the browsed range, so a
 // partner outside it (Pichu on Pikachu's screen while browsing Gen 1) still gets both. A member
-// that fails is { sprite: null, types: [] } on its own.
+// that fails is { sprite: null, typesAllGens: { current: [], past: [] } } on its own.
 export interface ChainMember {
 	sprite: string | null;
-	types: string[];
+	// `types` exists only once scopeChainMembers has applied the Active Gen.
+	typesAllGens: DatedTypes;
 }
 
 export interface EvYieldEntry {
@@ -422,7 +432,9 @@ export interface PokedexTableRow {
 	// are Gen 7) regardless of its base species' original dex number/gen —
 	// disabling Gen 7 should hide Alolan Rattata even with Gen 1 enabled.
 	generationId: number;
-	types: string[];
+	// Typing for every generation, like statsAllGens below: `types` exists only
+	// on an Active Gen row.
+	typesAllGens: DatedTypes;
 	// Base stats and EVs yielded (0 for a stat that yields none), for every
 	// generation like heldItemsAllGens below: `stats` and `evYield` exist only on an
 	// Active Gen row (utils/activeGenScope.ts).
@@ -581,9 +593,9 @@ export type GigantamaxFormDetail = PortraitImageSource;
 // shiny-toggle derivation (resolvePortrait) can treat either shape
 // interchangeably.
 export interface MegaFormDetail extends PortraitImageSource {
-	types: string[];
 	abilities: { name: string; isHidden: boolean }[];
-	// `stats` exists only once scopeMegaForm has applied the Active Gen.
+	// `types` and `stats` exist only once scopeMegaForm has applied the Active Gen.
+	typesAllGens: DatedTypes;
 	statsAllGens: DatedStats;
 }
 
@@ -608,7 +620,7 @@ export interface ViewSettings extends FontRoleSettings {
 	// Which generation's stats/moves/flavor text to prioritize for display,
 	// independent of enabledGenerations (which only controls which dex rows
 	// are fetched/visible at all). What shows when that generation has nothing
-	// of its own depends on the data: CONTEXT.md "Active Gen scoping" (stats,
+	// of its own depends on the data: CONTEXT.md "Active Gen scoping" (typing, stats,
 	// EV yield, held items, capture locations) and "Generation fallback"
 	// (move and flavor tabs).
 	activeGen: number;

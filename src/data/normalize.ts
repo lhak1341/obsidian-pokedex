@@ -14,7 +14,9 @@ import {
 } from "./constants";
 import type { ImageBundle } from "./imageSet";
 import type {
+	ChainMember,
 	DatedStats,
+	DatedTypes,
 	EvolutionNode,
 	GigantamaxFormDetail,
 	GigantamaxFormSummary,
@@ -77,6 +79,22 @@ export function normalizeDatedStats(
 			.filter((entry) => Object.keys(entry.values).length > 0)
 			.sort((a, b) => a.throughGen - b.throughGen),
 	};
+}
+
+// A pokemon's typing, today's and dated. PokeAPI lists each past typing whole.
+export function normalizeDatedTypes(pokemon: Pick<RawPokemon, "types" | "past_types">): DatedTypes {
+	const names = (types: RawPokemon["types"]) => sortBySlot(types).map((t) => t.type.name);
+	return {
+		current: names(pokemon.types),
+		past: pokemon.past_types
+			.map((entry) => ({ throughGen: idFromUrl(entry.generation.url), types: names(entry.types) }))
+			.sort((a, b) => a.throughGen - b.throughGen),
+	};
+}
+
+// A Chain member (CONTEXT.md) from its pokemon record: its sprite and typing.
+export function toChainMember(pokemon: Pick<RawPokemon, "types" | "past_types">, sprite: string | null): ChainMember {
+	return { sprite, typesAllGens: normalizeDatedTypes(pokemon) };
 }
 
 export function normalizeMoves(
@@ -1126,11 +1144,11 @@ export function toGigantamaxFormDetail(images: ImageBundle): GigantamaxFormDetai
 // Mega (breeding, moves, evolution, flavor text) stays the base species'
 // own data, since Mega is a battle-only transform, not a distinct entry.
 export function toMegaFormDetail(
-	pokemon: Pick<RawPokemon, "types" | "abilities" | "stats" | "past_stats">,
+	pokemon: Pick<RawPokemon, "types" | "abilities" | "stats" | "past_stats" | "past_types">,
 	images: ImageBundle,
 ): MegaFormDetail {
 	return {
-		types: sortBySlot(pokemon.types).map((t) => t.type.name),
+		typesAllGens: normalizeDatedTypes(pokemon),
 		abilities: sortBySlot(pokemon.abilities)
 			.map((a) => ({ name: a.ability.name, isHidden: a.is_hidden })),
 		statsAllGens: normalizeDatedStats(pokemon, "base_stat"),
@@ -1160,7 +1178,7 @@ export function toTableRow(
 		// display; see utils/pokemonDisplay.ts's formatPokemonDisplayName for
 		// how formLabel composes back in for the UI.
 		name: species.name,
-		types: sortBySlot(pokemon.types).map((t) => t.type.name),
+		typesAllGens: normalizeDatedTypes(pokemon),
 		statsAllGens: normalizeDatedStats(pokemon, "base_stat"),
 		evYieldAllGens: normalizeDatedStats(
 			WRONG_PAST_EV_YIELDS.has(pokemon.name) ? { ...pokemon, past_stats: [] } : pokemon, "effort",

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { describeEvolutionRequirement } from "../../data/normalize";
-	import type { ChainMember, EvolutionNode } from "../../data/types";
+	import type { EvolutionNode } from "../../data/types";
+	import type { ActiveGenChainMember } from "../../utils/activeGenScope";
 	import { canPairBranches } from "../../utils/evolutionLayout";
 	import { formatDexNumber, formatPokemonDisplayName } from "../../utils/pokemonDisplay";
 	import EvolutionChain from "./EvolutionChain.svelte";
@@ -13,7 +14,7 @@
 		// type badges, from the Entry load's chain-members stage rather than a
 		// per-node fetch. No loading state of its own: until they land (or for
 		// a member that failed) a card shows text only.
-		chainMembers: Record<number, ChainMember>;
+		chainMembers: Record<number, ActiveGenChainMember>;
 		useTypeIcons: boolean;
 		// The level/item/trigger that led INTO this node — computed by the
 		// parent (it's the parent that knows which of its evolution_details

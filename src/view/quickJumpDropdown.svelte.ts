@@ -1,6 +1,6 @@
 import { getContext, onMount } from "svelte";
 import type { PokedexTableRow } from "../data/types";
-import { type QuickJumpItem, quickJumpItems, stepQuickJumpNav } from "../utils/quickJump";
+import { type QuickJumpItem, quickJumpItems, stepQuickJumpNav, type TypeFilterState } from "../utils/quickJump";
 import { LEAF_COMMANDS_CONTEXT, type LeafCommandRegistry } from "./LeafCommandRegistry";
 
 // Shared by QuickSearch (detail screen) and FilterBar's own search box
@@ -30,10 +30,11 @@ export function createQuickJumpDropdown(options: {
 	// filters.search, the table's real live filter.
 	onEscape: () => void;
 	// The Type suggestion (CONTEXT.md): a caller with a Type filter passes it
-	// here, and the dropdown offers "dark" as that filter's chip. Only
-	// FilterBar has one; QuickSearch leaves it out and never sees a type entry.
+	// here, and the dropdown offers "dark" as that filter's chip, when the
+	// filter offers it. Only FilterBar has one; QuickSearch leaves it out and
+	// never sees a type entry.
 	typeFilter?: {
-		selected: () => readonly string[];
+		filter: () => TypeFilterState;
 		onPick: (type: string) => void;
 	};
 }) {
@@ -41,7 +42,7 @@ export function createQuickJumpDropdown(options: {
 	let activeIndex = $state(0);
 
 	const items = $derived.by(() =>
-		quickJumpItems(options.rows(), options.query(), options.typeFilter?.selected() ?? null));
+		quickJumpItems(options.rows(), options.query(), options.typeFilter?.filter() ?? null));
 
 	$effect(() => {
 		void items;

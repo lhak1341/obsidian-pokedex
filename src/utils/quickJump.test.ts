@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { PokedexTableRow } from "../data/types";
 import { type QuickJumpItem, quickJumpItems, quickJumpMatches, stepQuickJumpNav, suggestedType } from "./quickJump";
 import { makeRow } from "../data/__fixtures__/rows";
+import { offeredTypes } from "./typing";
+
+// The Type filter with every generation enabled, holding `selected`.
+const allOffered = (selected: string[] = []) => ({ selected, offered: offeredTypes(9, [1, 2, 3, 4, 5, 6, 7, 8, 9], selected) });
 
 const row = (id: number, name: string): PokedexTableRow => makeRow({ id, name });
 
@@ -59,18 +63,18 @@ describe("stepQuickJumpNav", () => {
 
 describe("suggestedType", () => {
 	it("suggests the type a query names exactly, in any case and spacing", () => {
-		expect(suggestedType("dark", [])).toBe("dark");
-		expect(suggestedType("  Dark ", [])).toBe("dark");
+		expect(suggestedType("dark", allOffered())).toBe("dark");
+		expect(suggestedType("  Dark ", allOffered())).toBe("dark");
 	});
 
 	it("suggests nothing for a partial or unknown word", () => {
-		expect(suggestedType("dar", [])).toBeNull();
-		expect(suggestedType("darkrai", [])).toBeNull();
-		expect(suggestedType("", [])).toBeNull();
+		expect(suggestedType("dar", allOffered())).toBeNull();
+		expect(suggestedType("darkrai", allOffered())).toBeNull();
+		expect(suggestedType("", allOffered())).toBeNull();
 	});
 
 	it("suggests nothing for a type the Type filter already holds", () => {
-		expect(suggestedType("dark", ["dark"])).toBeNull();
+		expect(suggestedType("dark", allOffered(["dark"]))).toBeNull();
 	});
 });
 
@@ -79,11 +83,18 @@ describe("quickJumpItems", () => {
 	const describeItem = (item: QuickJumpItem) => (item.kind === "type" ? `type:${item.type}` : item.row.id);
 
 	it("puts the type suggestion ahead of the name matches", () => {
-		expect(quickJumpItems(rows, "dark", []).map(describeItem)).toEqual(["type:dark", 491]);
+		expect(quickJumpItems(rows, "dark", allOffered()).map(describeItem)).toEqual(["type:dark", 491]);
 	});
 
 	it("suggests a type even when no name matches", () => {
-		expect(quickJumpItems(rows, "fairy", []).map(describeItem)).toEqual(["type:fairy"]);
+		expect(quickJumpItems(rows, "fairy", allOffered()).map(describeItem)).toEqual(["type:fairy"]);
+	});
+
+	it("suggests no type the Type filter doesn't offer, and keeps its typo allowance at none", () => {
+		const gen1 = { selected: [], offered: offeredTypes(1, [1], []) };
+		expect(quickJumpItems([makeRow({ id: 86, name: "seel" })], "steel", gen1)).toEqual([]);
+		expect(suggestedType("fairy", gen1)).toBeNull();
+		expect(suggestedType("water", gen1)).toBe("water");
 	});
 
 	it("offers no type when the caller has no Type filter", () => {

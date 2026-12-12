@@ -1,4 +1,3 @@
-import { TYPE_NAMES } from "../data/constants";
 import type { PokedexTableRow } from "../data/types";
 import { matchesSearch, typoMatches } from "./filterPokemon";
 
@@ -21,27 +20,36 @@ export type QuickJumpItem =
 	| { kind: "pokemon"; row: PokedexTableRow }
 	| { kind: "type"; type: string };
 
-// The type a query names exactly ("dark", any case, spaces trimmed), unless
-// the Type filter already holds it. Exact only: a type word is also part of
-// names (Darkrai, Rockruff, Steelix, Dragonite), so "dar" suggests nothing
-// and those names still match as Pokemon below the suggestion.
-export function suggestedType(query: string, selectedTypes: readonly string[]): string | null {
+// The Type filter a Type suggestion turns a chip on in: its selected types,
+// and the types it offers (offeredTypes, utils/typing.ts).
+export interface TypeFilterState {
+	selected: readonly string[];
+	offered: readonly string[];
+}
+
+// The type a query names exactly ("dark", any case, spaces trimmed), when the
+// Type filter offers it and doesn't already hold it. Exact only: a type word
+// is also part of names (Darkrai, Rockruff, Steelix, Dragonite), so "dar"
+// suggests nothing and those names still match as Pokemon below the
+// suggestion. A type not offered is still a type word to typoAllowance, so
+// "steel" in a Gen 1-only list suggests nothing and does not fall back to Seel.
+export function suggestedType(query: string, filter: TypeFilterState): string | null {
 	const word = query.trim().toLowerCase();
-	const type = TYPE_NAMES.find((t) => t === word);
-	return type !== undefined && !selectedTypes.includes(type) ? type : null;
+	const type = filter.offered.find((t) => t === word);
+	return type !== undefined && !filter.selected.includes(type) ? type : null;
 }
 
 // The dropdown's entries: the Type suggestion first, then up to `limit`
-// Pokemon. `selectedTypes` is the caller's Type filter, null for a caller
-// with none (QuickSearch on the detail screen), which never suggests a type.
+// Pokemon. `typeFilter` is the caller's Type filter, null for a caller with
+// none (QuickSearch on the detail screen), which never suggests a type.
 export function quickJumpItems(
 	rows: PokedexTableRow[],
 	query: string,
-	selectedTypes: readonly string[] | null,
+	typeFilter: TypeFilterState | null,
 	limit = 8,
 ): QuickJumpItem[] {
 	const pokemon = quickJumpMatches(rows, query, limit).map((row): QuickJumpItem => ({ kind: "pokemon", row }));
-	const type = selectedTypes ? suggestedType(query, selectedTypes) : null;
+	const type = typeFilter ? suggestedType(query, typeFilter) : null;
 	return type ? [{ kind: "type", type }, ...pokemon] : pokemon;
 }
 

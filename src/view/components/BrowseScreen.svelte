@@ -3,6 +3,7 @@
 	import type { PokedexTableRow } from "../../data/types";
 	import { EMPTY_FILTERS, familyOnlyIds, filterPokemon } from "../../utils/filterPokemon";
 	import { type HeldItemForGen, scopeRowsToActiveGen } from "../../utils/activeGenScope";
+	import { offeredTypes } from "../../utils/typing";
 	import type { BrowseLayout } from "../../utils/browseLayout";
 	import { nextSort, sortPokemon, type SortColumn, type SortState } from "../../utils/sortPokemon";
 	import { FIELDS, fieldsShown, isStatField, isTileField, sortAfterFieldsChange } from "../../utils/fields";
@@ -19,7 +20,7 @@
 	import { createTableMemory } from "../../utils/tableColumns";
 
 	let {
-		rows, density, defaultSortColumn, visibleFields, cardFields, useTypeIcons, repository, activeGen,
+		rows, density, defaultSortColumn, visibleFields, cardFields, useTypeIcons, repository, activeGen, enabledGenerations,
 		favoriteIds, layout, narrow, onLayoutChange, cardSize, onCardSizeChange, onToggleField, onToggleCardField,
 		onToggleFavorite, onSelect,
 	}: {
@@ -34,6 +35,9 @@
 		useTypeIcons: boolean;
 		repository: PokedexRepository;
 		activeGen: number;
+		// The settings' enabled generations, which decide with the Active Gen
+		// which types the Type filter offers.
+		enabledGenerations: readonly number[];
 		favoriteIds: ReadonlySet<number>;
 		// Table or Card view for this pane's width class (PokedexApp owns the
 		// choice per width class; the toggle below only asks for a change).
@@ -120,9 +124,10 @@
 		[...new Set(rows.flatMap((r) => r.abilityNames))].sort(),
 	);
 	// Rows are scoped to the Active Gen once, here (activeGenScope.ts), so every
-	// column, the Card view, sort and filters below read the Active Gen's stats,
-	// held items and capture locations — the same ones the detail page shows.
+	// column, the Card view, sort and filters below read the Active Gen's typing,
+	// stats, held items and capture locations — the same ones the detail page shows.
 	const scopedRows = $derived(scopeRowsToActiveGen(rows, activeGen));
+	const typeOptions = $derived(offeredTypes(activeGen, enabledGenerations, filters.types));
 	const visibleRows = $derived(
 		sortPokemon(filterPokemon(scopedRows, filters, { favoriteIds }), sort.column, sort.direction),
 	);
@@ -234,7 +239,7 @@ second row on a Narrow pane. -->
 {/snippet}
 
 <div class="browse-screen" bind:this={rootEl}>
-	<FilterBar bind:filters {abilityOptions} {useTypeIcons} {rows} {narrow} controls={viewControls} onQuickSelect={onSelect} />
+	<FilterBar bind:filters {abilityOptions} {typeOptions} {useTypeIcons} {rows} {narrow} controls={viewControls} onQuickSelect={onSelect} />
 
 	{#if !narrow}
 		<div class="browse-toolbar">

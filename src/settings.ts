@@ -77,7 +77,7 @@ export class PokedexSettingTab extends PluginSettingTab {
 				items: [
 					{
 						name: "Active gen",
-						desc: "Which generation's stats, moves and flavor text to prioritize, for example Gen 3 for the FireRed, LeafGreen and Emerald data. Falls back to the latest generation wherever the chosen one has nothing of its own for a species. Independent of which generations are enabled above.",
+						desc: "Which generation's typing, stats, moves and flavor text to prioritize, for example Gen 3 for the FireRed, LeafGreen and Emerald data. Falls back to the latest generation wherever the chosen one has nothing of its own for a species. Independent of which generations are enabled above.",
 						control: {
 							type: "dropdown",
 							key: "activeGen",

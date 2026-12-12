@@ -29,9 +29,9 @@ import {
 	normalizeEvolutionChainForViewed,
 	resolveEvolutionVarietyIds,
 	normalizeMoveDetail,
-	sortBySlot,
 	storedMovesAreStale,
 	resolveRegionalFormSuffix,
+	toChainMember,
 	toEntry,
 	toGigantamaxFormDetail,
 	toMegaFormDetail,
@@ -1171,10 +1171,9 @@ export class PokedexRepository {
 				try {
 					const pokemon = await this.getOrFetchPokemon(id);
 					const { sprite } = await images.optional(id, pokemon.sprites, ["sprite"]);
-					const types = sortBySlot(pokemon.types).map((t) => t.type.name);
-					return [id, { sprite, types }];
+					return [id, toChainMember(pokemon, sprite)];
 				} catch {
-					return [id, { sprite: null, types: [] }];
+					return [id, { sprite: null, typesAllGens: { current: [], past: [] } }];
 				}
 			}),
 		);

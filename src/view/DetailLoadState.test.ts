@@ -240,7 +240,7 @@ describe("DetailLoadState", () => {
 		expect(chainIds).toEqual([1, 2, 3]);
 		for (const id of chainIds) {
 			expect(loadState.chainMembers[id].sprite).not.toBeNull();
-			expect(loadState.chainMembers[id].types.length).toBeGreaterThan(0);
+			expect(loadState.chainMembers[id].typesAllGens.current.length).toBeGreaterThan(0);
 		}
 	});
 

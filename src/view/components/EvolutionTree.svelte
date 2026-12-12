@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from "svelte";
-	import type { ChainMember, EvolutionNode } from "../../data/types";
+	import type { EvolutionNode } from "../../data/types";
+	import type { ActiveGenChainMember } from "../../utils/activeGenScope";
 	import {
 		type CardReading,
 		createEvolutionLayoutState,
@@ -14,7 +15,7 @@
 	let { chain, onSelect, chainMembers, useTypeIcons, compact: compactProp = false }: {
 		chain: EvolutionNode;
 		onSelect: (id: number) => void;
-		chainMembers: Record<number, ChainMember>;
+		chainMembers: Record<number, ActiveGenChainMember>;
 		useTypeIcons: boolean;
 		compact?: boolean;
 	} = $props();
