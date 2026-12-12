@@ -577,6 +577,20 @@ export interface MegaFormSummary {
 	label: string;
 }
 
+// One regional form a species has (CONTEXT.md "Regional form"), as
+// deriveRegionalForms reads it from the species' varieties: `id` is its
+// numeric PokeAPI id and its one cache key (pokemon/{id}.json), `key` the
+// variety name (its pokemon-form text), `baseId` its base Pokémon's dex id,
+// and `generationId` its OWN generation (REGIONAL_FORMS), which can differ
+// from its base's dex range (Alolan Rattata: base 19, generation 7). Which of
+// the two generations an operation uses is that operation's rule.
+export interface RegionalForm {
+	key: string;
+	id: number;
+	baseId: number;
+	generationId: number;
+}
+
 // Same shape as MegaFormSummary — key is the raw PokeAPI variety name (e.g.
 // "toxtricity-amped-gmax"), label is always "Gigantamax" (no split-form
 // case like Mega X/Y exists for Gigantamax).

@@ -136,9 +136,13 @@ What opening one Pokemon's detail screen loads, in order: the core (pokemon, spe
 
 An entry the browse table's load meant to show and doesn't: a Pokémon whose fetch failed outright, or a Dropped form, each counted only when its own generation is enabled. The failure banner, its Retry and the load Notices count missing entries, one each, never rows. Retry hands them back to the repository, which answers with the rows that came back and what is still missing; a Pokémon asked for again only for its dropped form never becomes missing itself, since its row is still shown.
 
+## Regional form
+
+A regional variety of a species shown as a row of its own beside its base Pokémon: Alolan Rattata beside Rattata. It has its own generation, the one that introduced it, which can lie outside its base Pokémon's dex range (Alolan Rattata is #19, in Gen 1's range, and generation 7). Which of the two places it depends on the operation: the generation filter, a Missing entry's count and Delete go by its own generation; Cache, Refresh and the Settings cache status go by its base Pokémon's range, since they reach it through that Pokémon. Mega and Gigantamax forms are not regional forms: they have no row (Variety toggle).
+
 ## Dropped form
 
-A regional form whose own record or sprite failed to load while its base Pokémon's row loaded: Alolan Rattata missing beside a loaded Rattata. It is a Missing entry like a Pokémon that failed outright, so the browse screen's failure banner, its Retry and the load Notices count it, but only when its own generation is enabled (Alolan Rattata counts under Gen 7, not under Rattata's Gen 1). Retrying it asks for its base Pokémon again, which brings the form back with it. A Cache run counts it among what it left uncached.
+A Regional form whose own record or sprite failed to load while its base Pokémon's row loaded: Alolan Rattata missing beside a loaded Rattata. It is a Missing entry like a Pokémon that failed outright, so the browse screen's failure banner, its Retry and the load Notices count it, but only when its own generation is enabled (Alolan Rattata counts under Gen 7, not under Rattata's Gen 1). Retrying it asks for its base Pokémon again, which brings the form back with it. A Cache run counts it among what it left uncached.
 
 ## Chain member
 

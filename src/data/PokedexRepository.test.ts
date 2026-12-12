@@ -322,7 +322,7 @@ describe("PokedexRepository", () => {
 		expect(result.rows.map((r) => r.id)).toEqual([19]);
 		// ADR-0001: the form is reported on its own list, never in failedIds.
 		expect(result.failedIds).toEqual([]);
-		expect(result.droppedForms).toEqual([{ id: 10091, baseId: 19, generationId: 7 }]);
+		expect(result.droppedForms).toEqual([{ key: "rattata-alola", id: 10091, baseId: 19, generationId: 7 }]);
 
 		// Retrying the form re-asks for its base id, which rebuilds the form beside it.
 		client.failIds.delete(10091);
@@ -377,7 +377,7 @@ describe("PokedexRepository", () => {
 	it("retryMissing keeps a form dropped, and its base id out of failedIds, when the base id asked for only that form fails", async () => {
 		const { client, cache, repository } = makeRepository();
 		await setUpRattataWithAlolanForm(client, cache);
-		const dropped = { id: 10091, baseId: 19, generationId: 7 };
+		const dropped = { key: "rattata-alola", id: 10091, baseId: 19, generationId: 7 };
 		// Forget the stored base records, so re-asking for 19 reaches the client.
 		await repository.clearAll();
 		client.failIds.add(19);
@@ -398,7 +398,7 @@ describe("PokedexRepository", () => {
 
 		expect(retried.rows.map((r) => r.id)).toEqual([19]);
 		expect(retried.failedIds).toEqual([]);
-		expect(retried.droppedForms).toEqual([{ id: 10091, baseId: 19, generationId: 7 }]);
+		expect(retried.droppedForms).toEqual([{ key: "rattata-alola", id: 10091, baseId: 19, generationId: 7 }]);
 	});
 
 	// Alolan Rattata as the detail screen reaches it: by numeric id, its

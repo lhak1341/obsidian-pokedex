@@ -1449,8 +1449,9 @@ describe("deriveGigantamaxForms", () => {
 });
 
 describe("deriveRegionalForms", () => {
-	function speciesWithVarieties(name: string, varietyNames: string[]): RawSpecies {
+	function speciesWithVarieties(id: number, name: string, varietyNames: string[]): RawSpecies {
 		return {
+			id,
 			name,
 			varieties: [
 				{ is_default: true, pokemon: { name, url: "" } },
@@ -1460,19 +1461,21 @@ describe("deriveRegionalForms", () => {
 	}
 
 	it("returns empty for a species with no regional form", () => {
-		expect(deriveRegionalForms(speciesWithVarieties("bulbasaur", []))).toEqual([]);
+		expect(deriveRegionalForms(speciesWithVarieties(1, "bulbasaur", []))).toEqual([]);
 	});
 
-	it("labels an Alolan variety", () => {
-		expect(deriveRegionalForms(speciesWithVarieties("rattata", ["rattata-alola"]))).toEqual([
-			{ key: "rattata-alola", id: 10091, suffix: "alola", label: "Alolan" },
+	// Its own generation, not its base's dex range: Alolan Rattata is #19
+	// (Gen 1's range) and generation 7.
+	it("gives an Alolan variety its base id and its own generation", () => {
+		expect(deriveRegionalForms(speciesWithVarieties(19, "rattata", ["rattata-alola"]))).toEqual([
+			{ key: "rattata-alola", id: 10091, baseId: 19, generationId: 7 },
 		]);
 	});
 
 	// The id is the form's one cache key (pokemon/{id}.json), so a variety
 	// whose URL carries none can't be loaded and is left out.
 	it("skips a variety whose URL has no pokemon id", () => {
-		const species = speciesWithVarieties("rattata", ["rattata-alola"]);
+		const species = speciesWithVarieties(19, "rattata", ["rattata-alola"]);
 		species.varieties[1].pokemon.url = "";
 		expect(deriveRegionalForms(species)).toEqual([]);
 	});
@@ -1482,8 +1485,8 @@ describe("deriveRegionalForms", () => {
 	// endsWith-based filter would wrongly include this SM trial-battle-only,
 	// unplayable variant.
 	it("excludes a Totem variant despite it ending in the same suffix string", () => {
-		expect(deriveRegionalForms(speciesWithVarieties("raticate", ["raticate-alola", "raticate-totem-alola"]))).toEqual([
-			{ key: "raticate-alola", id: 10091, suffix: "alola", label: "Alolan" },
+		expect(deriveRegionalForms(speciesWithVarieties(20, "raticate", ["raticate-alola", "raticate-totem-alola"]))).toEqual([
+			{ key: "raticate-alola", id: 10091, baseId: 20, generationId: 7 },
 		]);
 	});
 });

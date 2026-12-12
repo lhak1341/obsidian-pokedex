@@ -33,6 +33,7 @@ import type {
 	RawMove,
 	RawPokemon,
 	RawSpecies,
+	RegionalForm,
 	StatBlock,
 	StoredMove,
 	StoredPokemon,
@@ -1081,18 +1082,16 @@ export function normalizeHeldItemDetails(
 // currently knows about (see REGIONAL_FORMS) — unlike Mega, a match here
 // means a genuinely separate browsable row (see PokedexRepository's
 // fetchRow), not a same-row detail-page toggle, so this returns enough to
-// build one: `id` for the /pokemon/{id} fetch and the form's one cache key
-// (from the variety's URL; a variety without one is left out), `key` (the
-// variety name) for its pokemon-form text, `suffix` to thread into
-// normalizeEvolutionChain's context, `label` for display.
-export function deriveRegionalForms(
-	species: RawSpecies,
-): { key: string; id: number; suffix: string; label: string }[] {
+// build one and to place it: `id` for the /pokemon/{id} fetch and the
+// form's one cache key (from the variety's URL; a variety without one is left
+// out), `key` (the variety name) for its pokemon-form text, and its base id
+// and own generation, so no caller looks REGIONAL_FORMS up again (RegionalForm).
+export function deriveRegionalForms(species: RawSpecies): RegionalForm[] {
 	return species.varieties.flatMap((v) => {
 		const suffix = extractFormSuffix(v.pokemon.name, species.name);
 		const id = idFromUrl(v.pokemon.url);
 		if (suffix === undefined || !(suffix in REGIONAL_FORMS) || id <= 0) return [];
-		return [{ key: v.pokemon.name, id, suffix, label: REGIONAL_FORMS[suffix].label }];
+		return [{ key: v.pokemon.name, id, baseId: species.id, generationId: REGIONAL_FORMS[suffix].generationId }];
 	});
 }
 

@@ -41,7 +41,7 @@ import {
 	withFormFlavorTexts,
 } from "./normalize";
 import { PokeApiClient } from "./PokeApiClient";
-import { REGIONAL_FORMS, type Generation } from "./constants";
+import type { Generation } from "./constants";
 import type {
 	ChainMember,
 	EvolutionNode,
@@ -54,6 +54,7 @@ import type {
 	RawPokemonForm,
 	RawPokemon,
 	RawSpecies,
+	RegionalForm,
 	StoredPokemon,
 } from "./types";
 
@@ -129,11 +130,7 @@ export interface TableLoadResult {
 // to retryMissing as the load reported it.
 export type MissingEntries = Pick<TableLoadResult, "failedIds" | "droppedForms">;
 
-export interface DroppedForm {
-	id: number;
-	baseId: number;
-	generationId: number;
-}
+export type DroppedForm = RegionalForm;
 
 // What a Cache or Refresh run (cacheRange) hands back: the table phase's
 // result, plus every id the run reached that a later offline open would
@@ -743,7 +740,7 @@ export class PokedexRepository {
 			const cachedSpecies = await this.cache.readJson<RawSpecies>(speciesPath(speciesId));
 			if (!cachedSpecies) continue;
 			for (const form of deriveRegionalForms(cachedSpecies)) {
-				if (REGIONAL_FORMS[form.suffix].generationId !== generation.id) continue;
+				if (form.generationId !== generation.id) continue;
 				// One key per variant, its numeric id from the species' variety
 				// URL, so nothing has to be read before it is removed.
 				await this.evictPokemonAssets(this.pokemonMemCache, form.id);
@@ -1033,7 +1030,7 @@ export class PokedexRepository {
 					builtRows.push(toTableRow(formPokemon, species, formSprite));
 				} catch {
 					// skip this one regional variant; the base row above is unaffected
-					droppedForms.push({ id: form.id, baseId: id, generationId: REGIONAL_FORMS[form.suffix].generationId });
+					droppedForms.push(form);
 				}
 			}
 			return builtRows;
