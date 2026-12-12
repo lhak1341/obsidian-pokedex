@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import bulbasaurSpecies from "../data/__fixtures__/bulbasaur-species.json";
 import { bulbasaur, FakePokeApiClient, MemoryCacheStore } from "../data/__fixtures__/fakes";
-import { makeRegionalFormRow, makeRow } from "../data/__fixtures__/rows";
+import { makeRow } from "../data/__fixtures__/rows";
 import { toStoredPokemon } from "../data/normalize";
 import { PokedexRepository } from "../data/PokedexRepository";
 import type { PokedexTableRow, RawSpecies } from "../data/types";
@@ -229,24 +229,22 @@ describe("PokedexLoadState", () => {
 	});
 
 	it("retry() drops rows includes() rejects, and counts recovered ids rather than rows", async () => {
-		// Retrying a base id also returns its regional-form rows (getRowsForIds);
-		// includes() rejects them here the way a disabled generation would.
-		const { client, loadState } = makeLoadState({ start: 1, end: 3 }, (row) => row.generationId !== 7);
-		client.failIds.add(2);
+		// Retrying a base id also brings back its regional-form rows;
+		// includes() rejects Alolan Rattata here the way a disabled Gen 7 would.
+		const { client, cache, loadState } = makeLoadState({ start: 19, end: 19 }, (row) => row.generationId !== 7);
+		await setUpRattataWithAlolanForm(client, cache);
+		// Base records from the client, so failing 19 there fails the base id.
+		await cache.remove("pokemon/19.json");
+		client.pokemonById.set(19, { ...bulbasaur, id: 19, name: "rattata", species: { name: "rattata", url: "" } });
+		client.failIds.add(19);
 		await loadState.load();
+		expect(loadState.failedIds).toEqual([19]);
 
-		client.failIds.delete(2);
-		const regional = makeRegionalFormRow(loadState.rows[0], { id: 10002, generationId: 7, formLabel: "Alolan" });
-		const repository = (loadState as unknown as { repository: PokedexRepository }).repository;
-		const real = repository.retryRows.bind(repository);
-		repository.retryRows = async (...args) => {
-			const result = await real(...args);
-			return { ...result, rows: [...result.rows, regional] };
-		};
+		client.failIds.delete(19);
 		const outcome = await loadState.retry();
 
 		expect(outcome).toEqual({ attempted: 1, recovered: 1, stillFailing: 0 });
-		expect(loadState.rows.map((r) => r.id)).toEqual([1, 2, 3]);
+		expect(loadState.rows.map((r) => r.id)).toEqual([19]);
 	});
 
 	it("retry() reports ids still failing", async () => {
@@ -435,7 +433,7 @@ describe("PokedexLoadState update throttle", () => {
 	});
 });
 
-// Every getTableRows/retryRows call keeps its own callbacks, so a test can
+// Every getTableRows/retryMissing call keeps its own callbacks, so a test can
 // drive a superseded load after setScope has started the next one.
 function makeScopedLoads() {
 	const updates: LoadSnapshot[] = [];
@@ -463,7 +461,7 @@ function makeScopedLoads() {
 						resolve({ rows: ids.map((id) => makeRow({ id })), failedIds, droppedForms: [], servedFromCache: true }),
 				});
 			}),
-		retryRows: () =>
+		retryMissing: () =>
 			new Promise((resolve) => {
 				retries.push({ finish: (ids) => resolve({ rows: ids.map((id) => makeRow({ id })), failedIds: [], droppedForms: [] }) });
 			}),
@@ -499,7 +497,7 @@ describe("PokedexLoadState.setScope", () => {
 		const next = loadState.setScope(scopeOf("b", 20, 22));
 		const cleared = updates[updates.length - 1];
 		expect(cleared.rows).toEqual([]);
-		expect(cleared.failedIds).toEqual([]);
+		expect(cleared.missing).toBe(0);
 		expect(cleared.loading).toBe(false);
 		expect(loads[1].range).toEqual({ start: 20, end: 22 });
 

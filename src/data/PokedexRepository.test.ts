@@ -195,7 +195,7 @@ describe("PokedexRepository", () => {
 		expect(first.failedIds).toEqual([2]);
 
 		client.failIds.delete(2);
-		const retried = await repository.retryRows(first.failedIds);
+		const retried = await repository.retryMissing({ failedIds: first.failedIds, droppedForms: [] });
 		expect(retried.failedIds).toEqual([]);
 		expect(retried.rows.map((r) => r.id)).toEqual([2]);
 	});
@@ -211,14 +211,14 @@ describe("PokedexRepository", () => {
 		expect(result.servedFromCache).toBe(false);
 	});
 
-	it("retryRows bypasses cache for a previously-failed id and can recover it", async () => {
+	it("retryMissing bypasses cache for a previously-failed id and can recover it", async () => {
 		const { client, repository } = makeRepository();
 		client.failIds.add(2);
 		const first = await repository.getTableRows({ start: 1, end: 3 });
 		expect(first.failedIds).toEqual([2]);
 
 		client.failIds.delete(2);
-		const retried = await repository.retryRows(first.failedIds);
+		const retried = await repository.retryMissing({ failedIds: first.failedIds, droppedForms: [] });
 
 		expect(retried.failedIds).toEqual([]);
 		expect(retried.rows.map((r) => r.id)).toEqual([2]);
@@ -324,9 +324,10 @@ describe("PokedexRepository", () => {
 		expect(result.failedIds).toEqual([]);
 		expect(result.droppedForms).toEqual([{ id: 10091, baseId: 19, generationId: 7 }]);
 
-		// Re-asking for the base id rebuilds the form beside it.
+		// Retrying the form re-asks for its base id, which rebuilds the form beside it.
 		client.failIds.delete(10091);
-		const retried = await repository.retryRows([19]);
+		const retried = await repository.retryMissing({ failedIds: [], droppedForms: result.droppedForms });
+		expect(retried.failedIds).toEqual([]);
 		expect(retried.rows.map((r) => r.id)).toEqual([19, 10091]);
 		expect(retried.droppedForms).toEqual([]);
 	});
@@ -362,6 +363,43 @@ describe("PokedexRepository", () => {
 			})),
 		]).then(() => undefined);
 	}
+
+	it("retryMissing keeps a failed base id failed when it fails again", async () => {
+		const { client, repository } = makeRepository();
+		client.failIds.add(2);
+
+		const retried = await repository.retryMissing({ failedIds: [2], droppedForms: [] });
+
+		expect(retried.failedIds).toEqual([2]);
+		expect(retried.droppedForms).toEqual([]);
+	});
+
+	it("retryMissing keeps a form dropped, and its base id out of failedIds, when the base id asked for only that form fails", async () => {
+		const { client, cache, repository } = makeRepository();
+		await setUpRattataWithAlolanForm(client, cache);
+		const dropped = { id: 10091, baseId: 19, generationId: 7 };
+		// Forget the stored base records, so re-asking for 19 reaches the client.
+		await repository.clearAll();
+		client.failIds.add(19);
+
+		const retried = await repository.retryMissing({ failedIds: [], droppedForms: [dropped] });
+
+		expect(retried.rows).toEqual([]);
+		expect(retried.failedIds).toEqual([]);
+		expect(retried.droppedForms).toEqual([dropped]);
+	});
+
+	it("retryMissing reports a form that drops under a failed base id that came back", async () => {
+		const { client, cache, repository } = makeRepository();
+		await setUpRattataWithAlolanForm(client, cache);
+		client.failIds.add(10091);
+
+		const retried = await repository.retryMissing({ failedIds: [19], droppedForms: [] });
+
+		expect(retried.rows.map((r) => r.id)).toEqual([19]);
+		expect(retried.failedIds).toEqual([]);
+		expect(retried.droppedForms).toEqual([{ id: 10091, baseId: 19, generationId: 7 }]);
+	});
 
 	// Alolan Rattata as the detail screen reaches it: by numeric id, its
 	// species linked by URL (speciesIdFromPokemon).

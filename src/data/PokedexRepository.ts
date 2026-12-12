@@ -120,10 +120,14 @@ export interface TableLoadResult {
 	// Each regional form whose own record or sprite failed while its base row
 	// loaded (CONTEXT.md "Dropped form"): its own list, so failedIds stays
 	// base-only. A caller scopes it by the form's own generationId and
-	// retries it by re-asking for baseId, which rebuilds the form beside it.
+	// retries it by handing it back to retryMissing.
 	droppedForms: DroppedForm[];
 	servedFromCache: boolean;
 }
+
+// What a table load left missing (CONTEXT.md "Missing entry"), handed back
+// to retryMissing as the load reported it.
+export type MissingEntries = Pick<TableLoadResult, "failedIds" | "droppedForms">;
 
 export interface DroppedForm {
 	id: number;
@@ -981,8 +985,8 @@ export class PokedexRepository {
 	// Fetches/caches table rows (pokemon + species, for catch rate/hatch
 	// counter columns) for an explicit list of ids. Bounded concurrency; per
 	// Q12, a single id failing doesn't abort the rest — it's reported in
-	// `failedIds` and the caller shows a Notice. Also the retry path: passing
-	// previously-failed ids re-attempts just those (a failed id was never
+	// `failedIds` and the caller shows a Notice. Also the retry path
+	// (retryMissing): passing previously-failed ids re-attempts just those (a failed id was never
 	// cached, so `getOrFetchPokemon`/`getOrFetchSpecies` fetch fresh rather
 	// than returning a stale miss).
 	//
@@ -1077,12 +1081,31 @@ export class PokedexRepository {
 		return this.getRowsForIds(idsInRange(range), onProgress, isCancelled, onRow);
 	}
 
-	async retryRows(
-		ids: number[],
+	// Retries a load's missing entries and answers with the rows that came
+	// back and, on the same two lists, what is still missing. A dropped form
+	// is retried by re-asking for its base id, which rebuilds the form beside
+	// the base row. A base id asked for only on behalf of its forms was never
+	// missing itself (its row is still shown), so if it fails now it stays out
+	// of failedIds and its forms stay dropped. A failed base id that fails
+	// again stays failed, and a form that drops this time, under a base id
+	// that just came back too, is in droppedForms. Scoping what comes back is
+	// the caller's (PokedexLoadState's guards).
+	async retryMissing(
+		missing: MissingEntries,
 		onProgress?: (loaded: number, total: number) => void,
 		isCancelled?: () => boolean,
 	): Promise<TableLoadResult> {
-		return this.getRowsForIds(ids, onProgress, isCancelled);
+		const result = await this.getRowsForIds(
+			[...new Set([...missing.failedIds, ...missing.droppedForms.map((form) => form.baseId)])],
+			onProgress,
+			isCancelled,
+		);
+		const failedNow = new Set(result.failedIds);
+		const failedIds = missing.failedIds.filter((id) => failedNow.has(id));
+		const stillDropped = missing.droppedForms.filter(
+			(form) => failedNow.has(form.baseId) && !missing.failedIds.includes(form.baseId),
+		);
+		return { ...result, failedIds, droppedForms: [...result.droppedForms, ...stillDropped] };
 	}
 
 	// The detail-open plan (CONTEXT.md, "Entry load"): everything opening one
