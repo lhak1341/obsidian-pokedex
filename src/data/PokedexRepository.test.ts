@@ -423,6 +423,71 @@ describe("PokedexRepository", () => {
 		expect(await cache.readJson("pokemon/rattata-alola.json")).toBeNull();
 	});
 
+	// A copy of Alolan Rattata with its own sprite URL, so failing it fails
+	// the form's core alone and leaves base Rattata's row untouched.
+	const ALOLAN_SPRITE_URL = "https://example.test/sprites/10091.png";
+	function giveAlolanRattataItsOwnSprite(client: FakePokeApiClient): void {
+		const alolan = client.pokemonById.get(10091)!;
+		client.pokemonById.set(10091, { ...alolan, sprites: { ...alolan.sprites, front_default: ALOLAN_SPRITE_URL } });
+	}
+
+	// A client every request of which rejects: only the store can answer.
+	function offlineClient(): FakePokeApiClient {
+		const offline = new FakePokeApiClient();
+		for (const request of Object.values(offline).filter((value) => vi.isMockFunction(value))) {
+			request.mockImplementation(() => {
+				throw new Error("offline");
+			});
+		}
+		return offline;
+	}
+
+	it("cacheRange reports a regional form whose core failed, and the status leaves its base id uncached", async () => {
+		const { client, cache, repository } = makeRepository();
+		await setUpRattataWithAlolanForm(client, cache);
+		giveAlolanRattataItsOwnSprite(client);
+		failImagesWhere(client, (url) => url === ALOLAN_SPRITE_URL);
+		const gen = { id: 1, name: "Test Gen 1", start: 19, end: 19 };
+
+		const result = await repository.cacheRange(gen, "official-artwork");
+
+		expect(result.uncachedIds).toEqual([10091]);
+		// ADR-0001: the table phase's own list stays base-only.
+		expect(result.failedIds).toEqual([]);
+		expect(await repository.getCacheStatus(gen, "official-artwork")).toEqual({ cached: 0, total: 1 });
+	});
+
+	it("cacheRange counts a stored regional form toward its base dex range, and the form opens offline", async () => {
+		const { client, cache, repository } = makeRepository();
+		await setUpRattataWithAlolanForm(client, cache);
+		giveAlolanRattataItsOwnSprite(client);
+		const gen = { id: 1, name: "Test Gen 1", start: 19, end: 19 };
+
+		const result = await repository.cacheRange(gen, "official-artwork");
+
+		expect(result.uncachedIds).toEqual([]);
+		expect(await repository.getCacheStatus(gen, "official-artwork")).toEqual({ cached: 1, total: 1 });
+		const fresh = new PokedexRepository(offlineClient(), cache, { objectUrls: new RecordingObjectUrls() });
+		await expect(fresh.loadEntry(10091, { images: "hold", render: () => "official-artwork" })).resolves.toBeUndefined();
+	});
+
+	it("getCacheStatus counts a regional form in its base dex range only, never in its own generation's", async () => {
+		const { client, cache, repository } = makeRepository();
+		await setUpRattataWithAlolanForm(client, cache);
+		giveAlolanRattataItsOwnSprite(client);
+		failImagesWhere(client, (url) => url === ALOLAN_SPRITE_URL);
+		await repository.cacheRange({ id: 1, name: "Test Gen 1", start: 19, end: 19 }, "official-artwork");
+
+		// Gen 7's range never reaches dex #19, so its failed Alolan form costs
+		// Gen 7 nothing: its status reads as its own ids alone do.
+		const gen7 = { id: 7, name: "Test Gen 7", start: 722, end: 809 };
+		expect(await repository.getCacheStatus(gen7, "official-artwork")).toEqual({ cached: 0, total: 88 });
+		expect(await repository.getCacheStatus({ id: 1, name: "Test Gen 1", start: 1, end: 151 }, "official-artwork")).toEqual({
+			cached: 0,
+			total: 151,
+		});
+	});
+
 	it("opens a regional row's detail core from what the table load stored, with no request", async () => {
 		const { client, cache } = makeRepository();
 		await setUpRattataWithAlolanForm(client, cache);
@@ -1312,6 +1377,59 @@ describe("PokedexRepository image memory", () => {
 		repository.dispose();
 
 		expect(objectUrls.live.size).toBe(0);
+	});
+
+	it("cacheRange reports a base id whose Entry load rejects after its row landed", async () => {
+		const { client, repository } = makeRepository();
+		// The row for #2 is built, then everything it stored is forgotten and
+		// its pokemon fails, so the Entry load's core must refetch and rejects.
+		// clearAll empties memory and MemoryCacheStore before its first await,
+		// so the forgetting lands before onRow returns.
+		const onRow = (row: { id: number }) => {
+			if (row.id !== 2) return;
+			client.failIds.add(2);
+			void repository.clearAll();
+		};
+
+		const result = await repository.cacheRange({ id: 1, name: "Test Gen", start: 2, end: 2 }, "official-artwork", undefined, undefined, onRow);
+
+		expect(result.rows.map((r) => r.id)).toEqual([2]);
+		expect(result.failedIds).toEqual([]);
+		expect(result.uncachedIds).toEqual([2]);
+	});
+
+	it("cacheRange reports an id whose large image didn't land, as the status counts it", async () => {
+		const { client, repository } = makeRepository();
+		failImagesWhere(client, (url) => url === "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/1.png");
+		const gen = { id: 1, name: "Test Gen", start: 2, end: 2 };
+
+		const result = await repository.cacheRange(gen, "official-artwork");
+
+		// The Entry load resolves (a large image is optional), but the status
+		// reads the id as uncached, so the Notice must count it too.
+		expect(result.uncachedIds).toEqual([2]);
+		expect(await repository.getCacheStatus(gen, "official-artwork")).toEqual({ cached: 0, total: 1 });
+	});
+
+	it("a cancelled cacheRange reports no failure for the Entry loads it never ran", async () => {
+		const { client, repository } = makeRepository();
+		let cancelled = false;
+		client.failIds.add(3);
+		// Cancelled once the table phase's rows land, so no Entry load runs.
+		const onRow = () => {
+			cancelled = true;
+		};
+
+		const result = await repository.cacheRange(
+			{ id: 1, name: "Test Gen", start: 2, end: 3 },
+			"official-artwork",
+			undefined,
+			() => cancelled,
+			onRow,
+		);
+
+		expect(result.failedIds).toEqual([3]);
+		expect(result.uncachedIds).toEqual([3]);
 	});
 
 	it("cacheRange over an already-cached generation downloads no image", async () => {

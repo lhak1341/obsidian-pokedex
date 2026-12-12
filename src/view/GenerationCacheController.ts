@@ -42,16 +42,19 @@ export class GenerationCacheController {
 		this.status = await this.repository.getCacheStatus(this.generation, this.render());
 	}
 
+	// Resolves how many ids the run couldn't store (CacheRunResult's
+	// uncachedIds), for the caller's Notice. The status it refreshes stays
+	// below the total then, so the button keeps offering Cache.
 	async run(
 		onProgress?: (loaded: number, total: number) => void,
 		isCancelled?: () => boolean,
-	): Promise<void> {
-		if (this.actionKind === "refresh") {
-			await this.repository.refreshRange(this.generation, this.render(), onProgress, isCancelled);
-		} else {
-			await this.repository.cacheRange(this.generation, this.render(), onProgress, isCancelled);
-		}
+	): Promise<number> {
+		const result =
+			this.actionKind === "refresh"
+				? await this.repository.refreshRange(this.generation, this.render(), onProgress, isCancelled)
+				: await this.repository.cacheRange(this.generation, this.render(), onProgress, isCancelled);
 		await this.refreshStatus();
+		return result.uncachedIds.length;
 	}
 
 	async clear(): Promise<void> {

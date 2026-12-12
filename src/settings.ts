@@ -7,7 +7,7 @@ import { DEFAULT_CARD_FIELDS, DEFAULT_VISIBLE_FIELDS } from "./utils/fields";
 import { DEFAULT_FONT_ROLE_SETTINGS, FONT_ROLE_KEYS, fontSourceOptions, type FontRole } from "@lhak/style/obsidian-helpers";
 import type { PluginSettings, ViewSettings } from "./data/types";
 import type PokedexPlugin from "./main";
-import { describeGenerationAction, describeGenerationStatus } from "./utils/generationCacheDescription";
+import { describeGenerationAction, describeGenerationRunNotice, describeGenerationStatus } from "./utils/generationCacheDescription";
 import { formatBytes } from "./utils/formatBytes";
 import { resolveGenerationToggle } from "./utils/generationToggle";
 import { GenerationCacheController } from "./view/GenerationCacheController";
@@ -269,10 +269,10 @@ export class PokedexSettingTab extends PluginSettingTab {
 					button.setCta().onClick(async () => {
 						const kind = controller.actionKind;
 						await withButtonsDisabled(async () => {
-							await controller.run((loaded, total) => {
+							const uncached = await controller.run((loaded, total) => {
 								setting.setDesc(describeGenerationStatus(baseDesc, controller.status, { kind, loaded, total }));
 							}, () => cancelled);
-							new Notice(`Pokedex: ${gen.name} ${kind === "refresh" ? "refreshed" : "cached"}.`);
+							new Notice(describeGenerationRunNotice(gen.name, kind, uncached));
 						});
 					});
 					applyActionButtonIcon();

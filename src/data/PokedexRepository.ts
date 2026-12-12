@@ -114,8 +114,21 @@ export interface EntryLoadOptions extends EntryExtrasOptions {
 
 export interface TableLoadResult {
 	rows: PokedexTableRow[];
+	// Base dex ids only, never a regional form's (ADR-0001): a caller checks
+	// them against a dex range.
 	failedIds: number[];
 	servedFromCache: boolean;
+}
+
+// What a Cache or Refresh run (cacheRange) hands back: the table phase's
+// result, plus every id the run reached that a later offline open would
+// still reject on (#39). That is a base id that failed in the table phase
+// (failedIds), a regional form the table phase dropped, and any id, form or
+// base, whose Entry load rejected. Its own list, so failedIds stays
+// base-only; only the Settings path reads it. An id a cancelled run never
+// reached is not in it.
+export interface CacheRunResult extends TableLoadResult {
+	uncachedIds: number[];
 }
 
 // What mega-forms/ and gigantamax-forms/ store for a variety: the parts of its
@@ -127,6 +140,11 @@ type VarietyFormSource = Pick<
 > & {
 	sprites: ImageSources;
 };
+
+// Every dex id from start to end, inclusive.
+function idsInRange(range: { start: number; end: number }): number[] {
+	return Array.from({ length: range.end - range.start + 1 }, (_, i) => range.start + i);
+}
 
 // Whether a cached record has PokeAPI's three lists of older values, which one
 // refetch brings together. Presence, not content: most pokemon never changed,
@@ -597,7 +615,7 @@ export class PokedexRepository {
 		return toGigantamaxFormDetail(images);
 	}
 
-	// getCacheStatus's first half (isExtrasCached is the second) — an id counts as
+	// getCacheStatus's first half for a base id (isExtrasCached is the second) — an id counts as
 	// cached once both its pokemon and species JSON are on disk (or already
 	// in this session's mem cache), the same two files getRowsForIds' fetchRow
 	// needs to build a table row.
@@ -633,25 +651,38 @@ export class PokedexRepository {
 		return !imageRequests(id, pokemon.sprites, [large])[0].url;
 	}
 
+	// Whether every row a base dex id produces would open offline (#39): its
+	// own row (isIdCached, isExtrasCached) and each regional form
+	// deriveRegionalForms finds in its cached species. A form is checked like
+	// a base row: its pokemon record under its own numeric id, its species
+	// (the base species, under the base id, so already checked), and its large
+	// image as the stand-in for its Entry load having run. The species is read
+	// from memory or the store, never fetched.
+	private async isDexIdCached(id: number, render: PortraitRender): Promise<boolean> {
+		if (!(await this.isIdCached(id)) || !(await this.isExtrasCached(id, render))) return false;
+		const species = this.speciesMemCache.get(id) ?? (await this.cache.readJson<RawSpecies>(speciesPath(id)));
+		if (!species) return false;
+		for (const form of deriveRegionalForms(species)) {
+			const hasPokemon = this.pokemonMemCache.has(form.id) || (await this.cache.exists(pokemonPath(form.id)));
+			if (!hasPokemon || !(await this.isExtrasCached(form.id, render))) return false;
+		}
+		return true;
+	}
+
 	// Powers the settings page's per-generation cache status (e.g. "142/151
 	// cached") and decides whether its action button offers to cache or
-	// refresh — an id only counts as cached once both the table-row core
-	// (isIdCached) and the detail-screen extras (isExtrasCached) are on disk,
-	// since "cached" here means "opening this Pokemon is instant," not just
-	// "the browse table has a row for it." Deliberately scoped to base dex
-	// ids only, not the regional-form rows they may also produce (see
-	// getRowsForIds) — unlike this counter, clearRange/cacheRange below DO
-	// reach a discovered regional variant's own cache entries (see their own
-	// comments), so a generation's variant can be evicted/prefetched without
-	// this counter ever reflecting it. Counting variants here would need a
-	// second, honest total the same way cacheRange's extras phase reports
-	// one (see its own comment) — not done since nothing currently reads it.
+	// refresh. "Cached" means opening doesn't reject offline: an id counts
+	// only once every row it produces (isDexIdCached) has its core and its
+	// large image on disk. The move pool, chain members and Mega/Gigantamax
+	// forms stay uncounted (ADR-0010). The unit stays the dex id and the
+	// total the range size (Gen 1 reads x/151): a generation's form count is
+	// unknown until its species JSON is on disk. A regional form counts in
+	// its base dex range, where cacheRange stores it (Alolan Rattata, #19, in
+	// Gen 1's), though clearRange evicts it by its own generation (ADR-0006).
 	async getCacheStatus(generation: Generation, render: PortraitRender): Promise<{ cached: number; total: number }> {
-		const ids = Array.from({ length: generation.end - generation.start + 1 }, (_, i) => generation.start + i);
+		const ids = idsInRange(generation);
 		let cached = 0;
-		await mapWithConcurrency(ids, DISK_READ_CONCURRENCY, async (id) => {
-			return (await this.isIdCached(id)) && (await this.isExtrasCached(id, render));
-		}, (result) => {
+		await mapWithConcurrency(ids, DISK_READ_CONCURRENCY, (id) => this.isDexIdCached(id, render), (result) => {
 			if ("value" in result && result.value) cached++;
 		});
 		return { cached, total: ids.length };
@@ -858,14 +889,15 @@ export class PokedexRepository {
 		await this.evictImages(key);
 	}
 
-	// Settings page's "Cache" action for a generation: the normal getTableRows
-	// path (table-row core), then the detail-open plan (loadEntry) for every
+	// Settings page's "Cache" action for a generation: the table load
+	// (getRowsForIds, as getTableRows runs it, called directly for its
+	// onFormDropped report), then the detail-open plan (loadEntry) for every
 	// row with images "store": the same plan DetailLoadState.load() runs on a
 	// click into that Pokemon (core, move pool, large images, evolution chain
 	// and its members, a regional form's own text), done ahead of time, so a
 	// cached generation opens every detail screen with no network.
 	//
-	// The extras phase runs over EVERY row getTableRows actually produced
+	// The extras phase runs over EVERY row the table load actually produced
 	// (result.rows), not just the static numeric ids — a regional-form row
 	// discovered here (e.g. Hisuian Growlithe while caching Gen 1, since its
 	// base species' dex number lives there even though its own generationId
@@ -877,35 +909,52 @@ export class PokedexRepository {
 	// extras phase's total can legitimately be larger than the core phase's
 	// once regional forms are involved, which a single shared total can't
 	// represent without lying about one phase or the other.
+	//
+	// What it could not store comes back in `uncachedIds` (CacheRunResult):
+	// a rejected Entry load, and one that resolved without the large image
+	// getCacheStatus checks, so the Notice and the status agree.
 	async cacheRange(
 		generation: Generation,
 		render: PortraitRender,
 		onProgress?: (loaded: number, total: number) => void,
 		isCancelled?: () => boolean,
 		onRow?: (row: PokedexTableRow) => void,
-	): Promise<TableLoadResult> {
-		const range = { start: generation.start, end: generation.end };
-		const ids = Array.from({ length: range.end - range.start + 1 }, (_, i) => range.start + i);
+	): Promise<CacheRunResult> {
+		const ids = idsInRange(generation);
+		const droppedFormIds: number[] = [];
 
-		const result = await this.getTableRows(range, (loaded) => onProgress?.(loaded, ids.length), isCancelled, onRow);
+		const result = await this.getRowsForIds(
+			ids,
+			(loaded) => onProgress?.(loaded, ids.length),
+			isCancelled,
+			onRow,
+			(formId) => droppedFormIds.push(formId),
+		);
 
+		const rowIds = result.rows.map((r) => r.id);
+		const entryFailedIds: number[] = [];
+		const imageFailedIds: number[] = [];
 		let extrasLoaded = 0;
-		const extrasTotal = result.rows.length;
 		await mapWithConcurrency(
-			result.rows.map((r) => r.id),
+			rowIds,
 			FETCH_CONCURRENCY,
 			async (id) => {
 				await this.loadEntry(id, { images: "store", render: () => render, isCancelled });
-				if (!isCancelled?.()) await this.storeVarietyForms(id, render);
+				if (isCancelled?.()) return;
+				// An Entry load resolves with a large image that failed (it is
+				// optional), but getCacheStatus counts the id uncached without it.
+				if (!(await this.isExtrasCached(id, render))) imageFailedIds.push(id);
+				await this.storeVarietyForms(id, render);
 			},
-			() => {
+			(settled) => {
+				if ("error" in settled) entryFailedIds.push(rowIds[settled.index]);
 				extrasLoaded++;
-				onProgress?.(extrasLoaded, extrasTotal);
+				onProgress?.(extrasLoaded, rowIds.length);
 			},
 			isCancelled,
 		);
 
-		return result;
+		return { ...result, uncachedIds: [...result.failedIds, ...droppedFormIds, ...entryFailedIds, ...imageFailedIds] };
 	}
 
 	// Settings page's "Refresh" action for a generation: clearRange followed
@@ -917,7 +966,7 @@ export class PokedexRepository {
 		onProgress?: (loaded: number, total: number) => void,
 		isCancelled?: () => boolean,
 		onRow?: (row: PokedexTableRow) => void,
-	): Promise<TableLoadResult> {
+	): Promise<CacheRunResult> {
 		await this.clearRange(generation);
 		return this.cacheRange(generation, render, onProgress, isCancelled, onRow);
 	}
@@ -937,11 +986,15 @@ export class PokedexRepository {
 	// `onRow` fires as each row settles (not batched at the end) so a caller
 	// like PokedexApp can render rows as they arrive instead of blocking on
 	// the full batch.
+	//
+	// `onFormDropped` hears each regional form dropped below, which
+	// failedIds never holds (ADR-0001); cacheRange reports them.
 	private async getRowsForIds(
 		ids: number[],
 		onProgress?: (loaded: number, total: number) => void,
 		isCancelled?: () => boolean,
 		onRow?: (row: PokedexTableRow) => void,
+		onFormDropped?: (formId: number) => void,
 	): Promise<TableLoadResult> {
 		const rows: PokedexTableRow[] = [];
 		const failedIds: number[] = [];
@@ -969,6 +1022,7 @@ export class PokedexRepository {
 					builtRows.push(toTableRow(formPokemon, species, formSprite));
 				} catch {
 					// skip this one regional variant; the base row above is unaffected
+					onFormDropped?.(form.id);
 				}
 			}
 			return builtRows;
@@ -1013,11 +1067,7 @@ export class PokedexRepository {
 		isCancelled?: () => boolean,
 		onRow?: (row: PokedexTableRow) => void,
 	): Promise<TableLoadResult> {
-		const ids = Array.from(
-			{ length: range.end - range.start + 1 },
-			(_, i) => range.start + i,
-		);
-		return this.getRowsForIds(ids, onProgress, isCancelled, onRow);
+		return this.getRowsForIds(idsInRange(range), onProgress, isCancelled, onRow);
 	}
 
 	async retryRows(

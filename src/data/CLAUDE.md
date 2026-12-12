@@ -49,7 +49,7 @@ The store is per device, in IndexedDB, never in the vault (ADR-0011), behind the
 - `clearRange` evicts a regional form by the form's own `REGIONAL_FORMS` generation, not its base dex range (Alolan Rattata is #19 but Gen 7), and finds forms through `listCachedSpeciesIds()`, whatever the range (ADR-0006). Gating a sweep on a condition can make the correctly scoped case unreachable when discovery is still keyed by the old range, so live-verify both directions.
 - Mega and Gigantamax forms belong to the base species' range. Their keys come from the cached species/pokemon JSON, so read that before removing the base files.
 - `abilities/`, `items/`, `moves/` and `evolution-chain/` are shared across species, so only the global clear removes them. That is `PokedexRepository.clearAll()`, never `CacheStore.clear()` alone: a mem hit counts as cached, so a store-only clear leaves "N/N cached" and the files are never rewritten this session. Neither clear cancels a fetch in flight, which can still write afterwards.
-- `getCacheStatus` does not count regional forms (#39, ADR-0006).
+- `getCacheStatus` counts a dex id as cached only when every row it produces would open offline, its regional forms included, under the base dex range (Alolan Rattata counts in Gen 1's, never Gen 7's; ADR-0006 addendum 3). What a Cache or Refresh run failed to store is `cacheRange`'s `uncachedIds`, never `failedIds`, which stays base-only (ADR-0001).
 
 **Probing live**:
 

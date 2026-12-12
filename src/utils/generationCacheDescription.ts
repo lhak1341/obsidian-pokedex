@@ -22,3 +22,11 @@ export function describeGenerationStatus(
 	}
 	return status ? `${baseDesc} ${status.cached}/${status.total} cached.` : baseDesc;
 }
+
+// The Notice a finished Cache or Refresh run shows. A count, no names: the
+// ids that didn't land are fetched again by the next Cache run, which the
+// button still offers since the status stays below the total.
+export function describeGenerationRunNotice(genName: string, kind: "cache" | "refresh", uncached: number): string {
+	const done = `Pokedex: ${genName} ${kind === "refresh" ? "refreshed" : "cached"}`;
+	return uncached === 0 ? `${done}.` : `${done}, ${uncached} couldn't be cached. Run Cache again to retry.`;
+}

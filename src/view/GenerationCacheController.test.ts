@@ -5,11 +5,16 @@ import { GenerationCacheController, type GenerationCacheRepository } from "./Gen
 const GEN = { id: 1, name: "Test Gen", start: 1, end: 3 };
 const artwork = (): PortraitRender => "official-artwork";
 
+// What a Cache or Refresh run hands back; the controller reads only uncachedIds.
+function runResult(uncachedIds: number[]): Awaited<ReturnType<GenerationCacheRepository["cacheRange"]>> {
+	return { rows: [], failedIds: [], servedFromCache: true, uncachedIds };
+}
+
 function makeRepository(overrides: Partial<GenerationCacheRepository> = {}): GenerationCacheRepository {
 	return {
 		getCacheStatus: vi.fn().mockResolvedValue({ cached: 0, total: 3 }),
-		cacheRange: vi.fn().mockResolvedValue(undefined),
-		refreshRange: vi.fn().mockResolvedValue(undefined),
+		cacheRange: vi.fn().mockResolvedValue(runResult([])),
+		refreshRange: vi.fn().mockResolvedValue(runResult([])),
 		clearRange: vi.fn().mockResolvedValue(undefined),
 		...overrides,
 	};
@@ -78,6 +83,27 @@ describe("GenerationCacheController", () => {
 			"home",
 		]);
 		expect(repository.cacheRange).toHaveBeenCalledWith(GEN, "home", undefined, undefined);
+	});
+
+	it("run() hands back how many ids a Cache run couldn't store", async () => {
+		const repository = makeRepository({ cacheRange: vi.fn().mockResolvedValue(runResult([10091])) });
+		const controller = new GenerationCacheController(repository, GEN, artwork);
+
+		expect(await controller.run()).toBe(1);
+	});
+
+	it("run() hands back how many ids a Refresh run couldn't store", async () => {
+		const repository = makeRepository({ refreshRange: vi.fn().mockResolvedValue(runResult([2, 10091])) });
+		const controller = new GenerationCacheController(repository, GEN, artwork);
+		controller.status = { cached: 3, total: 3 };
+
+		expect(await controller.run()).toBe(2);
+	});
+
+	it("run() hands back 0 when everything landed", async () => {
+		const controller = new GenerationCacheController(makeRepository(), GEN, artwork);
+
+		expect(await controller.run()).toBe(0);
 	});
 
 	it("run() calls refreshRange once actionKind is refresh", async () => {

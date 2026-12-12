@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeGenerationAction, describeGenerationStatus } from "./generationCacheDescription";
+import { describeGenerationAction, describeGenerationRunNotice, describeGenerationStatus } from "./generationCacheDescription";
 
 describe("describeGenerationAction", () => {
 	it("shows a download icon/tooltip for cache", () => {
@@ -42,5 +42,24 @@ describe("describeGenerationStatus", () => {
 				{ kind: "refresh", loaded: 80, total: 151 },
 			),
 		).toBe("National dex #1-151. Refreshing... 80/151.");
+	});
+});
+
+describe("describeGenerationRunNotice", () => {
+	it("says the generation was cached when everything landed", () => {
+		expect(describeGenerationRunNotice("Gen 1", "cache", 0)).toBe("Pokedex: Gen 1 cached.");
+	});
+
+	it("says the generation was refreshed when everything landed", () => {
+		expect(describeGenerationRunNotice("Gen 1", "refresh", 0)).toBe("Pokedex: Gen 1 refreshed.");
+	});
+
+	it("counts what couldn't be cached and offers a retry", () => {
+		expect(describeGenerationRunNotice("Gen 1", "cache", 1)).toBe(
+			"Pokedex: Gen 1 cached, 1 couldn't be cached. Run Cache again to retry.",
+		);
+		expect(describeGenerationRunNotice("Gen 1", "refresh", 3)).toBe(
+			"Pokedex: Gen 1 refreshed, 3 couldn't be cached. Run Cache again to retry.",
+		);
 	});
 });
