@@ -1,4 +1,4 @@
-import type { PokedexRepository } from "../data/PokedexRepository";
+import type { DroppedForm, PokedexRepository } from "../data/PokedexRepository";
 import type { PokedexTableRow } from "../data/types";
 import type { GenerationScope } from "../utils/generationScope";
 
@@ -7,6 +7,9 @@ import type { GenerationScope } from "../utils/generationScope";
 export interface LoadSnapshot {
 	rows: PokedexTableRow[];
 	failedIds: number[];
+	// Rows the load meant to show and doesn't: failed base ids plus dropped
+	// forms in scope. What the failure banner and its Retry count.
+	missing: number;
 	// False from the first admitted row on (the table can render while the rest
 	// streams in), or once the load ends, whichever comes first.
 	loading: boolean;
@@ -15,6 +18,8 @@ export interface LoadSnapshot {
 }
 
 // Counts only — wording is loadNotices.ts's job and showing it is the caller's.
+// Every count is of missing entries: a failed base id and a dropped form
+// (CONTEXT.md) count one each.
 export interface LoadOutcome {
 	loaded: number;
 	failed: number;
@@ -46,7 +51,7 @@ const browserTimer: UpdateTimer = {
 };
 
 export function emptyLoadSnapshot(): LoadSnapshot {
-	return { rows: [], failedIds: [], loading: true, retrying: false, progress: { loaded: 0, total: 0 } };
+	return { rows: [], failedIds: [], missing: 0, loading: true, retrying: false, progress: { loaded: 0, total: 0 } };
 }
 
 // Owns the fetch/retry lifecycle for the browse table: which rows are
@@ -59,6 +64,9 @@ export class PokedexLoadState {
 	// view this same array until the rows really change (see snapshot).
 	rows: PokedexTableRow[] = [];
 	failedIds: number[] = [];
+	// In-scope dropped forms (TableLoadResult.droppedForms): their base row
+	// loaded, so their base id is not in failedIds; retry re-asks for it.
+	droppedForms: DroppedForm[] = [];
 	loading = true;
 	retrying = false;
 	progress = { loaded: 0, total: 0 };
@@ -100,6 +108,7 @@ export class PokedexLoadState {
 		return {
 			rows: this.rows,
 			failedIds: [...this.failedIds],
+			missing: this.missing(),
 			loading: this.loading,
 			retrying: this.retrying,
 			progress: { ...this.progress },
@@ -146,6 +155,14 @@ export class PokedexLoadState {
 		this.stopCooldown();
 	}
 
+	private missing(): number {
+		return this.failedIds.length + this.droppedForms.length;
+	}
+
+	private admitDropped(forms: DroppedForm[]): DroppedForm[] {
+		return forms.filter((form) => this.scope.includesGeneration(form.generationId));
+	}
+
 	private isCurrent(loadNumber: number): boolean {
 		return !this.cancelled && loadNumber === this.loadNumber;
 	}
@@ -164,6 +181,7 @@ export class PokedexLoadState {
 		this.scope = scope;
 		this.rows = [];
 		this.failedIds = [];
+		this.droppedForms = [];
 		this.retrying = false;
 		this.progress = { loaded: 0, total: 0 };
 		this.flush();
@@ -174,7 +192,8 @@ export class PokedexLoadState {
 	// `scope.fetchRange` is a contiguous span that can include ids from a
 	// disabled generation, and getRowsForIds adds regional-form rows next to
 	// each base id, so every path that hands rows to the caller (the onRow
-	// stream, load's final set, retry) has to cross this.
+	// stream, load's final set, retry) has to cross this, and every path that
+	// keeps a dropped form crosses admitDropped.
 	private admit(rows: PokedexTableRow[]): PokedexTableRow[] {
 		return rows.filter((row) => this.scope.includes(row));
 	}
@@ -224,23 +243,32 @@ export class PokedexLoadState {
 		// and never propagates here), which is always a plain dex number, so
 		// this stays the simple dex-range check.
 		this.failedIds = result.failedIds.filter((id) => this.scope.includesFailedId(id));
+		// A dropped form is scoped by its own generation (Alolan Rattata is
+		// Gen 7 under base id 19), so a hidden generation's form isn't missing.
+		this.droppedForms = this.admitDropped(result.droppedForms);
 		this.loading = false;
 		this.flush();
-		return this.failedIds.length > 0 ? { loaded: this.rows.length, failed: this.failedIds.length } : null;
+		const missing = this.missing();
+		return missing > 0 ? { loaded: this.rows.length, failed: missing } : null;
 	}
 
 	// Returns null (a no-op) if there's nothing to retry, a retry is already in
-	// flight, or the load was cancelled or superseded (setScope) meanwhile. `recovered` counts ids
-	// (`attempted - stillFailing`), not rows: a base id's regional-form rows
-	// come back with it, so a row count would overstate it.
+	// flight, or the load was cancelled or superseded (setScope) meanwhile.
+	// Counts are missing entries (see missing): a dropped form is retried by
+	// re-asking for its base id, which rebuilds the form beside the base row.
+	// `recovered` counts the entries that were missing and now aren't, not
+	// rows: a recovered base id's regional-form rows come back with it, so a
+	// row count would overstate it.
 	async retry(): Promise<RetryOutcome | null> {
-		if (this.failedIds.length === 0 || this.retrying) return null;
-		const attempted = this.failedIds.length;
+		if (this.missing() === 0 || this.retrying) return null;
+		const attempted = this.missing();
+		const priorFailed = this.failedIds;
+		const priorDropped = this.droppedForms;
 		const loadNumber = this.loadNumber;
 		this.retrying = true;
 		this.flush();
 		const result = await this.repository.retryRows(
-			this.failedIds,
+			[...new Set([...priorFailed, ...priorDropped.map((form) => form.baseId)])],
 			(loaded, total) => {
 				if (!this.isCurrent(loadNumber)) return;
 				this.progress = { loaded, total };
@@ -254,12 +282,20 @@ export class PokedexLoadState {
 		this.retrying = false;
 		if (this.cancelled) return null;
 		this.mergeRows(this.admit(result.rows));
-		this.failedIds = result.failedIds;
+		// A base id re-asked for only its form keeps its loaded row if it fails
+		// now, so it stays out of failedIds and its form stays dropped.
+		const failedNow = new Set(result.failedIds);
+		this.failedIds = priorFailed.filter((id) => failedNow.has(id));
+		const droppedNow = this.admitDropped(result.droppedForms);
+		const stillDropped = priorDropped.filter(
+			(form) => failedNow.has(form.baseId) && !priorFailed.includes(form.baseId),
+		);
+		this.droppedForms = [...droppedNow, ...stillDropped];
 		this.flush();
-		return {
-			attempted,
-			recovered: attempted - result.failedIds.length,
-			stillFailing: result.failedIds.length,
-		};
+		const stillMissing = new Set([...this.failedIds, ...this.droppedForms.map((form) => form.id)]);
+		const recovered =
+			priorFailed.filter((id) => !stillMissing.has(id)).length +
+			priorDropped.filter((form) => !stillMissing.has(form.id)).length;
+		return { attempted, recovered, stillFailing: this.missing() };
 	}
 }

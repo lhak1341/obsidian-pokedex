@@ -7,7 +7,7 @@ const artwork = (): PortraitRender => "official-artwork";
 
 // What a Cache or Refresh run hands back; the controller reads only uncachedIds.
 function runResult(uncachedIds: number[]): Awaited<ReturnType<GenerationCacheRepository["cacheRange"]>> {
-	return { rows: [], failedIds: [], servedFromCache: true, uncachedIds };
+	return { rows: [], failedIds: [], droppedForms: [], servedFromCache: true, uncachedIds };
 }
 
 function makeRepository(overrides: Partial<GenerationCacheRepository> = {}): GenerationCacheRepository {

@@ -243,11 +243,11 @@
 					Loading more Pokemon&hellip; {view.progress.loaded}/{view.progress.total}
 				</div>
 			{/if}
-			{#if view.failedIds.length > 0}
+			{#if view.missing > 0}
 				<div class="fetch-failure-banner">
-					<span>{view.failedIds.length} Pokemon couldn't be fetched.</span>
+					<span>{view.missing} Pokemon couldn't be fetched.</span>
 					<button onclick={retryFailed} disabled={view.retrying}>
-						{view.retrying ? "Retrying..." : `Retry ${view.failedIds.length}`}
+						{view.retrying ? "Retrying..." : `Retry ${view.missing}`}
 					</button>
 				</div>
 			{/if}

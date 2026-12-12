@@ -117,7 +117,18 @@ export interface TableLoadResult {
 	// Base dex ids only, never a regional form's (ADR-0001): a caller checks
 	// them against a dex range.
 	failedIds: number[];
+	// Each regional form whose own record or sprite failed while its base row
+	// loaded (CONTEXT.md "Dropped form"): its own list, so failedIds stays
+	// base-only. A caller scopes it by the form's own generationId and
+	// retries it by re-asking for baseId, which rebuilds the form beside it.
+	droppedForms: DroppedForm[];
 	servedFromCache: boolean;
+}
+
+export interface DroppedForm {
+	id: number;
+	baseId: number;
+	generationId: number;
 }
 
 // What a Cache or Refresh run (cacheRange) hands back: the table phase's
@@ -890,8 +901,7 @@ export class PokedexRepository {
 	}
 
 	// Settings page's "Cache" action for a generation: the table load
-	// (getRowsForIds, as getTableRows runs it, called directly for its
-	// onFormDropped report), then the detail-open plan (loadEntry) for every
+	// (getRowsForIds, as getTableRows runs it), then the detail-open plan (loadEntry) for every
 	// row with images "store": the same plan DetailLoadState.load() runs on a
 	// click into that Pokemon (core, move pool, large images, evolution chain
 	// and its members, a regional form's own text), done ahead of time, so a
@@ -921,14 +931,11 @@ export class PokedexRepository {
 		onRow?: (row: PokedexTableRow) => void,
 	): Promise<CacheRunResult> {
 		const ids = idsInRange(generation);
-		const droppedFormIds: number[] = [];
-
 		const result = await this.getRowsForIds(
 			ids,
 			(loaded) => onProgress?.(loaded, ids.length),
 			isCancelled,
 			onRow,
-			(formId) => droppedFormIds.push(formId),
 		);
 
 		const rowIds = result.rows.map((r) => r.id);
@@ -954,7 +961,7 @@ export class PokedexRepository {
 			isCancelled,
 		);
 
-		return { ...result, uncachedIds: [...result.failedIds, ...droppedFormIds, ...entryFailedIds, ...imageFailedIds] };
+		return { ...result, uncachedIds: [...result.failedIds, ...result.droppedForms.map((f) => f.id), ...entryFailedIds, ...imageFailedIds] };
 	}
 
 	// Settings page's "Refresh" action for a generation: clearRange followed
@@ -987,17 +994,17 @@ export class PokedexRepository {
 	// like PokedexApp can render rows as they arrive instead of blocking on
 	// the full batch.
 	//
-	// `onFormDropped` hears each regional form dropped below, which
-	// failedIds never holds (ADR-0001); cacheRange reports them.
+	// A regional form dropped below goes in `droppedForms`, which failedIds
+	// never holds (ADR-0001).
 	private async getRowsForIds(
 		ids: number[],
 		onProgress?: (loaded: number, total: number) => void,
 		isCancelled?: () => boolean,
 		onRow?: (row: PokedexTableRow) => void,
-		onFormDropped?: (formId: number) => void,
 	): Promise<TableLoadResult> {
 		const rows: PokedexTableRow[] = [];
 		const failedIds: number[] = [];
+		const droppedForms: DroppedForm[] = [];
 		let loaded = 0;
 		const total = ids.length;
 
@@ -1005,8 +1012,8 @@ export class PokedexRepository {
 		// row plus one per regional-form variety it has (e.g. id 19 -> Rattata
 		// AND Alolan Rattata) — see deriveRegionalForms. A dropped fetch for
 		// one variant is swallowed rather than failing the whole id: the base
-		// row (already built above it) still renders, just without that one
-		// regional sibling this load — same "a partial miss shouldn't take
+		// row (already built above it) still renders, and the form is reported
+		// in droppedForms so the caller can count and retry it — same "a partial miss shouldn't take
 		// down what did succeed" reasoning as entryExtras' per-image
 		// .catch(() => null) below.
 		const fetchRow = async (id: number): Promise<PokedexTableRow[]> => {
@@ -1022,7 +1029,7 @@ export class PokedexRepository {
 					builtRows.push(toTableRow(formPokemon, species, formSprite));
 				} catch {
 					// skip this one regional variant; the base row above is unaffected
-					onFormDropped?.(form.id);
+					droppedForms.push({ id: form.id, baseId: id, generationId: REGIONAL_FORMS[form.suffix].generationId });
 				}
 			}
 			return builtRows;
@@ -1058,7 +1065,7 @@ export class PokedexRepository {
 		// default variety's own numeric id (1-1025ish) always sorts before
 		// its regional siblings' variety pseudo-ids (10001+).
 		rows.sort((a, b) => a.dexNumber - b.dexNumber || a.id - b.id);
-		return { rows, failedIds, servedFromCache: failedIds.length === 0 };
+		return { rows, failedIds, droppedForms, servedFromCache: failedIds.length === 0 };
 	}
 
 	async getTableRows(

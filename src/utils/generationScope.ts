@@ -15,6 +15,10 @@ export interface GenerationScope {
 	// for base fetch ids, which is all a failure ever reports — see ADR-0001
 	// for why this stays a separate predicate rather than a merged one.
 	includesFailedId: (id: number) => boolean;
+	// For a dropped form (TableLoadResult.droppedForms): no row exists, but its
+	// own generation is known, and that, not its base dex range, decides
+	// whether its row would show (Alolan Rattata is Gen 7).
+	includesGeneration: (generationId: number) => boolean;
 }
 
 // Resolves which generations are enabled (settings.enabledGenerations) into
@@ -40,5 +44,6 @@ export function resolveGenerationScope(enabledGenerations: number[]): Generation
 		},
 		includes: (row) => matchesGenerations(row, enabledGenerations),
 		includesFailedId: (id) => isIdInGenerations(id, enabledGenerations),
+		includesGeneration: (generationId) => enabledGenerations.includes(generationId),
 	};
 }

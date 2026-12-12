@@ -314,12 +314,21 @@ describe("PokedexRepository", () => {
 			name: "rattata",
 			species: { name: "rattata", url: "" },
 		}));
+		client.pokemonById.set(10091, { ...bulbasaur, id: 10091, name: "rattata-alola", species: { name: "rattata", url: "" } });
 		client.failIds.add(10091);
 
 		const result = await repository.getTableRows({ start: 19, end: 19 });
 
 		expect(result.rows.map((r) => r.id)).toEqual([19]);
+		// ADR-0001: the form is reported on its own list, never in failedIds.
 		expect(result.failedIds).toEqual([]);
+		expect(result.droppedForms).toEqual([{ id: 10091, baseId: 19, generationId: 7 }]);
+
+		// Re-asking for the base id rebuilds the form beside it.
+		client.failIds.delete(10091);
+		const retried = await repository.retryRows([19]);
+		expect(retried.rows.map((r) => r.id)).toEqual([19, 10091]);
+		expect(retried.droppedForms).toEqual([]);
 	});
 
 	// Shared by the cacheRange/clearRange regional-form tests below — same

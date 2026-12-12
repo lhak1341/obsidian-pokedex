@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { FakePokeApiClient, MemoryCacheStore } from "../data/__fixtures__/fakes";
+import bulbasaurSpecies from "../data/__fixtures__/bulbasaur-species.json";
+import { bulbasaur, FakePokeApiClient, MemoryCacheStore } from "../data/__fixtures__/fakes";
 import { makeRegionalFormRow, makeRow } from "../data/__fixtures__/rows";
+import { toStoredPokemon } from "../data/normalize";
 import { PokedexRepository } from "../data/PokedexRepository";
-import type { PokedexTableRow } from "../data/types";
+import type { PokedexTableRow, RawSpecies } from "../data/types";
 import type { GenerationScope } from "../utils/generationScope";
 import { type LoadSnapshot, PokedexLoadState, UPDATE_INTERVAL_MS, type UpdateTimer } from "./PokedexLoadState";
 
@@ -48,15 +50,108 @@ function makeLoadState(
 	range: { start: number; end: number },
 	includes: (row: PokedexTableRow) => boolean = () => true,
 	includesFailedId: (id: number) => boolean = () => true,
+	includesGeneration: (generationId: number) => boolean = () => true,
 ) {
 	const updates: LoadSnapshot[] = [];
 	const client = new FakePokeApiClient();
 	const cache = new MemoryCacheStore();
 	const repository = new PokedexRepository(client, cache);
-	const scope: GenerationScope = { key: "test", fetchRange: range, includes, includesFailedId };
+	const scope: GenerationScope = { key: "test", fetchRange: range, includes, includesFailedId, includesGeneration };
 	const timer = new ManualTimer();
-	return { client, updates, timer, loadState: new PokedexLoadState(repository, scope, (s) => updates.push(s), timer) };
+	return { client, cache, updates, timer, loadState: new PokedexLoadState(repository, scope, (s) => updates.push(s), timer) };
 }
+
+// Dex #19 as Rattata with an Alolan variety (10091, Gen 7), its base records
+// already stored, so failing 10091 at the client drops the form alone.
+async function setUpRattataWithAlolanForm(client: FakePokeApiClient, cache: MemoryCacheStore): Promise<void> {
+	const rattataSpecies: RawSpecies = {
+		...bulbasaurSpecies,
+		id: 19,
+		name: "rattata",
+		varieties: [
+			{ is_default: true, pokemon: { name: "rattata", url: "" } },
+			{ is_default: false, pokemon: { name: "rattata-alola", url: "https://pokeapi.co/api/v2/pokemon/10091/" } },
+		],
+	};
+	client.pokemonById.set(10091, {
+		...bulbasaur,
+		id: 10091,
+		name: "rattata-alola",
+		species: { name: "rattata", url: "https://pokeapi.co/api/v2/pokemon-species/19/" },
+	});
+	await cache.writeJson("species/19.json", rattataSpecies);
+	await cache.writeJson("pokemon/19.json", toStoredPokemon({ ...bulbasaur, id: 19, name: "rattata", species: { name: "rattata", url: "" } }));
+}
+
+describe("PokedexLoadState dropped forms", () => {
+	it("load() counts a dropped form as missing, keeping failedIds base-only", async () => {
+		const { client, cache, loadState, updates } = makeLoadState({ start: 19, end: 19 });
+		await setUpRattataWithAlolanForm(client, cache);
+		client.failIds.add(10091);
+
+		expect(await loadState.load()).toEqual({ loaded: 1, failed: 1 });
+
+		expect(loadState.rows.map((r) => r.id)).toEqual([19]);
+		expect(loadState.failedIds).toEqual([]);
+		expect(updates[updates.length - 1].missing).toBe(1);
+	});
+
+	it("retry() re-asks for the base id and recovers the form", async () => {
+		const { client, cache, loadState, updates } = makeLoadState({ start: 19, end: 19 });
+		await setUpRattataWithAlolanForm(client, cache);
+		client.failIds.add(10091);
+		await loadState.load();
+
+		client.failIds.delete(10091);
+		expect(await loadState.retry()).toEqual({ attempted: 1, recovered: 1, stillFailing: 0 });
+
+		expect(loadState.rows.map((r) => r.id)).toEqual([19, 10091]);
+		expect(updates[updates.length - 1].missing).toBe(0);
+	});
+
+	it("retry() keeps a form dropped while it still fails", async () => {
+		const { client, cache, loadState } = makeLoadState({ start: 19, end: 19 });
+		await setUpRattataWithAlolanForm(client, cache);
+		client.failIds.add(10091);
+		await loadState.load();
+
+		expect(await loadState.retry()).toEqual({ attempted: 1, recovered: 0, stillFailing: 1 });
+		expect(loadState.failedIds).toEqual([]);
+		expect(loadState.droppedForms.map((f) => f.id)).toEqual([10091]);
+	});
+
+	it("retry() keeps a form dropped, and its loaded base row out of failedIds, when the base id fails this time", async () => {
+		const { client, cache, loadState } = makeLoadState({ start: 19, end: 19 });
+		await setUpRattataWithAlolanForm(client, cache);
+		client.failIds.add(10091);
+		await loadState.load();
+
+		// Forget the stored base records, so re-asking for 19 reaches the client.
+		const repository = (loadState as unknown as { repository: PokedexRepository }).repository;
+		await repository.clearAll();
+		client.failIds.add(19);
+		expect(await loadState.retry()).toEqual({ attempted: 1, recovered: 0, stillFailing: 1 });
+
+		expect(loadState.rows.map((r) => r.id)).toEqual([19]);
+		expect(loadState.failedIds).toEqual([]);
+		expect(loadState.droppedForms.map((f) => f.id)).toEqual([10091]);
+	});
+
+	it("leaves out a dropped form whose own generation is out of scope", async () => {
+		const { client, cache, loadState } = makeLoadState(
+			{ start: 19, end: 19 },
+			(row) => row.generationId !== 7,
+			() => true,
+			(generationId) => generationId !== 7,
+		);
+		await setUpRattataWithAlolanForm(client, cache);
+		client.failIds.add(10091);
+
+		expect(await loadState.load()).toBeNull();
+		expect(loadState.droppedForms).toEqual([]);
+		expect(await loadState.retry()).toBeNull();
+	});
+});
 
 describe("PokedexLoadState", () => {
 	it("load() populates rows and flips loading off", async () => {
@@ -226,11 +321,11 @@ function makeDrivenLoad() {
 			onProgress = progress;
 			onRow = row;
 			return new Promise((resolve) => {
-				finish = (rows) => resolve({ rows, failedIds: [], servedFromCache: true });
+				finish = (rows) => resolve({ rows, failedIds: [], droppedForms: [], servedFromCache: true });
 			});
 		},
 	} as unknown as PokedexRepository;
-	const scope: GenerationScope = { key: "test", fetchRange: { start: 1, end: 10 }, includes: () => true, includesFailedId: () => true };
+	const scope: GenerationScope = { key: "test", fetchRange: { start: 1, end: 10 }, includes: () => true, includesFailedId: () => true, includesGeneration: () => true };
 	const loadState = new PokedexLoadState(repository, scope, (s) => updates.push(s), timer);
 	const loading = loadState.load();
 	return {
@@ -365,16 +460,16 @@ function makeScopedLoads() {
 				loads.push({
 					range, progress, isCancelled, row,
 					finish: (ids, failedIds = []) =>
-						resolve({ rows: ids.map((id) => makeRow({ id })), failedIds, servedFromCache: true }),
+						resolve({ rows: ids.map((id) => makeRow({ id })), failedIds, droppedForms: [], servedFromCache: true }),
 				});
 			}),
 		retryRows: () =>
 			new Promise((resolve) => {
-				retries.push({ finish: (ids) => resolve({ rows: ids.map((id) => makeRow({ id })), failedIds: [] }) });
+				retries.push({ finish: (ids) => resolve({ rows: ids.map((id) => makeRow({ id })), failedIds: [], droppedForms: [] }) });
 			}),
 	} as unknown as PokedexRepository;
 	const scopeOf = (key: string, start: number, end: number): GenerationScope => ({
-		key, fetchRange: { start, end }, includes: () => true, includesFailedId: () => true,
+		key, fetchRange: { start, end }, includes: () => true, includesFailedId: () => true, includesGeneration: () => true,
 	});
 	const loadState = new PokedexLoadState(repository, scopeOf("a", 1, 10), (s) => updates.push(s), timer);
 	return { updates, timer, loadState, loads, retries, scopeOf };

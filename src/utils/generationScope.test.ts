@@ -57,4 +57,13 @@ describe("resolveGenerationScope", () => {
 		expect(scope.includesFailedId(300)).toBe(true); // Gen 3
 		expect(scope.includesFailedId(400)).toBe(false); // beyond every enabled generation
 	});
+
+	// A dropped form has no row, but its own generation is known: Alolan
+	// Rattata (Gen 7, base dex #19) is out of a Gen 1-only scope.
+	it("includesGeneration() checks a generation id, not a dex range", () => {
+		const scope = resolveGenerationScope([1]);
+
+		expect(scope.includesGeneration(1)).toBe(true);
+		expect(scope.includesGeneration(7)).toBe(false);
+	});
 });
