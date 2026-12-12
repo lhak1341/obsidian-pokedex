@@ -43,8 +43,6 @@ The Svelte components, view-state classes, and table/detail-screen UI. CONTEXT.m
 - Tests stub `ResizeObserver` with `vi.stubGlobal`, and a global `requestAnimationFrame` that throws, since frames come from the element's own window.
 - An async settle loop that an event starts takes a run counter so a newer event stops the older run, and a superseded unsettled run's target carries to the newer one (two Card size loops once scrolled toward their own anchors in turn, 55px off).
 
-Adding a generation is a checklist walk, not a bespoke fix here: `docs/multi-gen-expansion-plan.md`. Cached flavor text needs a Settings → Refresh afterwards; moves refetch themselves.
-
 ## PokeAPI-driven rendering
 
 - PokeAPI images do not place or scale their content consistently in the canvas, so a layout that frames one tightly sizes and centres it by its alpha bbox (`contentBounds`/`contentScale`, `imageBounds.ts`). Shiny artwork crops up to 31% tighter than non-shiny for ~46 of 97 Mega species, and 96px sprites sit off-centre (centring the canvas clipped Venusaur and Charizard in a tile). Treat "this sprite looks bigger/smaller" as a bbox scan of the whole variety group before assuming a plugin bug.

@@ -1,6 +1,7 @@
 // Copies build output into this machine's vault plugin folder (the iCloud vault on
 // macOS, the OneDrive one on Windows), plus the in-repo test vault. Override the
-// plugins directory with OBSIDIAN_VAULT_DIR.
+// plugins directory with OBSIDIAN_VAULT_DIR (each vault's path is in
+// %APPDATA%/obsidian/obsidian.json on Windows, ~/Library/Application Support/obsidian/obsidian.json on macOS).
 //
 // The two targets use different folder names on purpose: the real vault deploys to
 // `pokedex` (≠ manifest id), which keeps legacyDiskCache.ts's two-folder case exercised.
