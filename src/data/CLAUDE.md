@@ -21,11 +21,11 @@ Fetch, cache and normalization rules for raw PokeAPI data: `PokeApiClient`, `Pok
 ## Tests
 
 - `mapWithConcurrency` swallows per-item errors, so `cacheRange`, `refreshRange` and `getTableRows` never reject on one failed id, and `failIds` cannot make them. A class that only orchestrates repository calls (`GenerationCacheController`) is tested against a narrow `Pick<PokedexRepository, …>` of `vi.fn()` stubs; one that needs real fetch/cache behavior (`PokedexLoadState`, `DetailLoadState`) gets the repository over `FakePokeApiClient`.
-- On that stack, hold or fail an answer at the client (each fake method is a `vi.fn`: wrap `getMockImplementation()`), never by spying on a repository method. A spy pins which method is called, not what it does: after 952e38d made `load()` use a private method, both race guards could be deleted with every test green.
+- On that stack, hold or fail an answer at the client (each fake method is a `vi.fn`: wrap `getMockImplementation()`), never by spying on a repository method. A stage that reads only what an earlier stage left in memory (the Entry load's core after the table phase) fails only after a forget between them: `void repository.clearAll()` in `onRow` empties memory and `MemoryCacheStore` before returning. A spy pins which method is called, not what it does: after 952e38d made `load()` use a private method, both race guards could be deleted with every test green.
 - `FakePokeApiClient`'s ids share one identity: every pokemon is the bulbasaur fixture (species 1, chain 1-3, the same image URLs), and the repository shares one in-flight fetch per cache path. What follows:
   - A held fetch blocks every load that reaches its path, and two requests for one key share its outcome.
   - `failIds.add(1)` fails every id; use ids ≥ 2 to fail one.
-  - `getCacheStatus` counts only id 1 as cached after a table load.
+  - `getCacheStatus` counts only id 1 as cached after a `cacheRange` (every species is stored under id 1).
   - A failed image URL (`failImagesWhere`) fails that image for every id not yet in memory.
   - An entry that must differ needs its own `pokemon.species` URL, `evolution_chain` URL and chain (`DetailLoadState.test.ts`, "a superseded load's chain members never land on the next entry"); a variety that must fail alone needs its own image URL.
 - A fixture is a frozen response, so one older than a staleness check is refetched on every read: the bulbasaur chain lacks `is_default`, and `bulbasaur.json` the `past_*` lists. A "served from the store" test uses a current-shape copy (`withDefaults` in `DetailLoadState.test.ts`, `bulbasaur` from `fakes.ts`), not an edit to the shared fixture.
@@ -46,10 +46,9 @@ The store is per device, in IndexedDB, never in the vault (ADR-0011), behind the
 **Keys and clearing**:
 
 - A regional form has one key, its numeric PokeAPI id (`pokemon/10229.json` for Hisuian Growlithe), read from the species' variety URL by `deriveRegionalForms` and shared by the table load, Entry load and `cacheRange`. Name-keyed copies from before 2026-12-10 are unread, and `clearRange` removes them with the form. Its own Pokédex text is `pokemon-forms/{variety}.json` (PokeAPI has it for Gen 7 forms only, 2026-11; the rest store an empty list).
-- `clearRange` evicts a regional form by the form's own `REGIONAL_FORMS` generation, not its base dex range (Alolan Rattata is #19 but Gen 7), and finds forms through `listCachedSpeciesIds()`, whatever the range (ADR-0006). Gating a sweep on a condition can make the correctly scoped case unreachable when discovery is still keyed by the old range, so live-verify both directions.
-- Mega and Gigantamax forms belong to the base species' range. Their keys come from the cached species/pokemon JSON, so read that before removing the base files.
+- A form's generation depends on the operation. Delete (`clearRange`) evicts a regional form by its own `REGIONAL_FORMS` generation, found through `listCachedSpeciesIds()` whatever the range (ADR-0006); Cache, Refresh and `getCacheStatus` take it under its base dex range (Alolan Rattata: #19, Gen 7). Mega and Gigantamax forms take the base range, keyed from the cached species/pokemon JSON: read that before removing the base files. A sweep gated on a condition can make the correctly scoped case unreachable while discovery is keyed by the old range, so live-verify both directions.
 - `abilities/`, `items/`, `moves/` and `evolution-chain/` are shared across species, so only the global clear removes them. That is `PokedexRepository.clearAll()`, never `CacheStore.clear()` alone: a mem hit counts as cached, so a store-only clear leaves "N/N cached" and the files are never rewritten this session. Neither clear cancels a fetch in flight, which can still write afterwards.
-- `getCacheStatus` counts a dex id as cached only when every row it produces would open offline, its regional forms included, under the base dex range (Alolan Rattata counts in Gen 1's, never Gen 7's; ADR-0006 addendum 3). What a Cache or Refresh run failed to store is `cacheRange`'s `uncachedIds`, never `failedIds`, which stays base-only (ADR-0001).
+- A Cache or Refresh run's misses are `cacheRange`'s `uncachedIds`; `failedIds` stays base-only (ADR-0001).
 
 **Probing live**:
 
@@ -67,4 +66,4 @@ The store is per device, in IndexedDB, never in the vault (ADR-0011), behind the
 
 ## Debugging normalize.ts
 
-Write a standalone script (`bun run /path/to/script.ts`) that imports the real source by absolute path and runs on live PokeAPI data (curl is denied here: dump it from a `pokedex-test-vault` eval that starts the fetch unawaited, keeps its progress on `window`, writes the JSON to the scratchpad with `require('fs')`, and is polled; all 1,351 `/pokemon` records took ~90 s at 10 in parallel) or the plugin's cached JSON, with temporary `console.error` lines in the source, then revert; hand-tracing and eval probes mislead. Chain shapes as served 2026-11 are in `__fixtures__/evolution-chains-2026-11.json`; add one by dropping null/false/""/[] fields recursively, keeping `evolves_to`/`evolution_details`.
+Use a standalone script on live or cached data, not hand-tracing or eval probes: `docs/debugging-normalize.md`.
