@@ -239,9 +239,12 @@ export class PokedexSettingTab extends PluginSettingTab {
 				};
 
 				// Cache status is a disk-existence check per id (see
-				// getCacheStatus), not free: fetched once on open and again after
-				// this generation's own action/delete button finishes, not on every
-				// re-render of the tab.
+				// getCacheStatus), not free: fetched once on open, again after
+				// this generation's own Cache or Refresh finishes, and for every row
+				// after any row's Delete, not on every re-render of the tab. A Delete
+				// can change another row's count: Delete Gen 7 evicts Alolan Rattata,
+				// which Gen 1's status counts (CONTEXT.md "Regional form", ADR-0006).
+				// A Refresh evicts and re-stores only what its own row counts.
 				const refreshCacheDesc = async () => {
 					await controller.refreshStatus();
 					applyDesc();
@@ -289,6 +292,7 @@ export class PokedexSettingTab extends PluginSettingTab {
 								await controller.clear();
 								new Notice(`Pokedex: ${gen.name} cache cleared.`);
 							});
+							for (const refresh of this.refreshCacheStatuses) refresh();
 						});
 				});
 

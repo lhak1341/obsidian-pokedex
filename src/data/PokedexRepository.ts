@@ -741,24 +741,32 @@ export class PokedexRepository {
 			if (!cachedSpecies) continue;
 			for (const form of deriveRegionalForms(cachedSpecies)) {
 				if (form.generationId !== generation.id) continue;
-				// One key per variant, its numeric id from the species' variety
-				// URL, so nothing has to be read before it is removed.
-				await this.evictPokemonAssets(this.pokemonMemCache, form.id);
-				this.formFlavorTextMemCache.delete(form.key);
-				await this.cache.remove(pokemonFormPath(form.key));
-				// A store written before regional forms took one key also holds
-				// the table load's name-keyed copies (pokemon/rattata-alola.json
-				// and its images): removed here, never read.
-				await this.cache.remove(pokemonPath(form.key));
-				await this.evictImages(form.key);
+				await this.evictRegionalForm(form);
 			}
 		}
+		await this.evictBaseIds(generation);
+	}
 
-		const ids = Array.from(
-			{ length: generation.end - generation.start + 1 },
-			(_, i) => generation.start + i,
-		);
-		for (const id of ids) {
+	// One regional form's records, as Delete and Refresh both evict it: its
+	// pokemon record and images, its Pokédex text, in memory and in the store.
+	// One key per form, its numeric id from the species' variety URL, so
+	// nothing has to be read before it is removed.
+	private async evictRegionalForm(form: RegionalForm): Promise<void> {
+		await this.evictPokemonAssets(this.pokemonMemCache, form.id);
+		this.formFlavorTextMemCache.delete(form.key);
+		await this.cache.remove(pokemonFormPath(form.key));
+		// A store written before regional forms took one key also holds
+		// the table load's name-keyed copies (pokemon/rattata-alola.json
+		// and its images): removed here, never read.
+		await this.cache.remove(pokemonPath(form.key));
+		await this.evictImages(form.key);
+	}
+
+	// Every base id in the range: its pokemon record, species and images, and
+	// its Mega and Gigantamax forms (read from the cached species/pokemon JSON,
+	// so before those are removed).
+	private async evictBaseIds(generation: Generation): Promise<void> {
+		for (const id of idsInRange(generation)) {
 			await this.evictVarietyForms(id);
 			await this.evictPokemonAssets(this.pokemonMemCache, id);
 			this.speciesMemCache.delete(id);
@@ -965,9 +973,16 @@ export class PokedexRepository {
 		return { ...result, uncachedIds: [...result.failedIds, ...result.droppedForms.map((f) => f.id), ...entryFailedIds, ...imageFailedIds] };
 	}
 
-	// Settings page's "Refresh" action for a generation: clearRange followed
-	// by cacheRange — same network/disk-concurrency split, just forced past
-	// the cache instead of short-circuited by it, and covering extras too.
+	// Settings page's "Refresh" action for a generation: evicts what cacheRange
+	// stores for it, then runs cacheRange, so every record is fetched again
+	// instead of answered from memory or the store. That is the base ids in
+	// range and the regional forms reached through them (CONTEXT.md "Regional
+	// form"): Refresh Gen 1 re-fetches Alolan Rattata, Refresh Gen 7 leaves it.
+	// Not clearRange, which evicts a form by its own generation (Delete,
+	// ADR-0006): the two sets never overlap, so a Refresh through clearRange
+	// re-fetched no form and emptied other generations' status (ADR-0006,
+	// addendum 4). The forms are read from the species before evictBaseIds
+	// removes it.
 	async refreshRange(
 		generation: Generation,
 		render: PortraitRender,
@@ -975,7 +990,13 @@ export class PokedexRepository {
 		isCancelled?: () => boolean,
 		onRow?: (row: PokedexTableRow) => void,
 	): Promise<CacheRunResult> {
-		await this.clearRange(generation);
+		const forms: RegionalForm[] = [];
+		for (const id of idsInRange(generation)) {
+			const species = this.speciesMemCache.get(id) ?? (await this.cache.readJson<RawSpecies>(speciesPath(id)));
+			if (species) forms.push(...deriveRegionalForms(species));
+		}
+		for (const form of forms) await this.evictRegionalForm(form);
+		await this.evictBaseIds(generation);
 		return this.cacheRange(generation, render, onProgress, isCancelled, onRow);
 	}
 

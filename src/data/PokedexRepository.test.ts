@@ -629,6 +629,49 @@ describe("PokedexRepository", () => {
 		expect(await cache.readJson("species/19.json")).toBeNull();
 	});
 
+	// Refresh removes the stored pokemon/19.json and species/19.json, and the
+	// fake serves every id as bulbasaur (species 1, no Alolan variety): the
+	// client answers with Rattata's own records, as PokeAPI would.
+	async function serveRattataFromClient(client: FakePokeApiClient, cache: MemoryCacheStore): Promise<void> {
+		const rattata = await cache.readJson<RawSpecies>("species/19.json");
+		const served = client.fetchSpecies.getMockImplementation()!;
+		client.fetchSpecies.mockImplementation(async (idOrName) => (Number(idOrName) === 19 && rattata ? rattata : served(idOrName)));
+		client.pokemonById.set(19, {
+			...bulbasaur,
+			id: 19,
+			name: "rattata",
+			species: { name: "rattata", url: "https://pokeapi.co/api/v2/pokemon-species/19/" },
+		});
+	}
+
+	it("refreshRange re-fetches a regional form it reaches through its base dex range", async () => {
+		const { client, cache, repository } = makeRepository();
+		await setUpRattataWithAlolanForm(client, cache);
+		await serveRattataFromClient(client, cache);
+		const gen = { id: 1, name: "Test Gen 1", start: 19, end: 19 };
+		await repository.cacheRange(gen, "official-artwork");
+		client.fetchPokemon.mockClear();
+
+		await repository.refreshRange(gen, "official-artwork");
+
+		expect(client.fetchPokemon).toHaveBeenCalledWith(10091);
+		expect(await repository.getCacheStatus(gen, "official-artwork")).toEqual({ cached: 1, total: 1 });
+	});
+
+	it("refreshRange over a regional form's own generation leaves the form, and its base range's status, whole", async () => {
+		const { client, cache, repository } = makeRepository();
+		await setUpRattataWithAlolanForm(client, cache);
+		const gen1 = { id: 1, name: "Test Gen 1", start: 19, end: 19 };
+		await repository.cacheRange(gen1, "official-artwork");
+
+		// Alolan Rattata is generation 7, but Gen 7's range never reaches #19:
+		// Refresh goes by the base range, so Gen 7's leaves it alone.
+		await repository.refreshRange({ id: 7, name: "Test Gen 7", start: 722, end: 722 }, "official-artwork");
+
+		expect(await cache.readJson("pokemon/10091.json")).not.toBeNull();
+		expect(await repository.getCacheStatus(gen1, "official-artwork")).toEqual({ cached: 1, total: 1 });
+	});
+
 	it("clearRange leaves no image behind after every image-writing fetch path has run", async () => {
 		const { cache, repository } = makeRepository();
 		// Table load writes the sprite; the extras stage writes artwork, shiny and

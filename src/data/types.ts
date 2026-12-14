@@ -443,7 +443,7 @@ export interface PokedexTableRow {
 	// Precomputed generation membership for the enabledGenerations
 	// row-visibility filter: a default row's is derived from dexNumber
 	// falling inside a GENERATIONS range (today's behavior); a regional-form
-	// row's is looked up from REGIONAL_FORM_GENERATIONS instead, since a form
+	// row's is its form's own (deriveRegionalForms' generationId), since a form
 	// belongs to whichever generation actually introduced it (Alolan forms
 	// are Gen 7) regardless of its base species' original dex number/gen —
 	// disabling Gen 7 should hide Alolan Rattata even with Gen 1 enabled.
