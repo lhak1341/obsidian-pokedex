@@ -37,7 +37,7 @@
 	import { DEFAULT_REMEMBERED_TABS, type RememberedTabs } from "../../utils/generationFallback";
 	import { VarietyToggleState, type VarietyToggleSnapshot } from "../VarietyToggleState";
 
-	// True game ceilings (unlike StatBars' MAX_STAT, not compressed) —
+	// True game ceilings (unlike STAT_BAR_CEILING, not compressed) —
 	// catch rate hits 255 for plenty of common early-route Pokemon (Caterpie,
 	// Pidgey, Rattata...) and hatch counter hits 120 for every
 	// Legendary/Mythical (e.g. Mewtwo), so both are commonly-reached, not

@@ -1,5 +1,19 @@
 import type { DatedStats, StatBlock } from "../data/types";
 
+// One scale for a single Pokemon's six stat bars (the detail screen's
+// StatBars, Card view's tap panel), so the bars compare with each other.
+// 255 is the games' true ceiling, but scaling against it makes every
+// ordinary stat (most sit well under half that) look barely filled.
+// 200 comfortably covers all but a handful of real outliers (e.g.
+// Chansey/Blissey's 250/255 HP) — those just cap at a full bar instead
+// of overflowing it.
+export const STAT_BAR_CEILING = 200;
+
+// 0..1: a stat's bar against STAT_BAR_CEILING, capped at a full bar.
+export function statBarFraction(value: number): number {
+	return Math.min(value / STAT_BAR_CEILING, 1);
+}
+
 export function totalStat(stats: StatBlock): number {
 	return stats.hp + stats.attack + stats.defense + stats.specialAttack + stats.specialDefense + stats.speed;
 }

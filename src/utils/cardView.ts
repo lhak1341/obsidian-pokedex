@@ -103,36 +103,23 @@ export interface StatStrip {
 	// The stat the list is sorted by, when the strip draws it: its bar stays
 	// solid and the others dim, so the top corner's number reads as that bar.
 	emphasis: keyof StatBlock | null;
-	// 0..1: the row's stat against that stat's maximum among `rows`.
-	height: (row: ActiveGenRow, stat: keyof StatBlock) => number;
 }
 
-// `rows` are the rows shown (filtered, Active Gen scoped), so a bar compares
-// against its own stat among what is on screen, not a fixed ceiling. The
-// heights cover every stat, not only the chosen ones: the tap panel draws all
-// six with the same bars.
+// A bar's height is statBarFraction (utils/stats.ts), the tap panel's scale:
+// one ceiling for every stat and tile, so a tile's bars compare with each
+// other and with the next tile's. Scaled per stat among the shown rows, a lone
+// search result filled every bar (Cranidos's 125 Attack beside its 30s).
 export function statStrip(
-	rows: readonly ActiveGenRow[],
 	tileFields: ReadonlySet<string>,
 	sort: SortState,
 	size: CardSize = "small",
 ): StatStrip {
 	const stats = chosenStats(tileFields);
-	const max = new Map<keyof StatBlock, number>();
-	for (const { key } of STAT_COLUMNS) {
-		let m = 0;
-		for (const row of rows) m = Math.max(m, row.stats[key]);
-		max.set(key, m);
-	}
 	const sorted = sort.column;
 	return {
 		stats,
 		showValues: stats.length <= CARD_SIZE_SPECS[size].maxStatsWithValues,
 		emphasis: isStat(sorted) && stats.includes(sorted) ? sorted : null,
-		height: (row, stat) => {
-			const m = max.get(stat) ?? 0;
-			return m > 0 ? row.stats[stat] / m : 0;
-		},
 	};
 }
 

@@ -10,7 +10,7 @@
 	import { formatEvYield, STAT_LABEL_BY_KEY } from "../../utils/fields";
 	import { formatDexNumber, formatPokemonDisplayName } from "../../utils/pokemonDisplay";
 	import type { SortColumn, SortState } from "../../utils/sortPokemon";
-	import { totalStat } from "../../utils/stats";
+	import { statBarFraction, totalStat } from "../../utils/stats";
 	import type { ActiveGenRow, HeldItemForGen } from "../../utils/activeGenScope";
 	import { contentBounds } from "../imageBounds";
 	import { getScreenRoot } from "../domPosition";
@@ -59,7 +59,7 @@
 	const grid = $derived(cardGrid(gridWidth, size));
 	const zoom = $derived(CARD_SIZE_SPECS[size].spriteZoom);
 	const corners = $derived(tileCorners(tileFields, sort));
-	const strip = $derived(statStrip(rows, tileFields, sort, size));
+	const strip = $derived(statStrip(tileFields, sort, size));
 
 	// The tap panel is an accordion: one open at a time, under its tile's grid
 	// row. Held by id, so a re-sort or filter moves it with its tile; a filter
@@ -350,7 +350,7 @@
 				<div class="stat-strip" class:with-values={strip.showValues} class:emphasized={strip.emphasis !== null}>
 					{#each strip.stats as stat (stat)}
 						<span class="strip-col" class:sorted={strip.emphasis === stat} title="{STAT_LABEL_BY_KEY.get(stat)} {row.stats[stat]}">
-							<i style:--pkdx-bar={STAT_COLORS[stat]} style:--pkdx-bar-height={strip.height(row, stat)}></i>
+							<i style:--pkdx-bar={STAT_COLORS[stat]} style:--pkdx-bar-height={statBarFraction(row.stats[stat])}></i>
 							{#if strip.showValues}<b>{row.stats[stat]}</b>{/if}
 						</span>
 					{/each}
@@ -368,7 +368,6 @@
 					columns={grid.columns}
 					start={panelCols?.start ?? 0}
 					span={panelCols?.span ?? grid.columns}
-					barHeight={strip.height}
 					favorite={favoriteIds.has(open.id)}
 					onToggleFavorite={() => onToggleFavorite(open.id)}
 					onOpen={() => onSelect(open.id)}

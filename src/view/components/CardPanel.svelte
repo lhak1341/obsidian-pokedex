@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { STAT_COLORS, TYPE_COLORS } from "../../data/constants";
-	import type { StatBlock } from "../../data/types";
 	import { PANEL_CHIP_GROUPS, PANEL_STATS } from "../../utils/cardView";
 	import { formatEvYield, STAT_LABEL_BY_KEY, unhandledCustomCell } from "../../utils/fields";
 	import type { ActiveGenRow, HeldItemForGen } from "../../utils/activeGenScope";
 	import { formatItemName, formatPokemonDisplayName } from "../../utils/pokemonDisplay";
-	import { totalStat } from "../../utils/stats";
+	import { statBarFraction, totalStat } from "../../utils/stats";
 	import EvChips from "./EvChips.svelte";
 	import FavoriteToggle from "./FavoriteToggle.svelte";
 	import type { InfoTargetProps } from "../infoPopover.svelte";
@@ -19,7 +18,7 @@
 	// Favourites are PokedexApp's (ADR-0012), so the asterisk only asks. The
 	// held item's Info popover is BrowseScreen's, so its box (with the rarity)
 	// is the table's own and draws over this panel.
-	let { id, grow, row, columns, start, span, barHeight, favorite, onToggleFavorite, onOpen, heldItemTarget }: {
+	let { id, grow, row, columns, start, span, favorite, onToggleFavorite, onOpen, heldItemTarget }: {
 		id: string;
 		// Play the grow-in motion: a tap does; a remount as the panel's row
 		// scrolls back into the Card window doesn't. Read once, at mount.
@@ -31,8 +30,6 @@
 		columns: number;
 		start: number;
 		span: number;
-		// 0..1, relative per stat among the shown rows, as on the tile.
-		barHeight: (row: ActiveGenRow, stat: keyof StatBlock) => number;
 		favorite: boolean;
 		onToggleFavorite: () => void;
 		onOpen: () => void;
@@ -67,7 +64,7 @@
 				<div class="panel-stats">
 					{#each PANEL_STATS as stat (stat)}
 						<span class="stat-col">
-							<i style:--pkdx-bar={STAT_COLORS[stat]} style:--pkdx-bar-height={barHeight(row, stat)}></i>
+							<i style:--pkdx-bar={STAT_COLORS[stat]} style:--pkdx-bar-height={statBarFraction(row.stats[stat])}></i>
 							<b>{row.stats[stat]}</b>
 							<small>{STAT_LABEL_BY_KEY.get(stat)}</small>
 						</span>

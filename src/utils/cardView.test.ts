@@ -72,32 +72,17 @@ describe("tileSortValue", () => {
 
 describe("statStrip", () => {
 	it("draws the chosen stats in stat order, never Total or another Field", () => {
-		const strip = statStrip([makeActiveGenRow()], new Set(["speed", "total", "hp", "catchRate", "attack"]), byNo);
+		const strip = statStrip(new Set(["speed", "total", "hp", "catchRate", "attack"]), byNo);
 		expect(strip.stats).toEqual(["hp", "attack", "speed"]);
-	});
-
-	it("draws each bar relative to that stat's maximum among the shown rows", () => {
-		const a = makeActiveGenRow({ id: 1, stats: stats({ hp: 50, speed: 30 }) });
-		const b = makeActiveGenRow({ id: 2, stats: stats({ hp: 100, speed: 120 }) });
-		const strip = statStrip([a, b], new Set(["hp", "speed"]), byNo);
-		expect(strip.height(a, "hp")).toBe(0.5);
-		expect(strip.height(b, "hp")).toBe(1);
-		expect(strip.height(a, "speed")).toBe(0.25);
-		expect(strip.height(b, "speed")).toBe(1);
-	});
-
-	it("draws a zero-height bar, not NaN, when no shown row has the stat above 0", () => {
-		const a = makeActiveGenRow({ stats: stats({ hp: 0 }) });
-		expect(statStrip([a], new Set(["hp"]), byNo).height(a, "hp")).toBe(0);
 	});
 
 	it.each([
 		["small", 4], ["medium", 5], ["large", 6],
 	] as const)("prints values under up to as many stats as a %s tile fits (%i)", (size, most) => {
 		const all = ["hp", "attack", "defense", "specialAttack", "specialDefense", "speed"];
-		expect(statStrip([makeActiveGenRow()], new Set(all.slice(0, most)), byNo, size).showValues).toBe(true);
+		expect(statStrip(new Set(all.slice(0, most)), byNo, size).showValues).toBe(true);
 		if (most < 6) {
-			expect(statStrip([makeActiveGenRow()], new Set(all.slice(0, most + 1)), byNo, size).showValues).toBe(false);
+			expect(statStrip(new Set(all.slice(0, most + 1)), byNo, size).showValues).toBe(false);
 		}
 	});
 
@@ -107,21 +92,14 @@ describe("statStrip", () => {
 		[["hp", "attack", "defense", "specialAttack", "speed"], false],
 		[["hp", "attack", "defense", "specialAttack", "specialDefense", "speed"], false],
 	])("prints the values under %j: %s (dropped above four stats)", (chosen, showValues) => {
-		expect(statStrip([makeActiveGenRow()], new Set(chosen), byNo).showValues).toBe(showValues);
+		expect(statStrip(new Set(chosen), byNo).showValues).toBe(showValues);
 	});
 
 	it("emphasizes the sorted stat when the strip draws it", () => {
 		const chosen = new Set(["hp", "speed"]);
-		expect(statStrip([makeActiveGenRow()], chosen, by("speed")).emphasis).toBe("speed");
-		expect(statStrip([makeActiveGenRow()], chosen, by("attack")).emphasis).toBeNull();
-		expect(statStrip([makeActiveGenRow()], chosen, by("weight")).emphasis).toBeNull();
-	});
-
-	// The tap panel draws all six stats with the strip's heights.
-	it("gives a height for an unchosen stat too", () => {
-		const a = makeActiveGenRow({ id: 1, stats: stats({ attack: 40 }) });
-		const b = makeActiveGenRow({ id: 2, stats: stats({ attack: 80 }) });
-		expect(statStrip([a, b], new Set(["hp"]), byNo).height(a, "attack")).toBe(0.5);
+		expect(statStrip(chosen, by("speed")).emphasis).toBe("speed");
+		expect(statStrip(chosen, by("attack")).emphasis).toBeNull();
+		expect(statStrip(chosen, by("weight")).emphasis).toBeNull();
 	});
 });
 
