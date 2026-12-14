@@ -132,7 +132,7 @@
 	);
 	// Rows only Family search brought in (CONTEXT.md): both layouts dim them,
 	// and the result count says how many there are.
-	const familyOnly = $derived(familyOnlyIds(scopedRows, visibleRows, filters));
+	const familyOnly = $derived(familyOnlyIds(scopedRows, visibleRows, filters, { favoriteIds }));
 	function setSort(column: SortColumn) {
 		sort = nextSort(sort, column);
 	}

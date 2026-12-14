@@ -127,10 +127,27 @@ function searchPredicate(rows: ActiveGenRow[], filters: PokedexFilters): (row: A
 // count names how many. `rows` is the list filterPokemon was given, which
 // decides whether the search fell back to near misses. Empty while family
 // search is off or the search is empty.
-export function familyOnlyIds(rows: ActiveGenRow[], shown: ActiveGenRow[], filters: PokedexFilters): ReadonlySet<number> {
-	if (!familySearchActive(filters)) return new Set();
+export function familyOnlyIds(
+	rows: ActiveGenRow[],
+	shown: ActiveGenRow[],
+	filters: PokedexFilters,
+	context: FilterContext = {},
+): ReadonlySet<number> {
+	const favoriteLines = favoriteLinesActive(filters);
+	if (!familySearchActive(filters) && !favoriteLines) return new Set();
 	const direct = directSearchPredicate(rows, filters.search);
-	return new Set(shown.filter((row) => !direct(row)).map((row) => row.id));
+	// With favorite lines on, a row is "named" only if it is a favorite too.
+	const favoriteIds = context.favoriteIds ?? new Set<number>();
+	const named = favoriteLines ? (row: ActiveGenRow) => direct(row) && favoriteIds.has(row.id) : direct;
+	return new Set(shown.filter((row) => !named(row)).map((row) => row.id));
+}
+
+// Both the favourites toggle and Family search on: the favourites also bring
+// in their evolution lines, even with an empty search (CONTEXT.md "Family
+// search"). Without it the favourites filter would drop every line member
+// that is not itself a favourite.
+function favoriteLinesActive(filters: PokedexFilters): boolean {
+	return filters.familySearch && filters.favoritesOnly;
 }
 
 function matchesTypes(row: ActiveGenRow, types: string[]): boolean {
@@ -243,9 +260,19 @@ export function filterPokemon(
 ): ActiveGenRow[] {
 	const favoriteIds = context.favoriteIds ?? new Set<number>();
 	const matchesQuery = searchPredicate(rows, filters);
-	return rows.filter((row) =>
-		matchesQuery(row) &&
-		GROUP_PREDICATES.every((matches) => matches(row, filters)) &&
-		matchesFavorite(row, filters.favoritesOnly, favoriteIds)
-	);
+	// Evolution chains of the favourites that the search names itself; their
+	// members pass the search and favourites checks (other filters still apply).
+	let favoriteChains: Set<number> | null = null;
+	if (favoriteLinesActive(filters)) {
+		const direct = directSearchPredicate(rows, filters.search);
+		favoriteChains = new Set<number>();
+		for (const row of rows) {
+			if (row.evolutionChainId !== null && favoriteIds.has(row.id) && direct(row)) favoriteChains.add(row.evolutionChainId);
+		}
+	}
+	return rows.filter((row) => {
+		if (!GROUP_PREDICATES.every((matches) => matches(row, filters))) return false;
+		if (favoriteChains !== null && row.evolutionChainId !== null && favoriteChains.has(row.evolutionChainId)) return true;
+		return matchesQuery(row) && matchesFavorite(row, filters.favoritesOnly, favoriteIds);
+	});
 }

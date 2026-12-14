@@ -282,6 +282,33 @@ describe("family search", () => {
 		expect(result).toHaveLength(family.length);
 	});
 
+	describe("with favourites only", () => {
+		const favs = (...favoriteIds: number[]): FilterContext => ({ favoriteIds: new Set(favoriteIds) });
+		const on = { ...EMPTY_FILTERS, familySearch: true, favoritesOnly: true };
+
+		it("brings the whole evolution line of each favourite, even with an empty search", () => {
+			expect(ids(filterPokemon(family, on, favs(25, 132)))).toEqual([25, 26, 172, 10100, 132]);
+		});
+
+		it("shows only the favourites while family search is off", () => {
+			expect(ids(filterPokemon(family, { ...on, familySearch: false }, favs(25)))).toEqual([25]);
+		});
+
+		it("only brings the line of a favourite the search names", () => {
+			expect(ids(filterPokemon(family, { ...on, search: "bulba" }, favs(25, 1)))).toEqual([1]);
+		});
+
+		it("still applies the other filters to the line members", () => {
+			expect(ids(filterPokemon(family, { ...on, generations: [2] }, favs(25)))).toEqual([172]);
+		});
+
+		it("marks the members only a line brought in", () => {
+			const scoped = scopeRowsToActiveGen(family, 9);
+			const context = favs(25);
+			expect([...familyOnlyIds(scoped, filterPokemonIn(scoped, on, context), on, context)]).toEqual([26, 172, 10100]);
+		});
+	});
+
 	describe("familyOnlyIds", () => {
 		const scoped = scopeRowsToActiveGen(family, 9);
 		const only = (filters: Partial<typeof EMPTY_FILTERS>) => {
