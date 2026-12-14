@@ -3,7 +3,6 @@
 	import { createInfoPopover } from "../infoPopover.svelte";
 	import { getScroller, watchSize } from "../viewportWatch";
 	import type { RememberedTabs } from "../../utils/generationFallback";
-	import { resolveMoveForGame } from "../../utils/moveForGame";
 	import { resolveMoveView } from "../../utils/moveRows";
 	import CategoryBadge from "./CategoryBadge.svelte";
 	import InfoPopoverBox from "./InfoPopoverBox.svelte";
@@ -35,7 +34,13 @@
 	const popover = createInfoPopover();
 
 	const view = $derived(
-		resolveMoveView(moves, activeGen, { version: remembered.moveVersion, method: remembered.moveMethod }, evolvesAtLevels),
+		resolveMoveView(
+			moves,
+			activeGen,
+			{ version: remembered.moveVersion, method: remembered.moveMethod },
+			evolvesAtLevels,
+			moveDetails,
+		),
 	);
 
 	// In the phone band the list under the method tabs is at least one
@@ -112,7 +117,7 @@ identity rail from 760px and a column from 1100px. -->
 					<thead>
 						<tr>
 							<th>Move</th>
-							{#if view.method === "level-up"}<th class="col-right" title="Level"
+							{#if view.showLevel}<th class="col-right" title="Level"
 									>{@render columnLabel("Level", "Lv", "L")}</th
 								>{/if}
 							<th class="col-center" title="Type">{@render columnLabel("Type", "Type", "T")}</th>
@@ -126,7 +131,7 @@ identity rail from 760px and a column from 1100px. -->
 						{#each view.rows as row (row.kind === "move" ? row.move.name + row.move.levelLearnedAt : `divider-${row.level}`)}
 							{#if row.kind === "divider"}
 								<tr class="evolve-divider-row">
-									<td colspan={view.showCategory ? 7 : 6}>
+									<td colspan={view.columnCount}>
 										<svg class="evolve-divider-line" width="100%" height="6">
 											<line x1="0" y1="3" x2="100%" y2="3" />
 										</svg>
@@ -134,11 +139,10 @@ identity rail from 760px and a column from 1100px. -->
 								</tr>
 							{:else}
 								{@const move = row.move}
-								{@const detail = moveDetails[move.name]}
-								{@const shown = detail && resolveMoveForGame(move.name, detail, move.versionGroup)}
+								{@const shown = row.shown}
 								<tr class:row-shaded={row.moveIndex % 2 === 0}>
 									<td class="move-name-cell"><span class="pkdx-info-target" {...popover.target(move.name)}>{move.name}</span></td>
-									{#if view.method === "level-up"}<td class="col-right num">{move.levelLearnedAt}</td>{/if}
+									{#if view.showLevel}<td class="col-right num">{move.levelLearnedAt}</td>{/if}
 									<td class="col-center">
 										{#if shown}
 											<!-- Narrow, the name gives way to the type's icon (the

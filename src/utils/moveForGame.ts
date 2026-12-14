@@ -13,7 +13,7 @@ function releaseIndex(versionGroup: string): number {
 
 // What one game (a version group, the move table's Shown game) shows for a
 // move. The cached MoveDetail holds PokeAPI's values; anything that differs by
-// game is decided here, as the row is drawn.
+// game is decided here, as the move view resolves a row (resolveMoveView).
 //
 // Each past entry holds the values from before its game changed them, null for
 // a field it left alone. So each field takes its value from the first change

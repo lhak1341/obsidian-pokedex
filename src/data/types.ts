@@ -384,7 +384,7 @@ export interface MovePastValues {
 }
 
 // PokeAPI's values only, current and dated. What one game shows is resolved
-// when a row is drawn (resolveMoveForGame), never saved here.
+// when the move view resolves a row (resolveMoveForGame), never saved here.
 export interface MoveDetail {
 	type: string;
 	category: MoveCategory;

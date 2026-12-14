@@ -113,7 +113,7 @@ A row scoped to the Active Gen (`ActiveGenRow`, or `ActiveGen<T>` for a `Pokedex
 
 ## Shown game
 
-The version group whose moves the move table shows: its selected game tab, after Generation fallback (`resolveMoveView`'s `shownGen` names its generation). Data that belongs to a move row follows the Shown game, not Active Gen, because a move's values can change mid-generation (Platinum, Let's Go): the Category column (shown from Gen 4) and the move's type, power, accuracy and PP as they were in that game. Data that belongs to the Pokémon (typing, abilities, stats, EV yield) follows Active Gen. So switching the move table to another game tab changes the move rows' era and nothing else on the page.
+The version group whose moves the move table shows: its selected game tab, after Generation fallback (`resolveMoveView`'s `shownGen` names its generation). Data that belongs to a move row follows the Shown game, not Active Gen, because a move's values can change mid-generation (Platinum, Let's Go): the Category column (shown from Gen 4) and the move's type, power, accuracy and PP as they were in that game. Data that belongs to the Pokémon (typing, abilities, stats, EV yield) follows Active Gen. So switching the move table to another game tab changes the move rows' era and nothing else on the page. `resolveMoveView` (`src/utils/moveRows.ts`) resolves each row's values for the Shown game, through `resolveMoveForGame`, and `MoveBrowser` only draws them.
 
 ## Move category
 
