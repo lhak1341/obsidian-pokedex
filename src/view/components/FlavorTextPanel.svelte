@@ -85,7 +85,7 @@
 	}
 	/* Spans the identity column's full width, like a carousel control —
 	arrows pinned to the edges, label centered between them. Text styling
-	matches BarRow's .bar-label (the HP/Atk/... stat labels) rather than
+	matches StatBars' .bar-label (the HP/Atk/... stat labels) rather than
 	inventing a new one, since this plays the same "small muted caption"
 	role. */
 	.flavor-version-toggle {

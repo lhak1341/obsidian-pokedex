@@ -272,7 +272,7 @@ identity rail from 760px and a column from 1100px. -->
 		padding: 2px 8px;
 		text-transform: capitalize;
 	}
-	/* Numbers as Base Stats draws them (BarRow's .bar-value). */
+	/* Numbers as Base Stats draws them (StatBars' .bar-value). */
 	.move-table td.num {
 		font-family: var(--lk-font-code);
 		font-size: 0.85em;

@@ -1,15 +1,18 @@
 <script lang="ts">
 	import { STAT_COLORS, STAT_COLUMNS } from "../../data/constants";
 	import type { StatBlock } from "../../data/types";
-	import { STAT_BAR_CEILING, totalStat } from "../../utils/stats";
-	import BarRow from "./BarRow.svelte";
+	import { statBarFraction, totalStat } from "../../utils/stats";
 
 	let { stats }: { stats: StatBlock } = $props();
 </script>
 
 <div class="stat-bars">
 	{#each STAT_COLUMNS as col (col.key)}
-		<BarRow label={col.label} value={stats[col.key]} max={STAT_BAR_CEILING} color={STAT_COLORS[col.key]} />
+		<span class="bar-label">{col.label}</span>
+		<span class="bar-value">{stats[col.key]}</span>
+		<div class="bar-track">
+			<div class="bar-fill" style:width="{statBarFraction(stats[col.key]) * 100}%" style:background={STAT_COLORS[col.key]}></div>
+		</div>
 	{/each}
 	<div class="stat-total">
 		<span class="stat-total-label">Total</span>
@@ -18,6 +21,8 @@
 </div>
 
 <style>
+	/* Each stat puts three bare cells in this one grid, so the label, number
+	and track columns line up across every row. */
 	.stat-bars {
 		display: grid;
 		/* Label and number columns fit their content: fixed 36px and 32px
@@ -55,5 +60,24 @@
 		justify-self: end;
 		font-family: var(--lk-font-code);
 		font-size: 0.85em;
+	}
+	.bar-label {
+		font-weight: 600;
+		color: var(--lk-text-muted);
+		font-size: 0.85em;
+	}
+	.bar-value {
+		text-align: right;
+		font-family: var(--lk-font-code);
+		font-size: 0.85em;
+	}
+	.bar-track {
+		background: var(--lk-border);
+		border-radius: 4px;
+		height: 8px;
+		overflow: hidden;
+	}
+	.bar-fill {
+		height: 100%;
 	}
 </style>

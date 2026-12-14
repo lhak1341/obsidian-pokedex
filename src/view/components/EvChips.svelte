@@ -24,8 +24,8 @@
 		flex-wrap: wrap;
 		gap: 4px;
 	}
-	/* Same STAT_COLORS hue per stat as the detail screen's StatBars/BarRow —
-	but, like BarRow, that color stays an accent (dot + tinted background/
+	/* Same STAT_COLORS hue per stat as the detail screen's StatBars —
+	but, like its bars, that color stays an accent (dot + tinted background/
 	border via color-mix) rather than the text fill: several of these hues
 	(hp's lime, attack's yellow) read poorly as small text on a light theme's
 	near-white background, so the label itself stays var(--lk-text). */
