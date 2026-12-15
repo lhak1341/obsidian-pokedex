@@ -8,8 +8,12 @@ import {
 	IS_FINAL_EVOLUTION_STAGE,
 	MOVE_VERSION_TABS_BY_GEN,
 	REGIONAL_FORMS,
+	TYPE_INTRODUCED_GEN,
+	TYPE_NAMES,
+	type TypeName,
 	VERSION_TO_GENERATION,
 } from "./constants";
+import { TYPE_CHART_ERAS, typeChartEra, typeMultiplier } from "./typeChart";
 
 // Offline consistency between the hand-maintained generation-keyed tables in
 // constants.ts (see the "Recipe: adding the next generation" in
@@ -90,5 +94,62 @@ describe("curated tables reference real generations", () => {
 		for (const [version, generationId] of Object.entries(VERSION_TO_GENERATION)) {
 			expect(GENERATION_IDS.has(generationId), `version ${version}`).toBe(true);
 		}
+	});
+});
+
+describe("type chart eras", () => {
+	it("gives every generation exactly one era, in generation order", () => {
+		expect(TYPE_CHART_ERAS.flatMap((era) => era.generations)).toEqual(GENERATIONS.map((g) => g.id));
+	});
+
+	// The generator merges consecutive generations with equal charts rather
+	// than assuming the boundaries; this pins what PokeAPI's past entries gave.
+	it("splits into Gen 1, Gens 2-5 and Gens 6 onward", () => {
+		expect(TYPE_CHART_ERAS.map((era) => era.generations[0])).toEqual([1, 2, 6]);
+	});
+
+	it("lists exactly the types that exist in each era (15, 17, 18)", () => {
+		expect(TYPE_CHART_ERAS.map((era) => era.types.length)).toEqual([15, 17, 18]);
+		for (const era of TYPE_CHART_ERAS) {
+			for (const generation of era.generations) {
+				const existing = TYPE_NAMES.filter((type) => (TYPE_INTRODUCED_GEN[type] ?? 1) <= generation);
+				expect(era.types, `types of Gen ${generation}`).toEqual(existing);
+			}
+		}
+	});
+
+	it("names only the era's own types on both sides, never unknown, shadow or stellar", () => {
+		for (const era of TYPE_CHART_ERAS) {
+			const types: readonly string[] = era.types;
+			for (const [attacking, row] of Object.entries(era.chart)) {
+				expect(types.includes(attacking), `attacking ${attacking} in Gen ${era.generations[0]}`).toBe(true);
+				for (const [defending, multiplier] of Object.entries(row)) {
+					expect(types.includes(defending), `${attacking} -> ${defending} in Gen ${era.generations[0]}`).toBe(true);
+					expect([0, 0.5, 2].includes(multiplier), `${attacking} -> ${defending} is ${multiplier}`).toBe(true);
+				}
+			}
+		}
+	});
+
+	it("holds the known era changes", () => {
+		const at = (generation: number, attacking: TypeName, defending: TypeName) => {
+			const era = typeChartEra(generation);
+			if (!era) throw new Error(`no era for Gen ${generation}`);
+			return typeMultiplier(era, attacking, defending);
+		};
+		const has = (generation: number, type: TypeName) =>
+			(typeChartEra(generation)?.types ?? []).includes(type);
+
+		// Gen 1's chart, then Gen 2's correction.
+		expect([at(1, "ghost", "psychic"), at(2, "ghost", "psychic")]).toEqual([0, 2]);
+		expect([at(1, "bug", "poison"), at(2, "bug", "poison")]).toEqual([2, 0.5]);
+		expect([at(1, "poison", "bug"), at(2, "poison", "bug")]).toEqual([2, 1]);
+		expect([at(1, "ice", "fire"), at(2, "ice", "fire")]).toEqual([1, 0.5]);
+		// Dark and Steel from Gen 2, Fairy from Gen 6.
+		expect([has(1, "dark"), has(1, "steel"), has(2, "dark"), has(2, "steel")]).toEqual([false, false, true, true]);
+		expect([has(5, "fairy"), has(6, "fairy")]).toEqual([false, true]);
+		// Steel loses its Ghost and Dark resistances in Gen 6.
+		expect([at(5, "ghost", "steel"), at(6, "ghost", "steel")]).toEqual([0.5, 1]);
+		expect([at(5, "dark", "steel"), at(6, "dark", "steel")]).toEqual([0.5, 1]);
 	});
 });

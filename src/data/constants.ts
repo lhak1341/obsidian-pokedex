@@ -255,7 +255,7 @@ export const TYPE_NAMES = [
 	"rock", "ghost", "dragon", "dark", "steel", "fairy",
 ] as const;
 
-type TypeName = (typeof TYPE_NAMES)[number];
+export type TypeName = (typeof TYPE_NAMES)[number];
 
 // The generation each type arrived in, for the types that came after Gen 1.
 // PokeAPI dates them too (`/type/{name}`'s generation); three never change, so

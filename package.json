@@ -17,6 +17,7 @@
 		"lint:styles": "stylelint styles.src.css 'src/**/*.css' 'src/**/*.svelte'",
 		"lint:fix": "eslint 'src/**/*.ts' 'src/**/*.svelte' 'scripts/*.ts' --fix",
 		"generate:evolution-stages": "bun scripts/generate-evolution-stages.ts",
+		"generate:type-chart": "bun scripts/generate-type-chart.ts",
 		"verify:release": "bun run scripts/verify-release.mjs"
 	},
 	"devDependencies": {
