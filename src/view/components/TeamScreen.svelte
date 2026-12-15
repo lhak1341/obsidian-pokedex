@@ -265,6 +265,7 @@
 		// A learnset that failed before is asked for again.
 		if (failedLearnsets.has(row.pokemonName)) askedLearnsets.delete(row.pokemonName);
 		requestLearnset(row);
+		if (phone && picker === null) savedScroll = scrollerOf()?.scrollTop ?? null;
 		picker = { path: team.path, slot: member.slot, name: member.name, replacing };
 	}
 
@@ -304,7 +305,9 @@
 	}
 
 	// At phone width the picker is the whole screen (a full-screen sheet): it
-	// opens at the top, and closing it puts the team back where it was.
+	// opens at the top, and closing it puts the team back where it was. The
+	// position is read when the picker opens, before the swap: read after it,
+	// the team was already gone and 120px came back as 17.5.
 	const scrollerOf = getScroller();
 	let savedScroll: number | null = null;
 	$effect(() => {
@@ -312,10 +315,8 @@
 		untrack(() => {
 			const scroller = scrollerOf();
 			if (!scroller) return;
-			if (sheetOpen && savedScroll === null) {
-				savedScroll = scroller.scrollTop;
-				scroller.scrollTop = 0;
-			} else if (!sheetOpen && savedScroll !== null) {
+			if (sheetOpen) scroller.scrollTop = 0;
+			else if (savedScroll !== null) {
 				scroller.scrollTop = savedScroll;
 				savedScroll = null;
 			}
