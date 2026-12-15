@@ -1,5 +1,5 @@
 import { type App, debounce, type EventRef, type TFile } from "obsidian";
-import { readTeamNote, setTeamGeneration, type TeamNote } from "../utils/teamNote";
+import { appendTeamMember, newTeamPath, readTeamNote, setTeamGeneration, startTeam, type TeamNote, teamFolderPath } from "../utils/teamNote";
 
 // Where the Team screen gets its Teams (CONTEXT.md): every note whose
 // frontmatter says `pokedex: team`, in any folder, read from metadataCache.
@@ -13,6 +13,12 @@ export interface TeamSource {
 	subscribe(listener: () => void): () => void;
 	// Writes `generation` and nothing else.
 	setGeneration(path: string, generation: number): Promise<void>;
+	// Appends a canonical PokeAPI name to `members`, touching nothing else.
+	addMember(path: string, pokemonName: string): Promise<void>;
+	// Creates "New team" (numbered on a collision) in the Team folder setting's
+	// folder, made if missing, at `generation` with `pokemonName` as its one
+	// member. Resolves the new note's path.
+	createTeam(folderSetting: string, generation: number, pokemonName: string): Promise<string>;
 }
 
 const CHANGE_DEBOUNCE_MS = 300;
@@ -50,10 +56,38 @@ export class VaultTeams implements TeamSource {
 	}
 
 	async setGeneration(path: string, generation: number): Promise<void> {
+		await this.change(path, (frontmatter) => setTeamGeneration(frontmatter, generation));
+	}
+
+	async addMember(path: string, pokemonName: string): Promise<void> {
+		await this.change(path, (frontmatter) => appendTeamMember(frontmatter, pokemonName));
+	}
+
+	async createTeam(folderSetting: string, generation: number, pokemonName: string): Promise<string> {
+		const { vault, fileManager } = this.app;
+		const folder = teamFolderPath(folderSetting);
+		if (folder !== "" && !vault.getAbstractFileByPath(folder)) await vault.createFolder(folder);
+		const file = await vault.create(newTeamPath(folder, (path) => vault.getAbstractFileByPath(path) !== null), "");
+		try {
+			await fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+				startTeam(frontmatter, generation);
+				appendTeamMember(frontmatter, pokemonName);
+			});
+		} catch (error) {
+			// An empty note that isn't a team would only take the name "New team"
+			// from the next try. It was made a moment ago and holds nothing; trashed
+			// the user's way (Files and links setting), as the lint rule asks.
+			await fileManager.trashFile(file);
+			throw error;
+		}
+		return file.path;
+	}
+
+	// Every write goes through processFrontMatter, which hands over the note's
+	// frontmatter to change in place: the note body is never touched.
+	private async change(path: string, apply: (frontmatter: Record<string, unknown>) => void): Promise<void> {
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) throw new Error(`No team note at ${path}`);
-		await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
-			setTeamGeneration(frontmatter, generation);
-		});
+		await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => apply(frontmatter));
 	}
 }

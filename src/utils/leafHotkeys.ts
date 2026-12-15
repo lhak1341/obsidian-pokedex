@@ -21,8 +21,9 @@ export type LeafHotkeyInput = {
 	shift: boolean;
 	// The event's target is a text input, textarea or contenteditable.
 	editable: boolean;
-	// The Team list and Team screens register no screen handlers
-	// (LeafCommandRegistry), so there only the history keys act.
+	// The Team list registers no screen handlers (LeafCommandRegistry), and
+	// the Team screen only focusSearch (its quick-add box), so there the
+	// history keys and Mod+Shift+L act.
 	screen: "table" | "detail" | "teams" | "team";
 	// This leaf is the workspace's active Pokedex leaf.
 	active: boolean;

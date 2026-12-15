@@ -94,6 +94,7 @@ export function hydrateSettings(saved: unknown, defaults: PluginSettings): Plugi
 			typeof s.activeGen === "number" && knownGenerationIds.includes(s.activeGen) ? s.activeGen : defaults.activeGen,
 		favoritePokemonIds: numberArray(s.favoritePokemonIds, defaults.favoritePokemonIds),
 		reduceMotion: typeof s.reduceMotion === "boolean" ? s.reduceMotion : defaults.reduceMotion,
+		teamFolder: typeof s.teamFolder === "string" ? s.teamFolder : defaults.teamFolder,
 		layoutByWidthClass: byWidthClass(s.layoutByWidthClass, BROWSE_LAYOUTS, defaults.layoutByWidthClass),
 		cardSizeByWidthClass: byWidthClass(s.cardSizeByWidthClass, CARD_SIZES, defaults.cardSizeByWidthClass),
 	};

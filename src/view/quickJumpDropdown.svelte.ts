@@ -3,14 +3,16 @@ import type { PokedexTableRow } from "../data/types";
 import { type QuickJumpItem, quickJumpItems, stepQuickJumpNav, type TypeFilterState } from "../utils/quickJump";
 import { LEAF_COMMANDS_CONTEXT, type LeafCommandRegistry } from "./LeafCommandRegistry";
 
-// Shared by QuickSearch (detail screen) and FilterBar's own search box
-// (browse table) — both wrap quickJumpItems/stepQuickJumpNav with the same
-// open/activeIndex state, DOM event wiring, and the Cmd/Ctrl+Shift+L leaf
-// hotkey's focus handler. The two callers diverge only on what "search text" is bound
-// to (QuickSearch owns an ephemeral local string; FilterBar's is
-// filters.search, also the table's own live filter) and on two commit-path
-// side effects — see onSelect/onEscape below — so this hook takes both as
-// reactive reads/callbacks rather than owning them itself.
+// Shared by QuickSearch (detail screen), FilterBar's own search box (browse
+// table) and TeamQuickAdd (Team screen) — all wrap
+// quickJumpItems/stepQuickJumpNav with the same open/activeIndex state, DOM
+// event wiring, and the Cmd/Ctrl+Shift+L leaf hotkey's focus handler. The
+// callers diverge only on what "search text" is bound to (QuickSearch and
+// TeamQuickAdd own an ephemeral local string; FilterBar's is filters.search,
+// also the table's own live filter) and on the commit-path side effects (a
+// blur, a screen switch, or adding a member and keeping focus) — see
+// onSelect/onEscape below — so this hook takes both as reactive
+// reads/callbacks rather than owning them itself.
 export function createQuickJumpDropdown(options: {
 	rows: () => PokedexTableRow[];
 	query: () => string;
@@ -18,7 +20,7 @@ export function createQuickJumpDropdown(options: {
 	// The screen this search box sits on. Mod+Shift+L focuses only the
 	// showing screen's box (LeafCommandRegistry), not FilterBar's under the
 	// hidden table too.
-	screen: "table" | "detail";
+	screen: "table" | "detail" | "team";
 	// Caller-specific extra for a committed selection — e.g. QuickSearch
 	// blurs (so the editable-target rule doesn't block the "["/"]" leaf
 	// hotkey right after navigating, since it stays mounted on the same

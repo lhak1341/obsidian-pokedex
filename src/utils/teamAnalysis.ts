@@ -1,4 +1,5 @@
 import type { TypeName } from "../data/constants";
+import type { PokedexTableRow } from "../data/types";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
 import type { TeamNote } from "./teamNote";
 import { type RosterMember, type RowsByPokemonName, teamRoster } from "./teamRoster";
@@ -102,9 +103,16 @@ function headlinesOf(defence: readonly DefenceRow[], coverage: readonly Coverage
 	return lines.length > 0 ? lines : ["No shared weaknesses"];
 }
 
+// A Pokémon from after the team's generation (by the row's own generation,
+// so Alolan Rattata is Gen 7): uncounted here, and marked "not in Gen N" in
+// the Team screen's quick-add. No generation, no later one.
+export function isLaterGeneration(row: Pick<PokedexTableRow, "generationId">, generation: number | null): boolean {
+	return generation !== null && row.generationId > generation;
+}
+
 function uncounted(member: RosterMember, generation: number | null): Uncounted | null {
 	if (!member.row) return "not-loaded";
-	return generation !== null && member.row.generationId > generation ? "later-generation" : null;
+	return isLaterGeneration(member.row, generation) ? "later-generation" : null;
 }
 
 export function analyseTeam(team: Pick<TeamNote, "members" | "generation">, rows: RowsByPokemonName): TeamView {

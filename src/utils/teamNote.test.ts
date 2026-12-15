@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeTeamWarning, labelTeams, readTeamNote, setTeamGeneration, type TeamNote } from "./teamNote";
+import { appendTeamMember, describeTeamWarning, newTeamPath, startTeam, teamFolderPath, labelTeams, readTeamNote, setTeamGeneration, type TeamNote } from "./teamNote";
 
 const file = (path: string) => {
 	const parts = path.split("/");
@@ -152,5 +152,84 @@ describe("labelTeams", () => {
 
 	it("leaves a vault-root team's name bare beside a same-named team in a folder", () => {
 		expect(labelTeams([team("Rain.md"), team("Old/Rain.md")]).map((t) => t.label)).toEqual(["Rain", "Rain · Old"]);
+	});
+});
+
+describe("appendTeamMember", () => {
+	it("adds the name at the end, after the members already there", () => {
+		const fm: Record<string, unknown> = { pokedex: "team", generation: 1, members: ["pikachu", "bulbasaur"] };
+		appendTeamMember(fm, "squirtle");
+		expect(fm.members).toEqual(["pikachu", "bulbasaur", "squirtle"]);
+	});
+
+	it("adds a duplicate as a slot of its own", () => {
+		const fm: Record<string, unknown> = { members: ["pikachu"] };
+		appendTeamMember(fm, "pikachu");
+		expect(fm.members).toEqual(["pikachu", "pikachu"]);
+	});
+
+	it("keeps every entry as written, maps and hand-written spellings included", () => {
+		const fm: Record<string, unknown> = { members: [" Pikachu ", { name: "eevee", ability: "adaptability" }, null] };
+		appendTeamMember(fm, "rattata-alola");
+		expect(fm.members).toEqual([" Pikachu ", { name: "eevee", ability: "adaptability" }, null, "rattata-alola"]);
+	});
+
+	it("touches no other property", () => {
+		const fm: Record<string, unknown> = { pokedex: "Team", generation: "4", tags: ["rain"], members: [] };
+		appendTeamMember(fm, "ludicolo");
+		expect(fm).toEqual({ pokedex: "Team", generation: "4", tags: ["rain"], members: ["ludicolo"] });
+	});
+
+	it("starts the list when members is missing or empty", () => {
+		const missing: Record<string, unknown> = { pokedex: "team" };
+		appendTeamMember(missing, "pikachu");
+		expect(missing).toEqual({ pokedex: "team", members: ["pikachu"] });
+		const nulled: Record<string, unknown> = { members: null };
+		appendTeamMember(nulled, "pikachu");
+		expect(nulled.members).toEqual(["pikachu"]);
+	});
+
+	it("refuses to replace a members value that isn't a list", () => {
+		const fm: Record<string, unknown> = { members: "pikachu, eevee" };
+		expect(() => appendTeamMember(fm, "squirtle")).toThrow("members isn't a list");
+		expect(fm.members).toBe("pikachu, eevee");
+	});
+});
+
+describe("new team", () => {
+	it("is New team in the team folder when that name is free", () => {
+		expect(newTeamPath("Pokédex teams", () => false)).toBe("Pokédex teams/New team.md");
+	});
+
+	it("numbers the name on a collision, from 1, skipping every taken one", () => {
+		const taken = new Set(["Pokédex teams/New team.md", "Pokédex teams/New team 1.md", "Pokédex teams/New team 2.md"]);
+		expect(newTeamPath("Pokédex teams", (path) => taken.has(path))).toBe("Pokédex teams/New team 3.md");
+	});
+
+	it("goes at the vault root when the folder setting is empty", () => {
+		expect(newTeamPath("", (path) => path === "New team.md")).toBe("New team 1.md");
+	});
+
+	it("reads the folder setting leniently: slashes and spaces at the ends dropped, doubled slashes collapsed", () => {
+		expect(teamFolderPath("Pokédex teams/")).toBe("Pokédex teams");
+		expect(teamFolderPath(" /Games//Teams/ ")).toBe("Games/Teams");
+		expect(teamFolderPath("/")).toBe("");
+		expect(newTeamPath("Pokédex teams/", () => false)).toBe("Pokédex teams/New team.md");
+	});
+
+	it("starts a team at the given generation with no members, keeping what the note already has", () => {
+		const fm: Record<string, unknown> = { tags: ["draft"] };
+		startTeam(fm, 3);
+		expect(fm).toEqual({ tags: ["draft"], pokedex: "team", generation: 3, members: [] });
+	});
+
+	it("reads back as a team at that generation, and takes a first member", () => {
+		const fm: Record<string, unknown> = {};
+		startTeam(fm, 9);
+		appendTeamMember(fm, "sprigatito");
+		const team = readTeamNote({ path: "Pokédex teams/New team.md", basename: "New team", folder: "Pokédex teams" }, fm);
+		expect(team?.generation).toBe(9);
+		expect(team?.members).toEqual(["sprigatito"]);
+		expect(team?.warnings).toEqual([]);
 	});
 });

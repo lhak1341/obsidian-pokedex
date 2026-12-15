@@ -664,6 +664,10 @@ export interface ViewSettings extends FontRoleSettings {
 	// for the OS's prefers-reduced-motion (stricter than the kit, which keeps
 	// colour fades there), so this is for someone who wants it in Pokedex only.
 	reduceMotion: boolean;
+	// Where a new Team note is created (CONTEXT.md "Team"), as the user typed
+	// it; utils/teamNote.ts's teamFolderPath reads it as a vault path. Created
+	// on first use. A team note is read from any folder.
+	teamFolder: string;
 }
 
 // The preferences the browse and detail screens change in place. Saved

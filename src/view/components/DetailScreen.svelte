@@ -46,7 +46,7 @@
 	const MAX_HATCH_COUNTER = 120;
 
 	let {
-		repository, id, rows, spriteStyle, useTypeIcons, useCategoryIcons, activeGen, band, isFavorite, onToggleFavorite, onBack, onSelect,
+		repository, id, rows, spriteStyle, useTypeIcons, useCategoryIcons, activeGen, band, isFavorite, onToggleFavorite, onTeamMenu, onBack, onSelect,
 	}: {
 		repository: PokedexRepository;
 		id: number;
@@ -61,6 +61,8 @@
 		band: DetailBand;
 		isFavorite: boolean;
 		onToggleFavorite: (id: number) => void;
+		// The team button: opens the Pokémon menu (Team items included) under it.
+		onTeamMenu: (id: number, anchor: HTMLElement) => void;
 		onBack: () => void;
 		onSelect: (id: number) => void;
 	} = $props();
@@ -414,6 +416,16 @@
 						<div class="name-line">
 							<p class="mon-name" role="heading" aria-level="2">{formatPokemonDisplayName(entry)}</p>
 							<FavoriteToggle active={isFavorite} onToggle={() => onToggleFavorite(entry.id)} size={18} />
+							<!-- Adding to a team (CONTEXT.md "Team"): the same menu as
+							browse's long-press, so being on a team stars nothing. -->
+							<button
+								type="button"
+								class="team-menu-button"
+								aria-label="Add to a team"
+								onclick={(e) => onTeamMenu(entry.id, e.currentTarget)}
+							>
+								<Icon name="users" size={16} strokeWidth={2.25} />
+							</button>
 						</div>
 						<div class="type-row">
 							{#each heroTypes as type (type)}
@@ -976,6 +988,29 @@
 		same in the table's name cell. */
 		display: flex;
 		align-items: center;
+	}
+	/* button.team-menu-button: Obsidian's button rules otherwise win the rest
+	state (root CLAUDE.md, Styles). Shaped like FavoriteToggle beside it. */
+	button.team-menu-button {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		height: auto;
+		margin-left: 2px;
+		padding: 2px;
+		background: transparent;
+		border: none;
+		box-shadow: none;
+		border-radius: var(--lk-radius-s);
+		color: var(--lk-text-faint);
+		opacity: 0.55;
+		cursor: pointer;
+		transition: color var(--lk-duration-fast) ease-out, opacity var(--lk-duration-fast) ease-out;
+	}
+	button.team-menu-button:hover {
+		opacity: 1;
+		color: var(--lk-text-muted);
+		background: transparent;
 	}
 	.mon-name {
 		margin: 0;

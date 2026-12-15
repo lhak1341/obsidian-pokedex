@@ -119,6 +119,48 @@ export function setTeamGeneration(frontmatter: Record<string, unknown>, generati
 	frontmatter.generation = generation;
 }
 
+// Adds a member at the end of `members` and changes nothing else: every
+// entry already there stays as written (a hand-written " Pikachu " is not
+// tidied), and a duplicate takes a slot of its own. `name` is a canonical
+// PokeAPI name (the browse row's pokemonName), the only spelling this writes.
+// A missing or empty list is started; a value that isn't a list is the user's,
+// so this throws rather than replace it (readTeamNote warns about it).
+export function appendTeamMember(frontmatter: Record<string, unknown>, name: string): void {
+	const current = frontmatter.members;
+	if (current === undefined || current === null) frontmatter.members = [name];
+	else if (Array.isArray(current)) frontmatter.members = [...(current as unknown[]), name];
+	else throw new Error(describeTeamWarning({ kind: "members-not-a-list" }));
+}
+
+// The "Team folder" setting as a vault path: lenient like the rest of the
+// note's reading, so "Pokédex teams/" and "/Pokédex teams" name one folder.
+// "" is the vault root.
+export function teamFolderPath(setting: string): string {
+	return setting.trim().split("/").filter((part) => part !== "").join("/");
+}
+
+const NEW_TEAM_NAME = "New team";
+
+// Where a new team note goes: "New team", then "New team 1", "New team 2", …
+// on a collision, so creating one never fails on a name. `exists` is the
+// vault's own lookup.
+export function newTeamPath(folderSetting: string, exists: (path: string) => boolean): string {
+	const folder = teamFolderPath(folderSetting);
+	const pathFor = (n: number) => `${folder === "" ? "" : `${folder}/`}${NEW_TEAM_NAME}${n === 0 ? "" : ` ${n}`}.md`;
+	let n = 0;
+	while (exists(pathFor(n))) n++;
+	return pathFor(n);
+}
+
+// A new team's frontmatter, for processFrontMatter on the just-created note:
+// `generation` is the Active Gen at creation, and stays put after (the
+// team's own from then on). Members are added after, by appendTeamMember.
+export function startTeam(frontmatter: Record<string, unknown>, generation: number): void {
+	frontmatter.pokedex = "team";
+	frontmatter.generation = generation;
+	frontmatter.members = [];
+}
+
 export interface LabelledTeam {
 	team: TeamNote;
 	// The name, with " · <folder>" after a name two teams share (a team at the

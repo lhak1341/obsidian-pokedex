@@ -18,6 +18,7 @@ const DEFAULTS: PluginSettings = {
 	activeGen: 9,
 	favoritePokemonIds: [],
 	reduceMotion: false,
+	teamFolder: "Pokédex teams/",
 	layoutByWidthClass: { narrow: "card", wide: "table" },
 };
 
@@ -43,6 +44,7 @@ describe("hydrateSettings", () => {
 			reduceMotion: true,
 			layoutByWidthClass: { narrow: "table", wide: "card" },
 			cardSizeByWidthClass: { narrow: "large", wide: "medium" },
+			teamFolder: "Games/Teams",
 		};
 		expect(hydrateSettings(saved, DEFAULTS)).toEqual(saved);
 	});
@@ -88,6 +90,8 @@ describe("hydrateSettings", () => {
 		["activeGen", 99],
 		["activeGen", "9"],
 		["fontHeadingCustom", 5],
+		["teamFolder", 5],
+		["teamFolder", null],
 	])("falls back to the default for an invalid %s (%j)", (key, bad) => {
 		const out = hydrateSettings({ [key]: bad }, DEFAULTS);
 		expect(out[key as keyof PluginSettings]).toEqual(DEFAULTS[key as keyof PluginSettings]);

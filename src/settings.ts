@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 	activeGen: Math.max(...GENERATIONS.map((g) => g.id)),
 	favoritePokemonIds: [],
 	reduceMotion: false,
+	teamFolder: "Pokédex teams/",
 	layoutByWidthClass: { ...DEFAULT_LAYOUT_BY_WIDTH_CLASS },
 	cardSizeByWidthClass: { ...DEFAULT_CARD_SIZE_BY_WIDTH_CLASS },
 };
@@ -111,6 +112,17 @@ export class PokedexSettingTab extends PluginSettingTab {
 					{
 						name: "Default sort column",
 						control: { type: "dropdown", key: "defaultSortColumn", options: { id: "Dex number", name: "Name" } },
+					},
+				],
+			},
+			{
+				type: "group",
+				heading: "Teams",
+				items: [
+					{
+						name: "Team folder",
+						desc: "Where new team notes are created; the folder is made on first use. A note with pokedex: team is a team in any folder.",
+						control: { type: "text", key: "teamFolder", placeholder: DEFAULT_SETTINGS.teamFolder },
 					},
 				],
 			},

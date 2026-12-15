@@ -11,7 +11,7 @@
 	import { onDestroy, untrack } from "svelte";
 	import { createInfoDescription } from "../infoDescription.svelte";
 	import { provideScreenRoot } from "../domPosition";
-	import { createFavoriteMenu } from "../favoriteMenu";
+	import { createFavoriteMenu, type MenuItemSpec } from "../favoriteMenu";
 	import CardGrid from "./CardGrid.svelte";
 	import { CARD_SIZE_LABELS, CARD_SIZES, type CardSize } from "../../utils/cardView";
 	import FilterBar from "./FilterBar.svelte";
@@ -23,7 +23,7 @@
 	let {
 		rows, density, defaultSortColumn, visibleFields, cardFields, useTypeIcons, repository, activeGen, enabledGenerations,
 		favoriteIds, layout, narrow, onLayoutChange, cardSize, onCardSizeChange, onToggleField, onToggleCardField,
-		onToggleFavorite, onSelect, onOpenTeams,
+		onToggleFavorite, onSelect, onOpenTeams, moreMenuItems,
 	}: {
 		rows: PokedexTableRow[];
 		density: "compact" | "comfortable";
@@ -57,6 +57,8 @@
 		onSelect: (id: number) => void;
 		// The Team list (CONTEXT.md "Team"), a screen of its own.
 		onOpenTeams: () => void;
+		// The menu's items after the favourite one: the Team items (PokedexApp).
+		moreMenuItems: (id: number) => MenuItemSpec[];
 	} = $props();
 
 	// Same fetch-once-and-cache-per-name hook as DetailScreen's HeldItemsPanel
@@ -141,10 +143,12 @@
 
 	// Favouriting from a list is a menu (right-click or press and hold), on
 	// table rows and Card view tiles alike: their favourite dot is a marker only
-	// (#35). Reads favoriteIds when it opens, so it never shows a stale title.
+	// (#35). Reads favoriteIds and the teams when it opens, so it never shows a
+	// stale title. Adding to a team is the same menu's Team items.
 	const favoriteMenu = createFavoriteMenu({
 		isFavorite: (id) => favoriteIds.has(id),
 		onToggle: (id) => onToggleFavorite(id),
+		moreItems: (id) => moreMenuItems(id),
 	});
 	onDestroy(() => favoriteMenu.destroy());
 

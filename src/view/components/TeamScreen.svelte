@@ -9,6 +9,7 @@
 	import { indexRowsByPokemonName } from "../../utils/teamRoster";
 	import type { TeamSource } from "../VaultTeams";
 	import TypeBadge from "./TypeBadge.svelte";
+	import TeamQuickAdd from "./TeamQuickAdd.svelte";
 
 	// The Team list and one open Team (CONTEXT.md). Each is a View history
 	// entry (PokedexApp turns the callbacks into records). A wide pane shows the
@@ -58,6 +59,14 @@
 		teams.setGeneration(team.path, generation).catch((error: unknown) => {
 			select.value = team.generation === null ? "" : String(team.generation);
 			new Notice(`Couldn't set the generation: ${error instanceof Error ? error.message : String(error)}`);
+		});
+	}
+
+	// Quick-add's select: the row's canonical PokeAPI name, at the end. The
+	// note's re-read draws the new card.
+	function addMember(team: TeamNote, row: PokedexTableRow) {
+		teams.addMember(team.path, row.pokemonName).catch((error: unknown) => {
+			new Notice(`Couldn't add ${formatPokemonDisplayName(row)}: ${error instanceof Error ? error.message : String(error)}`);
 		});
 	}
 
@@ -149,8 +158,9 @@
 				{/each}
 			</ul>
 		{/if}
+		<TeamQuickAdd {rows} generation={team.generation} onAdd={(row) => addMember(team, row)} />
 		{#if roster.length === 0}
-			<p class="team-empty">No members yet: add Pokémon names to the note's <code>members</code> list.</p>
+			<p class="team-empty">No members yet: add one above, or from a Pokémon's menu in the list.</p>
 		{:else}
 			<ol class="roster">
 				{#each roster as member (member.slot)}

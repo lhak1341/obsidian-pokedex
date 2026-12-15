@@ -11,6 +11,9 @@
 	import { describePartialLoadOutcome, describeRetryOutcome } from "../utils/loadNotices";
 	import { type DetailNavigationState, type NavRecord, type NavScreen, type ScrollInstruction, TEAMS_RECORD } from "./DetailNavigationState";
 	import type { TeamSource } from "./VaultTeams";
+	import { labelTeams } from "../utils/teamNote";
+	import { formatPokemonDisplayName } from "../utils/pokemonDisplay";
+	import { type FavoriteMenuDeps, type MenuItemSpec, openPokemonMenu, teamMenuItems } from "./favoriteMenu";
 	import TeamScreen from "./components/TeamScreen.svelte";
 	import { LEAF_COMMANDS_CONTEXT, type LeafCommandRegistry } from "./LeafCommandRegistry";
 	import DetailScreen from "./components/DetailScreen.svelte";
@@ -237,6 +240,47 @@
 	function backToTeams() {
 		onNavigate(navState.backToTeams());
 	}
+
+	// The Team items of the Pokémon menu (favoriteMenu.ts): browse's long-press
+	// menu and the detail screen's team button. The teams are read when a menu
+	// opens, so one made a moment ago is listed. Unscoped rows: a member is
+	// stored by its PokeAPI name, whatever the Active Gen.
+	const rowsById = $derived(new Map(view.rows.map((row) => [row.id, row])));
+	const noteName = (path: string) => (path.split("/").pop() ?? path).replace(/\.md$/, "");
+	const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+	function teamItems(id: number): MenuItemSpec[] {
+		const row = rowsById.get(id);
+		if (!row) return [];
+		const label = formatPokemonDisplayName(row);
+		return teamMenuItems(labelTeams(teams.list()), label, {
+			onAdd: (path, teamLabel) => {
+				teams.addMember(path, row.pokemonName).then(
+					() => new Notice(`Added ${label} to ${teamLabel}.`),
+					(error: unknown) => new Notice(`Couldn't add ${label}: ${errorText(error)}`),
+				);
+			},
+			// At the Active Gen, which the team then keeps (CONTEXT.md "Team").
+			onNewTeam: () => {
+				teams.createTeam(settings.teamFolder, settings.activeGen, row.pokemonName).then(
+					(path) => new Notice(`Created ${noteName(path)} with ${label}.`),
+					(error: unknown) => new Notice(`Couldn't create a team: ${errorText(error)}`),
+				);
+			},
+		});
+	}
+
+	const pokemonMenuDeps: FavoriteMenuDeps = {
+		isFavorite: (id) => favoriteIds.has(id),
+		onToggle: (id) => toggleFavorite(id),
+		moreItems: (id) => teamItems(id),
+	};
+
+	// The detail screen's team button: the same menu, under the button.
+	function openTeamMenu(id: number, anchor: HTMLElement) {
+		const rect = anchor.getBoundingClientRect();
+		openPokemonMenu(id, { at: "press", x: rect.left, y: rect.bottom, doc: anchor.ownerDocument }, pokemonMenuDeps);
+	}
 </script>
 
 <div class="pokedex-view" bind:this={rootEl} onscroll={mobile ? onScroll : undefined}>
@@ -290,6 +334,7 @@
 				onToggleFavorite={toggleFavorite}
 				onSelect={openDetail}
 				onOpenTeams={openTeams}
+				moreMenuItems={teamItems}
 			/>
 		</div>
 		{#if screen === "detail" && selectedId !== null}
@@ -304,6 +349,7 @@
 				band={pane.band}
 				isFavorite={favoriteIds.has(selectedId)}
 				onToggleFavorite={toggleFavorite}
+				onTeamMenu={openTeamMenu}
 				onBack={backToTable}
 				onSelect={openDetail}
 			/>

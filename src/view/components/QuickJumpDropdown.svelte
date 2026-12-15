@@ -1,13 +1,17 @@
 <script lang="ts">
+	import type { PokedexTableRow } from "../../data/types";
 	import type { QuickJumpItem } from "../../utils/quickJump";
 	import { formatDexNumber, formatPokemonDisplayName } from "../../utils/pokemonDisplay";
 	import TypeBadge from "./TypeBadge.svelte";
 
-	let { items, activeIndex, onSelect, onHover }: {
+	let { items, activeIndex, onSelect, onHover, mark }: {
 		items: QuickJumpItem[];
 		activeIndex: number;
 		onSelect: (item: QuickJumpItem) => void;
 		onHover: (index: number) => void;
+		// A warning after a Pokémon's name, or null: TeamQuickAdd's "not in
+		// Gen N". The entry stays choosable.
+		mark?: (row: PokedexTableRow) => string | null;
 	} = $props();
 </script>
 
@@ -31,6 +35,10 @@
 				{:else}
 					<span class="quick-jump-dropdown-id">#{formatDexNumber(item.row.dexNumber)}</span>
 					<span class="quick-jump-dropdown-name">{formatPokemonDisplayName(item.row)}</span>
+					{@const warning = mark?.(item.row) ?? null}
+					{#if warning}
+						<span class="lk-chip lk-chip--warning quick-jump-dropdown-mark">{warning}</span>
+					{/if}
 				{/if}
 			</button>
 		</li>
@@ -86,5 +94,9 @@
 	}
 	.quick-jump-dropdown-name {
 		text-transform: capitalize;
+	}
+	.quick-jump-dropdown-mark {
+		margin-left: auto;
+		font-size: 0.75em;
 	}
 </style>
