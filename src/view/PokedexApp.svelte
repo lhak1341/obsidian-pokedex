@@ -371,6 +371,7 @@
 				loadEvolutionChain={(id) => repository.getScopedEvolutionChain(id)}
 				loadLearnset={(id) => repository.getLearnset(id)}
 				loadMoveDetail={(name) => repository.getMoveDetails(name)}
+				loadAbilityDescription={(name) => repository.getAbilityDescription(name)}
 				loadMoveDetails={(names, onResult) => repository.getMoveDetailsForMoves(names, onResult)}
 				enabledGenerations={settings.enabledGenerations}
 				loading={view.progress.loaded < view.progress.total}

@@ -49,11 +49,43 @@ const balanced: PokedexTableRow[] = [
 	makeRow({ id: 637, name: "volcarona", pokemonName: "volcarona", types: ["bug", "fire"] }),
 ];
 
-const rows: PokedexTableRow[] = [charizard, alakazam, magnemite, clefairy, lucario, rattata, alolanRattata, jynx, ...balanced];
+// Abilities dated the way PokeAPI dates them (past_abilities' generation is
+// the last one it applied): Gengar lost Levitate to Cursed Body in Gen 7.
+const gengar = makeRow({
+	id: 94,
+	name: "gengar",
+	pokemonName: "gengar",
+	types: ["ghost", "poison"],
+	abilitiesAllGens: {
+		current: [{ slot: 1, name: "cursed-body", isHidden: false }],
+		past: [{ throughGen: 6, slots: [{ slot: 1, name: "levitate", isHidden: false }] }],
+	},
+});
+const shedinja = makeRow({ id: 292, name: "shedinja", pokemonName: "shedinja", types: ["bug", "ghost"], abilities: ["wonder-guard"] });
+// Two regular abilities and a hidden one, the hidden one dated from Gen 5.
+const snorlax = makeRow({
+	id: 143,
+	name: "snorlax",
+	pokemonName: "snorlax",
+	types: ["normal"],
+	abilitiesAllGens: {
+		current: [
+			{ slot: 1, name: "immunity", isHidden: false },
+			{ slot: 2, name: "thick-fat", isHidden: false },
+			{ slot: 3, name: "gluttony", isHidden: true },
+		],
+		past: [{ throughGen: 4, slots: [{ slot: 3, name: null, isHidden: true }] }],
+	},
+});
+const mrMime = makeRow({ id: 122, name: "mr-mime", pokemonName: "mr-mime", types: ["psychic"], abilities: ["soundproof", "filter"] });
+const raichu = makeRow({ id: 26, name: "raichu", pokemonName: "raichu", types: ["electric"], abilities: ["static", "lightning-rod"] });
+
+const rows: PokedexTableRow[] = [charizard, alakazam, magnemite, clefairy, lucario, rattata, alolanRattata, jynx, gengar, shedinja, snorlax, mrMime, raichu, ...balanced];
 const balancedTeam = balanced.map((r) => r.pokemonName);
 const ALL_GENERATIONS = GENERATIONS.map((g) => g.id);
 // A member as the note reads it: a bare name, or a name with moves.
-const member = (name: string, moves: string[] = []): TeamMember => ({ name, ability: null, item: null, moves });
+const member = (name: string, moves: string[] = [], ability: string | null = null): TeamMember => ({ name, ability, item: null, moves });
+const withAbility = (name: string, ability: string): TeamMember => member(name, [], ability);
 const analyse = (
 	members: (string | TeamMember)[],
 	generation: number | null,
@@ -72,7 +104,7 @@ const analyse = (
 	);
 
 // One member's multiplier against an attacking type, from the defence table.
-function defence(members: string[], generation: number, attacking: string, slot = 0): number | null {
+function defence(members: (string | TeamMember)[], generation: number, attacking: string, slot = 0): number | null {
 	const row = analyse(members, generation).analysis?.defence.find((r) => r.type === attacking);
 	if (!row) throw new Error(`no ${attacking} row at Gen ${generation}`);
 	return row.multipliers[slot] ?? null;
@@ -437,5 +469,81 @@ describe("formatMultiplier", () => {
 	it("writes each multiplier as a cell shows it", () => {
 		expect([4, 2, 1, 0.5, 0.25, 0, null].map((x) => formatMultiplier(x, false))).toEqual(["4×", "2×", "1×", "½", "¼", "0", ""]);
 		expect(formatMultiplier(1, true)).toBe("");
+	});
+});
+
+describe("analyseTeam: abilities on defence", () => {
+	it("counts Gengar's only ability, Levitate, at Gen 3 but not Cursed Body's Gen 7", () => {
+		expect(defence(["gengar"], 3, "ground")).toBe(0);
+		expect(defence(["gengar"], 6, "ground")).toBe(0);
+		expect(defence(["gengar"], 7, "ground")).toBe(2);
+		const at = (generation: number) => analyse(["gengar"], generation).members[0]?.ability;
+		expect(at(3)).toEqual({ name: "levitate", written: false, illegal: false });
+		expect(at(7)).toEqual({ name: "cursed-body", written: false, illegal: false });
+	});
+
+	it("assumes nothing for a species with a choice of abilities", () => {
+		expect(analyse(["snorlax"], 4).members[0]?.ability).toBe(null);
+		expect(defence(["snorlax"], 4, "fire")).toBe(1);
+		expect(defence([withAbility("snorlax", "thick-fat")], 4, "fire")).toBe(0.5);
+		expect(defence([withAbility("snorlax", "thick-fat")], 4, "ice")).toBe(0.5);
+		expect(defence([withAbility("snorlax", "thick-fat")], 4, "fighting")).toBe(2);
+	});
+
+	it("lets only super-effective hits through Wonder Guard", () => {
+		expect(defence(["shedinja"], 3, "fire")).toBe(2);
+		expect(defence(["shedinja"], 3, "rock")).toBe(2);
+		expect(defence(["shedinja"], 3, "water")).toBe(0);
+		expect(defence(["shedinja"], 3, "grass")).toBe(0);
+		expect(defence(["shedinja"], 3, "fighting")).toBe(0);
+	});
+
+	it("cuts a super-effective hit to 3/4 with Filter, still counted as weak", () => {
+		const team = [withAbility("mr-mime", "filter")];
+		expect(defence(team, 4, "bug")).toBe(1.5);
+		expect(defence(team, 4, "psychic")).toBe(0.5);
+		expect(analyse(team, 4).analysis?.defence.find((r) => r.type === "bug")?.weak).toBe(1);
+		expect(formatMultiplier(1.5, true)).toBe("1½×");
+		expect(formatMultiplier(3, true)).toBe("3×");
+		expect(formatMultiplier(2.5, true)).toBe("2½×");
+	});
+
+	it("counts an effect only from the generation it worked that way", () => {
+		// Lightning Rod only redirected through Gen 4.
+		expect(defence([withAbility("raichu", "lightning-rod")], 4, "electric")).toBe(0.5);
+		expect(defence([withAbility("raichu", "lightning-rod")], 5, "electric")).toBe(0);
+	});
+
+	it("keeps, flags and still counts an ability the species can't have", () => {
+		const team = [withAbility("gengar", "levitate")];
+		expect(analyse(team, 7).members[0]?.ability).toEqual({ name: "levitate", written: true, illegal: true });
+		expect(defence(team, 7, "ground")).toBe(0);
+		expect(analyse(team, 3).members[0]?.ability).toEqual({ name: "levitate", written: true, illegal: false });
+	});
+
+	it("ignores an ability on a Gen 1-2 team, which had none", () => {
+		const team = [withAbility("gengar", "levitate")];
+		expect(analyse(team, 2).members[0]?.ability).toBe(null);
+		expect(analyse(team, 2).members[0]?.abilityOptions).toEqual([]);
+		expect(defence(team, 2, "ground")).toBe(2);
+	});
+
+	it("offers the species' abilities at the team's generation, hidden one marked", () => {
+		const options = (generation: number) => analyse(["snorlax"], generation).members[0]?.abilityOptions;
+		expect(options(4)).toEqual([
+			{ name: "immunity", isHidden: false },
+			{ name: "thick-fat", isHidden: false },
+		]);
+		expect(options(5)).toEqual([
+			{ name: "immunity", isHidden: false },
+			{ name: "thick-fat", isHidden: false },
+			{ name: "gluttony", isHidden: true },
+		]);
+		expect(analyse(["missingno"], 5).members[0]?.abilityOptions).toEqual([]);
+	});
+
+	it("doesn't flag an ability before the member's row has loaded", () => {
+		const view = analyse([withAbility("gengar", "levitate")], 7, []);
+		expect(view.members[0]?.ability).toEqual({ name: "levitate", written: true, illegal: false });
 	});
 });

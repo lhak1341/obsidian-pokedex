@@ -27,12 +27,15 @@ export type TeamWarning =
 	// Within the map entry at `entry` (1-based, as skipped-entry).
 	| { kind: "skipped-move"; entry: number; move: number; reason: "empty" | "not-a-name" }
 	| { kind: "moves-not-a-list"; entry: number }
-	| { kind: "too-many-moves"; name: string; count: number };
+	| { kind: "too-many-moves"; name: string; count: number }
+	// An ability written on a member of a team whose generation had none
+	// (Gens 1-2): kept, and ignored by the analysis.
+	| { kind: "ability-ignored"; name: string; ability: string; generation: number };
 
 // One member as the note writes it: a bare name, or a map
 // `{ name, ability?, item?, moves? }` once one of the three is set. Every
 // value is a PokeAPI name, trimmed and lower-cased; null or [] when not set.
-// Ability and item are read here; their screen and analysis are later work.
+// The item is read here; its screen and analysis are later work.
 export interface TeamMember {
 	name: string;
 	ability: string | null;
@@ -64,6 +67,10 @@ export interface TeamFile {
 	basename: string;
 	folder: string;
 }
+
+// The first generation with abilities: an ability on an earlier team's
+// member is kept, warned about and ignored.
+export const ABILITIES_FROM_GEN = 3;
 
 const GENERATION_IDS: ReadonlySet<number> = new Set(GENERATIONS.map((g) => g.id));
 
@@ -109,7 +116,8 @@ function readName(raw: unknown): string | null {
 function readMember(name: string, entry: unknown, entryNumber: number, warnings: TeamWarning[]): TeamMember {
 	const member: TeamMember = { name, ability: null, item: null, moves: [] };
 	if (!isRecord(entry)) return member;
-	member.ability = readName(entry.ability);
+	// Written the way the game prints it ("Thick Fat") or as PokeAPI names it.
+	member.ability = readName(entry.ability)?.replace(/\s+/g, "-") ?? null;
 	member.item = readName(entry.item);
 	if (Array.isArray(entry.moves)) {
 		(entry.moves as unknown[]).forEach((raw, i) => {
@@ -178,6 +186,11 @@ export function readTeamNote(file: TeamFile, frontmatter: unknown): TeamNote | n
 	} else if (fm.members !== undefined && fm.members !== null) {
 		warnings.push({ kind: "members-not-a-list" });
 	}
+	if (generation !== null && generation < ABILITIES_FROM_GEN) {
+		for (const m of members) {
+			if (m.ability !== null) warnings.push({ kind: "ability-ignored", name: m.name, ability: m.ability, generation });
+		}
+	}
 	if (members.length > TEAM_SIZE) warnings.unshift({ kind: "over-size", count: members.length });
 
 	return { path: file.path, name: file.basename, folder: file.folder, generation, game, members, warnings };
@@ -208,6 +221,8 @@ export function describeTeamWarning(warning: TeamWarning): string {
 			return `Entry ${warning.entry}: moves isn't a list`;
 		case "too-many-moves":
 			return `${warning.name} has ${warning.count} of ${MOVE_SLOTS} moves`;
+		case "ability-ignored":
+			return `${warning.name}'s ability ${warning.ability} is ignored: Gen ${warning.generation} has no abilities`;
 	}
 }
 
@@ -289,6 +304,18 @@ export function removeTeamMemberMove(frontmatter: Record<string, unknown>, slot:
 	const at = moves.findIndex((raw) => readName(raw) === move);
 	if (!isRecord(entry) || at === -1) throw new Error(`${expected} no longer has ${move}`);
 	const next = canonicalEntry({ ...entry, moves: moves.filter((_, i) => i !== at) });
+	frontmatter.members = entries.map((e, i) => (i === index ? next : e));
+}
+
+// Sets the member in `slot`'s `ability` (a canonical PokeAPI ability name),
+// or removes it (null), every other entry and key staying as written: a bare
+// name becomes a map, and a map left with nothing past its name is written
+// as a bare name again. Throws, changing nothing, when the slot no longer
+// holds `expected`.
+export function setTeamMemberAbility(frontmatter: Record<string, unknown>, slot: number, expected: string, ability: string | null): void {
+	const { entries, index } = slotEntry(frontmatter, slot, expected);
+	const entry = entries[index];
+	const next = canonicalEntry(isRecord(entry) ? { ...entry, ability } : { name: entry, ability });
 	frontmatter.members = entries.map((e, i) => (i === index ? next : e));
 }
 

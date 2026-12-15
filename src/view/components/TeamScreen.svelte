@@ -6,7 +6,7 @@
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
 	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
-	import { describeTeamWarning, labelTeams, MOVE_SLOTS, type TeamNote, teamGames } from "../../utils/teamNote";
+	import { ABILITIES_FROM_GEN, describeTeamWarning, labelTeams, MOVE_SLOTS, type TeamNote, teamGames } from "../../utils/teamNote";
 	import { analyseTeam, formatMultiplier, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
 	import { indexRowsByPokemonName } from "../../utils/teamRoster";
 	import { teamScreenOutcome } from "../DetailNavigationState";
@@ -14,6 +14,7 @@
 	import type { TeamSource } from "../VaultTeams";
 	import { getScroller } from "../viewportWatch";
 	import TypeBadge from "./TypeBadge.svelte";
+	import TeamAbilityPicker from "./TeamAbilityPicker.svelte";
 	import TeamMovePicker from "./TeamMovePicker.svelte";
 	import TeamQuickAdd from "./TeamQuickAdd.svelte";
 
@@ -23,7 +24,7 @@
 	// Nothing here reads Active Gen: a team's typing and type chart are its own
 	// generation's (utils/teamAnalysis.ts).
 	let {
-		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons,
+		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, loadAbilityDescription, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons,
 		useCategoryIcons, phone, openPath,
 		onOpenTeam, onBackToTeams, onBackToTable,
 	}: {
@@ -43,6 +44,9 @@
 		// A whole learnset's details for the move picker, each reported as it
 		// loads (the repository's getMoveDetailsForMoves); a failure is skipped.
 		loadMoveDetails: (names: string[], onResult: (name: string, detail: MoveDetail) => void) => Promise<void>;
+		// An ability's description for the ability picker's Info popovers (the
+		// repository's getAbilityDescription).
+		loadAbilityDescription: (name: string) => Promise<string | null>;
 		enabledGenerations: readonly number[];
 		// The browse load is still streaming rows in: a member with no row yet
 		// is loading, not failed.
@@ -140,6 +144,9 @@
 	// counted, and each named in the warnings row (a title has no hover on a
 	// phone).
 	const illegalMoves = $derived(roster.flatMap((m) => m.moves.filter((move) => move.illegal).map((move) => ({ member: m, move }))));
+	// Hand-written abilities the species can't have in the team's generation:
+	// kept, counted, and named in the warnings row the same way.
+	const illegalAbilities = $derived(roster.flatMap((m) => (m.ability?.illegal ? [{ member: m, ability: m.ability.name }] : [])));
 
 	function retry() {
 		if (failedMembers > 0) onRetry();
@@ -223,6 +230,45 @@
 		);
 		const rect = anchor.getBoundingClientRect();
 		menu.showAtPosition({ x: rect.left, y: rect.bottom }, anchor.ownerDocument);
+	}
+
+	// The ability chip shows from the first generation with abilities; on a
+	// Gen 1-2 team a written one is ignored and warned about (readTeamNote).
+	function showsAbility(team: TeamNote): boolean {
+		return team.generation !== null && team.generation >= ABILITIES_FROM_GEN;
+	}
+
+	function abilityTitle(member: TeamMemberState, team: TeamNote): string {
+		const ability = member.ability;
+		if (!ability) return "Choose an ability";
+		const name = formatItemName(ability.name);
+		if (ability.illegal) return `${name} · ${memberText(member)} can't have it in Gen ${team.generation ?? ""}`;
+		return ability.written ? name : `${name} · its only ability in Gen ${team.generation ?? ""}`;
+	}
+
+	// The ability picker (TeamAbilityPicker), inside one member's card. Not a
+	// View history entry; it closes on a pick, and when its member leaves
+	// that slot.
+	let abilityPicker = $state<{ path: string; slot: number; name: string } | null>(null);
+	$effect(() => {
+		const target = abilityPicker;
+		if (!target) return;
+		const member = open?.team.path === target.path ? roster[target.slot] : undefined;
+		if (!member || member.name !== target.name) abilityPicker = null;
+	});
+
+	function toggleAbilityPicker(team: TeamNote, member: TeamMemberState) {
+		const isOpen = abilityPicker?.path === team.path && abilityPicker.slot === member.slot;
+		abilityPicker = isOpen ? null : { path: team.path, slot: member.slot, name: member.name };
+	}
+
+	// The note's re-read draws the new chip.
+	function writeAbility(team: TeamNote, member: TeamMemberState, ability: string | null) {
+		abilityPicker = null;
+		teams.setAbility(team.path, member.slot, member.name, ability).catch((error: unknown) => {
+			const what = ability === null ? "remove the ability" : `set ${formatItemName(ability)}`;
+			new Notice(`Couldn't ${what}: ${error instanceof Error ? error.message : String(error)}`);
+		});
 	}
 
 	// The move picker (TeamMovePicker): one member's, adding to an empty slot
@@ -496,7 +542,7 @@
 				</select>
 			{/if}
 		</header>
-		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || illegalMoves.length > 0}
+		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || illegalMoves.length > 0 || illegalAbilities.length > 0}
 			<ul class="team-warnings">
 				{#each team.warnings as warning, i (i)}
 					<li class="lk-chip lk-chip--warning">{describeTeamWarning(warning)}</li>
@@ -507,6 +553,11 @@
 				{#each illegalMoves as { member, move }, i (i)}
 					<li class="lk-chip lk-chip--warning">
 						{memberText(member)} can't learn {moveText(move.name)} in {gameLabel(team, teamView?.game ?? null)}
+					</li>
+				{/each}
+				{#each illegalAbilities as { member, ability }, i (i)}
+					<li class="lk-chip lk-chip--warning">
+						{memberText(member)} can't have {formatItemName(ability)} in Gen {team.generation}
 					</li>
 				{/each}
 				{#each teamView?.failedMoves ?? [] as failed, i (i)}
@@ -547,6 +598,26 @@
 								{/each}
 							</span>
 						{/if}
+						<div class="member-set">
+						{#if showsAbility(team)}
+							<!-- Written, or the species' only ability (muted); "Ability"
+							when there is a choice and none is written. A picker needs
+							the member's row, so before it loads only a written one
+							opens it (to remove). -->
+							{#if member.row || member.ability?.written}
+								<button
+									type="button"
+									class="ability-chip"
+									class:implied={member.ability !== null && !member.ability.written}
+									class:empty={member.ability === null}
+									class:illegal={member.ability?.illegal ?? false}
+									aria-expanded={abilityPicker?.path === team.path && abilityPicker.slot === member.slot}
+									title={abilityTitle(member, team)}
+									aria-label={`Ability: ${abilityTitle(member, team)}`}
+									onclick={() => toggleAbilityPicker(team, member)}
+								>{member.ability ? formatItemName(member.ability.name) : "Ability"}</button>
+							{/if}
+						{/if}
 						<div class="move-slots" role="group" aria-label="Moves">
 							{#each member.moves as move, i (i)}
 								<button
@@ -574,6 +645,19 @@
 								{/if}
 							{/each}
 						</div>
+						</div>
+						{#if abilityPicker && abilityPicker.path === team.path && abilityPicker.slot === member.slot && team.generation !== null}
+							<TeamAbilityPicker
+								memberLabel={memberText(member)}
+								generation={team.generation}
+								options={member.abilityOptions}
+								current={member.ability?.written ? member.ability.name : null}
+								getDescription={loadAbilityDescription}
+								onPick={(ability) => writeAbility(team, member, ability)}
+								onRemove={() => writeAbility(team, member, null)}
+								onClose={() => (abilityPicker = null)}
+							/>
+						{/if}
 						{#if member.uncounted === "later-generation" && team.generation !== null}
 							<span class="lk-chip lk-chip--warning">not in Gen {team.generation}</span>
 						{:else if member.uncounted === "unknown"}
@@ -1070,14 +1154,55 @@ here: its record already moved to the new path (TeamRenames). -->
 		color: var(--lk-text);
 		cursor: pointer;
 	}
-	/* A member's four move slots under its name, wrapping onto a second line
+	/* The ability chip and the move slots: one row under the name, wrapping
 	on a narrow card (a phone's). */
+	.member-set {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		align-items: center;
+		gap: 4px;
+		width: 100%;
+	}
+	/* button.ability-chip: Obsidian's button rules otherwise win the rest
+	state (root CLAUDE.md, Styles). Shaped like a move chip, in the accent. */
+	button.ability-chip {
+		height: auto;
+		min-height: 0;
+		padding: 1px var(--lk-space-2);
+		border: 1px solid var(--lk-accent);
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--lk-accent) 15%, transparent);
+		box-shadow: none;
+		color: var(--lk-text);
+		font-size: 0.8em;
+		line-height: 1.5;
+		cursor: pointer;
+	}
+	/* The species' only ability, not written: counted, but not a choice. */
+	button.ability-chip.implied {
+		border-style: dashed;
+		background: transparent;
+		color: var(--lk-text-muted);
+	}
+	button.ability-chip.empty {
+		border: 1px dashed var(--lk-border-strong);
+		background: transparent;
+		color: var(--lk-text-muted);
+	}
+	/* The species can't have it in the team's generation: kept and counted,
+	flagged as an illegal move is. */
+	button.ability-chip.illegal {
+		outline: 2px solid var(--lk-warning);
+		outline-offset: 1px;
+	}
+	/* A member's four move slots, wrapping onto a second line on a narrow
+	card (a phone's). */
 	.move-slots {
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: center;
 		gap: 4px;
-		width: 100%;
 	}
 	/* button.move-chip: Obsidian's button rules otherwise win the rest state
 	(root CLAUDE.md, Styles). The chip takes its move's type colour in the

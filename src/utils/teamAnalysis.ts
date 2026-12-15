@@ -1,10 +1,12 @@
 import type { TypeName } from "../data/constants";
 import { knownGeneration, POKEMON_NAMES } from "../data/pokemonNames";
-import type { MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
+import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbilities";
+import type { AbilityEntry, MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
+import { resolveDatedAbilities } from "./abilities";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
 import { matchesGenerations } from "./filterPokemon";
 import { type MoveForGame, resolveMoveForGame } from "./moveForGame";
-import { isTeamGame, teamGame, type TeamNote } from "./teamNote";
+import { ABILITIES_FROM_GEN, isTeamGame, teamGame, type TeamNote } from "./teamNote";
 import { type RosterMember, type RowsByPokemonName, teamRoster } from "./teamRoster";
 import { typoAllowance, typoDistance } from "./typoMatch";
 
@@ -42,8 +44,29 @@ export interface MemberMove {
 	illegal: boolean;
 }
 
+// The ability a member is judged with on defence, as its card's chip shows
+// it.
+export interface MemberAbility {
+	// A PokeAPI ability name.
+	name: string;
+	// Written in the note; else the species' one ability at the team's
+	// generation, which leaves nothing to pick (Gengar's Levitate in Gen 3).
+	written: boolean;
+	// Written, the member's row is loaded, and the species has no such ability
+	// at the team's generation. Kept, flagged and still counted.
+	illegal: boolean;
+}
+
 export interface TeamMemberState extends RosterMember {
 	moves: MemberMove[];
+	// null on a team without abilities (Gens 1-2, where a written one is
+	// ignored and warned about by readTeamNote), or without a generation, or
+	// when none is written and the species has a choice.
+	ability: MemberAbility | null;
+	// The ability picker's list: the species' abilities at the team's
+	// generation, in slot order, the hidden one marked. [] without a row or
+	// abilities.
+	abilityOptions: AbilityEntry[];
 	// The member has moves and none of them loaded: left out of offence
 	// rather than judged by STAB, which would analyse a different set.
 	offenceUncounted: boolean;
@@ -129,9 +152,12 @@ export interface TeamView {
 	analysis: TeamAnalysis | null;
 }
 
-// The product over the defender's types; a 0 anywhere makes it 0.
-function defendingMultiplier(era: TypeChartEra, attacking: TypeName, types: readonly string[]): number {
-	return types.reduce((product, type) => product * typeMultiplier(era, attacking, type as TypeName), 1);
+// The product over the defender's types, a 0 anywhere making it 0, then its
+// ability's effect as it worked in the generation (defenceAbilities.ts).
+function defendingMultiplier(era: TypeChartEra, attacking: TypeName, member: TeamMemberState, generation: number): number | null {
+	if (!member.types) return null;
+	const product = member.types.reduce((p, type) => p * typeMultiplier(era, attacking, type as TypeName), 1);
+	return member.ability ? applyDefenceEffects(product, attacking, defenceAbilityEffects(member.ability.name, generation)) : product;
 }
 
 // The best a member's attacking types hit a single defending type.
@@ -139,13 +165,19 @@ function attackingMultiplier(era: TypeChartEra, types: readonly TypeName[], defe
 	return Math.max(...types.map((type) => typeMultiplier(era, type, defending)));
 }
 
-// How a table cell writes a multiplier: 4×, 2×, ½, ¼, 0. A defence cell leaves
-// 1× blank (blankOne), so the cells that matter stand out.
+const EIGHTHS = ["", "⅛", "¼", "⅜", "½", "⅝", "¾", "⅞"];
+
+// How a table cell writes a multiplier: 4×, 2×, ½, ¼, 0, and an ability's
+// odd ones in eighths (Filter's 1½×, Dry Skin's 2½×), a fraction under 1x
+// without the ×. A defence cell leaves 1× blank (blankOne), so the cells that
+// matter stand out.
 export function formatMultiplier(value: number | null, blankOne: boolean): string {
 	if (value === null || (blankOne && value === 1)) return "";
-	if (value === 0.5) return "½";
-	if (value === 0.25) return "¼";
-	return value === 0 ? "0" : `${value}×`;
+	if (value === 0) return "0";
+	const whole = Math.floor(value);
+	const eighths = (value - whole) * 8;
+	const text = Number.isInteger(eighths) ? `${whole === 0 ? "" : whole}${EIGHTHS[eighths]}` : String(Math.round(value * 100) / 100);
+	return value >= 1 ? `${text}×` : text;
 }
 
 const typeLabel = (type: string) => type.charAt(0).toUpperCase() + type.slice(1);
@@ -207,12 +239,27 @@ function memberMoves(member: RosterMember, generation: number | null, game: stri
 	});
 }
 
+// The member's ability and the picker's list, at the team's generation.
+function memberAbility(member: RosterMember, generation: number | null): Pick<TeamMemberState, "ability" | "abilityOptions"> {
+	if (generation === null || generation < ABILITIES_FROM_GEN) return { ability: null, abilityOptions: [] };
+	const abilityOptions = member.row ? resolveDatedAbilities(member.row.abilitiesAllGens, generation) : [];
+	const names = [...new Set(abilityOptions.map((a) => a.name))];
+	if (member.abilityName !== null) {
+		const illegal = member.row !== null && !names.includes(member.abilityName);
+		return { ability: { name: member.abilityName, written: true, illegal }, abilityOptions };
+	}
+	const only = names.length === 1 ? names[0] : undefined;
+	return { ability: only === undefined ? null : { name: only, written: false, illegal: false }, abilityOptions };
+}
+
 function memberState(member: RosterMember, generation: number | null, game: string | null, data: TeamData): TeamMemberState {
 	const memberGeneration = knownGeneration(member.name);
 	const moves = memberMoves(member, generation, game, data);
+	const abilities = memberAbility(member, generation);
 	const state = (uncounted: Uncounted | null, suggestion: string | null = null): TeamMemberState => ({
 		...member,
 		moves,
+		...abilities,
 		offenceUncounted: moves.length > 0 && !moves.some((m) => m.status === "loaded"),
 		uncounted,
 		suggestion,
@@ -254,8 +301,9 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "gam
 	// Nothing to judge: every count would be 0 and every type a finding.
 	if (counted === 0) return { members, warnings, game, failedMoves, analysis: null };
 
+	const generation = team.generation;
 	const defence = era.types.map((type): DefenceRow => {
-		const multipliers = members.map((m) => (m.types ? defendingMultiplier(era, type, m.types) : null));
+		const multipliers = members.map((m) => (generation === null ? null : defendingMultiplier(era, type, m, generation)));
 		const countedValues = multipliers.filter((x, slot): x is number => x !== null && members[slot]?.uncounted === null);
 		const weak = countedValues.filter((x) => x > 1).length;
 		const resist = countedValues.filter((x) => x > 0 && x < 1).length;

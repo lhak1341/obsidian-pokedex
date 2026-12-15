@@ -11,6 +11,7 @@ import {
 	removeTeamMemberMove,
 	replaceTeamMember,
 	replaceTeamMemberMove,
+	setTeamMemberAbility,
 	setTeamGame,
 	setTeamGeneration,
 	teamGame,
@@ -490,5 +491,51 @@ describe("replaceTeamMemberMove", () => {
 		expect(() => replaceTeamMemberMove(fm, 0, "mew", "surf", "fly")).toThrow("mew already has fly");
 		expect(() => replaceTeamMemberMove(fm, 0, "eevee", "surf", "recover")).toThrow("slot 1 has changed since it was shown");
 		expect(fm.members).toEqual([{ name: "mew", moves: ["surf", "fly"] }]);
+	});
+});
+
+describe("setTeamMemberAbility", () => {
+	it("turns a bare name into a map, keeping every other entry and key as written", () => {
+		const fm: Record<string, unknown> = { pokedex: "team", tags: ["x"], members: [" Gengar ", "eevee"] };
+		setTeamMemberAbility(fm, 0, "gengar", "levitate");
+		expect(fm).toEqual({ pokedex: "team", tags: ["x"], members: [{ name: " Gengar ", ability: "levitate" }, "eevee"] });
+	});
+
+	it("replaces a map's ability, keeping its moves and keys", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "gengar", ability: "Cursed Body", moves: ["hypnosis"], nickname: "Boo" }] };
+		setTeamMemberAbility(fm, 0, "gengar", "levitate");
+		expect(fm.members).toEqual([{ name: "gengar", ability: "levitate", moves: ["hypnosis"], nickname: "Boo" }]);
+	});
+
+	it("removing the ability writes a bare name once nothing else is set", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "gengar", ability: "levitate" }, { name: "mew", ability: "synchronize", moves: ["surf"] }, "eevee"] };
+		setTeamMemberAbility(fm, 0, "gengar", null);
+		setTeamMemberAbility(fm, 1, "mew", null);
+		setTeamMemberAbility(fm, 2, "eevee", null);
+		expect(fm.members).toEqual(["gengar", { name: "mew", moves: ["surf"] }, "eevee"]);
+	});
+
+	it("refuses when the slot has changed since it was shown", () => {
+		const fm: Record<string, unknown> = { members: ["mew"] };
+		expect(() => setTeamMemberAbility(fm, 0, "eevee", "run-away")).toThrow("slot 1 has changed since it was shown");
+		expect(fm.members).toEqual(["mew"]);
+	});
+});
+
+describe("a member's ability as read", () => {
+	it("reads a name written the way the game prints it as the PokeAPI name", () => {
+		const team = read({ pokedex: "team", generation: 4, members: [{ name: "snorlax", ability: "  Thick  Fat " }, { name: "gengar", ability: "levitate" }] });
+		expect(team?.members.map((m) => m.ability)).toEqual(["thick-fat", "levitate"]);
+	});
+});
+
+describe("an ability on a team whose generation has none", () => {
+	it("is kept and warned about on a Gen 1-2 team, and not from Gen 3", () => {
+		const fm = { pokedex: "team", generation: 2, members: [{ name: "gengar", ability: "levitate" }, "mew"] };
+		const team = read(fm);
+		expect(team?.members[0]?.ability).toBe("levitate");
+		expect(warnings(team)).toEqual(["gengar's ability levitate is ignored: Gen 2 has no abilities"]);
+		expect(warnings(read({ ...fm, generation: 3 }))).toEqual([]);
+		expect(warnings(read({ ...fm, generation: undefined }))).toEqual([]);
 	});
 });
