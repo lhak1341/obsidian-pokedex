@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { GENERATIONS } from "../data/constants";
 import { makeRegionalFormRow, makeRow } from "../data/__fixtures__/rows";
-import type { PokedexTableRow } from "../data/types";
+import type { MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
 import { scopeRowsToActiveGen } from "./activeGenScope";
-import { analyseTeam, formatMultiplier } from "./teamAnalysis";
+import { analyseTeam, formatMultiplier, TEAM_ANALYSIS_FOOTNOTE, type TeamData } from "./teamAnalysis";
+import type { TeamMember } from "./teamNote";
 import { indexRowsByPokemonName } from "./teamRoster";
 
 // Rows as the browse load stores them: every generation's typing, dated the
@@ -51,12 +52,24 @@ const balanced: PokedexTableRow[] = [
 const rows: PokedexTableRow[] = [charizard, alakazam, magnemite, clefairy, lucario, rattata, alolanRattata, jynx, ...balanced];
 const balancedTeam = balanced.map((r) => r.pokemonName);
 const ALL_GENERATIONS = GENERATIONS.map((g) => g.id);
+// A member as the note reads it: a bare name, or a name with moves.
+const member = (name: string, moves: string[] = []): TeamMember => ({ name, ability: null, item: null, moves });
 const analyse = (
-	members: string[],
+	members: (string | TeamMember)[],
 	generation: number | null,
 	from: readonly PokedexTableRow[] = rows,
 	enabledGenerations: readonly number[] = ALL_GENERATIONS,
-) => analyseTeam({ members, generation }, { rows: indexRowsByPokemonName(from), enabledGenerations });
+	extra: Partial<Pick<TeamData, "moveDetails" | "learnsets">> & { game?: string | null } = {},
+) =>
+	analyseTeam(
+		{ members: members.map((m) => (typeof m === "string" ? member(m) : m)), generation, game: extra.game ?? null },
+		{
+			rows: indexRowsByPokemonName(from),
+			enabledGenerations,
+			moveDetails: extra.moveDetails ?? new Map(),
+			learnsets: extra.learnsets ?? new Map(),
+		},
+	);
 
 // One member's multiplier against an attacking type, from the defence table.
 function defence(members: string[], generation: number, attacking: string, slot = 0): number | null {
@@ -138,7 +151,7 @@ describe("analyseTeam: who counts", () => {
 	});
 
 	it("draws no analysis with no member counted, but still says so", () => {
-		expect(analyse([], 9)).toEqual({ members: [], warnings: [], analysis: null });
+		expect(analyse([], 9)).toEqual({ members: [], warnings: [], game: "scarlet-violet", failedMoves: [], analysis: null });
 		const view = analyse(["rattata-alola"], 1);
 		expect(view.warnings).toEqual(["0 of 1 members counted"]);
 		expect(view.analysis).toBe(null);
@@ -289,16 +302,126 @@ describe("analyseTeam: headlines and footnote", () => {
 		expect(headlines(balancedTeam)).toEqual(["No shared weaknesses"]);
 	});
 
-	it("always carries the types-only footnote", () => {
-		expect(analyse(["charizard"], 1).analysis?.footnote).toBe("Types only: abilities and moves aren't counted.");
-		expect(analyse(balancedTeam, 9).analysis?.footnote).toBe("Types only: abilities and moves aren't counted.");
+	it("always carries the footnote naming what isn't modelled", () => {
+		expect(TEAM_ANALYSIS_FOOTNOTE).toBe(
+			"Types, abilities and moves where set. Not modelled: held items, offence abilities (-ate abilities, Scrappy, Tinted Lens), variable-type moves (counted as their listed type), Freeze-Dry.",
+		);
+		expect(analyse(["charizard"], 1).analysis?.footnote).toBe(TEAM_ANALYSIS_FOOTNOTE);
+		expect(analyse(balancedTeam, 9).analysis?.footnote).toBe(TEAM_ANALYSIS_FOOTNOTE);
+	});
+});
+
+// Move details as the repository caches them (normalizeMoveDetail): today's
+// values, and each past entry the values from before its game changed them.
+const moveDetail = (type: string, category: MoveDetail["category"] = "special", pastValues: MoveDetail["pastValues"] = []): MoveDetail => ({
+	type,
+	category,
+	power: category === "status" ? null : 90,
+	accuracy: 100,
+	pp: 15,
+	pastValues,
+	description: null,
+});
+const MOVES = new Map<string, MoveDetail | null>([
+	["thunderbolt", moveDetail("electric")],
+	["surf", moveDetail("water")],
+	["swords-dance", moveDetail("normal", "status")],
+	// Normal until Gold/Silver made it Dark.
+	["bite", moveDetail("dark", "physical", [{ versionGroup: "gold-silver", type: "normal", power: null, accuracy: null, pp: null }])],
+	// Couldn't load.
+	["hydro-pump", null],
+]);
+const learnset = (entries: [move: string, versionGroup: string][]): MoveEntry[] =>
+	entries.map(([name, versionGroup]) => ({ name, versionGroup, learnMethod: "machine", levelLearnedAt: 0 }));
+
+describe("analyseTeam: moves", () => {
+	const coverageOf = (view: ReturnType<typeof analyse>, defending: string) => {
+		const row = view.analysis?.coverage.find((r) => r.type === defending);
+		return row ? { best: row.best, slots: row.bestSlots } : null;
+	};
+	const withMoves = (members: (string | TeamMember)[], generation = 9, extra: Parameters<typeof analyse>[4] = {}) =>
+		analyse(members, generation, rows, ALL_GENERATIONS, { moveDetails: MOVES, ...extra });
+
+	it("judges a member with moves by its moves' types, and one without by STAB", () => {
+		// Charizard's Fire hits Grass 2x; Thunderbolt hits it 1/2x.
+		expect(coverageOf(withMoves(["charizard"]), "grass")).toEqual({ best: 2, slots: [0] });
+		expect(coverageOf(withMoves([member("charizard", ["thunderbolt"])]), "grass")).toEqual({ best: 0.5, slots: [0] });
+		expect(coverageOf(withMoves([member("charizard", ["thunderbolt"])]), "water")).toEqual({ best: 2, slots: [0] });
+		// Moves change offence only: defence is still the member's typing.
+		expect(withMoves([member("charizard", ["thunderbolt"])]).analysis?.defence.find((r) => r.type === "rock")?.multipliers).toEqual([4]);
+	});
+
+	it("ignores status moves", () => {
+		// Swords Dance is Normal, which would be walled by Ghost.
+		const view = withMoves([member("charizard", ["thunderbolt", "swords-dance"])]);
+		expect(coverageOf(view, "ghost")).toEqual({ best: 1, slots: [0] });
+		// A member with only status moves hits nothing, but still counts.
+		const statusOnly = withMoves([member("charizard", ["swords-dance"]), "alakazam"]);
+		expect(coverageOf(statusOnly, "poison")).toEqual({ best: 2, slots: [1] });
+		expect(coverageOf(statusOnly, "grass")).toEqual({ best: 1, slots: [1] });
+		expect(statusOnly.warnings).toEqual([]);
+	});
+
+	it("resolves a move's type in the team's game", () => {
+		// Bite was Normal in Red/Blue: Psychic takes it 1x there, 2x once it is Dark.
+		expect(coverageOf(withMoves([member("charizard", ["bite"])], 1), "psychic")).toEqual({ best: 1, slots: [0] });
+		expect(coverageOf(withMoves([member("charizard", ["bite"])], 2), "psychic")).toEqual({ best: 2, slots: [0] });
+		expect(withMoves([member("charizard", ["bite"])], 1).members[0]?.moves[0]?.shown?.type).toBe("normal");
+	});
+
+	it("flags a move the member can't learn in the team's game, and still counts it", () => {
+		const learnsets = new Map([["charizard", learnset([["thunderbolt", "sword-shield"], ["surf", "scarlet-violet"]])]]);
+		const sv = withMoves([member("charizard", ["thunderbolt", "surf"])], 9, { learnsets });
+		expect(sv.members[0]?.moves.map((m) => [m.name, m.illegal])).toEqual([["thunderbolt", true], ["surf", false]]);
+		expect(coverageOf(sv, "water")).toEqual({ best: 2, slots: [0] });
+		// Legal in the game the team names.
+		const swsh = withMoves([member("charizard", ["thunderbolt"])], 8, { learnsets, game: "sword-shield" });
+		expect(swsh.members[0]?.moves.map((m) => m.illegal)).toEqual([false]);
+		// No learnset loaded, nothing flagged.
+		expect(withMoves([member("charizard", ["thunderbolt"])]).members[0]?.moves[0]?.illegal).toBe(false);
+		// The cache keeps no Gen 1-2 learnsets, so nothing is flagged there either.
+		const gen1 = withMoves([member("charizard", ["bite"])], 1, { learnsets });
+		expect(gen1.members[0]?.moves[0]?.illegal).toBe(false);
+	});
+
+	it("uses the moves that loaded, and names the ones that didn't", () => {
+		// Hydro Pump failed; Thunderbolt loaded.
+		const view = withMoves(["alakazam", member("charizard", ["hydro-pump", "thunderbolt"])]);
+		expect(view.members[1]?.moves.map((m) => [m.name, m.status])).toEqual([["hydro-pump", "failed"], ["thunderbolt", "loaded"]]);
+		expect(view.failedMoves).toEqual([{ slot: 1, move: "hydro-pump" }]);
+		// Hydro Pump would hit Fire 2x.
+		expect(coverageOf(view, "fire")).toEqual({ best: 1, slots: [0, 1] });
+		expect(coverageOf(view, "water")).toEqual({ best: 2, slots: [1] });
+		expect(view.warnings).toEqual([]);
+	});
+
+	it("leaves a member out of offence when none of its moves loaded, never falling back to STAB", () => {
+		const view = withMoves(["alakazam", member("charizard", ["hydro-pump"])]);
+		expect(view.members[1]?.offenceUncounted).toBe(true);
+		// Charizard's Fire would hit Grass 2x.
+		expect(coverageOf(view, "grass")).toEqual({ best: 1, slots: [0] });
+		expect(view.warnings).toEqual(["1 of 2 members counted on offence"]);
+		// Still counted on defence.
+		expect(view.analysis?.defence.find((r) => r.type === "rock")?.weak).toBe(1);
+		// Moves still loading count the same way, without being named as failed.
+		const loading = analyse(["alakazam", member("charizard", ["flamethrower"])], 9);
+		expect(loading.members[1]?.moves[0]?.status).toBe("loading");
+		expect(loading.failedMoves).toEqual([]);
+		expect(coverageOf(loading, "grass")).toEqual({ best: 1, slots: [0] });
+	});
+
+	it("draws no coverage when no member counts on offence", () => {
+		const view = withMoves([member("charizard", ["hydro-pump"])]);
+		expect(view.analysis?.coverage).toEqual([]);
+		expect(view.analysis?.headlines.some((h) => h.startsWith("No super-effective"))).toBe(false);
+		expect(view.warnings).toEqual(["0 of 1 members counted on offence"]);
 	});
 });
 
 describe("analyseTeam: never Active Gen", () => {
 	it("gives the same result whatever generation browse has scoped the rows to", () => {
-		const team = { members: ["clefairy", "magnemite", "rattata-alola"], generation: 5 };
-		const data = () => ({ rows: indexRowsByPokemonName(rows), enabledGenerations: ALL_GENERATIONS });
+		const team = { members: ["clefairy", "magnemite", "rattata-alola"].map((name) => member(name)), generation: 5, game: null };
+		const data = () => ({ rows: indexRowsByPokemonName(rows), enabledGenerations: ALL_GENERATIONS, moveDetails: new Map(), learnsets: new Map() });
 		const before = analyseTeam(team, data());
 		for (const activeGen of [1, 6, 9]) {
 			// Browse scopes the same row objects to its Active Gen (a memo per row).

@@ -369,6 +369,8 @@
 				{teams}
 				rows={view.rows}
 				loadEvolutionChain={(id) => repository.getScopedEvolutionChain(id)}
+				loadLearnset={(id) => repository.getLearnset(id)}
+				loadMoveDetail={(name) => repository.getMoveDetails(name)}
 				enabledGenerations={settings.enabledGenerations}
 				loading={view.progress.loaded < view.progress.total}
 				retrying={view.retrying}

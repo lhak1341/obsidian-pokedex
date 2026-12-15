@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { appendTeamMember, describeTeamWarning, newTeamPath, startTeam, teamFolderPath, labelTeams, readTeamNote, replaceTeamMember, setTeamGeneration, type TeamNote } from "./teamNote";
+import {
+	appendTeamMember,
+	describeTeamWarning,
+	newTeamPath,
+	startTeam,
+	teamFolderPath,
+	labelTeams,
+	readTeamNote,
+	removeTeamMemberMove,
+	replaceTeamMember,
+	setTeamGame,
+	setTeamGeneration,
+	teamGame,
+	teamGames,
+	type TeamNote,
+} from "./teamNote";
 
 const file = (path: string) => {
 	const parts = path.split("/");
@@ -8,6 +23,8 @@ const file = (path: string) => {
 };
 const read = (frontmatter: unknown, path = "Teams/Rain.md") => readTeamNote(file(path), frontmatter);
 const warnings = (team: TeamNote | null) => (team?.warnings ?? []).map(describeTeamWarning);
+const names = (team: TeamNote | null) => team?.members.map((m) => m.name);
+const bare = (name: string) => ({ name, ability: null, item: null, moves: [] });
 
 describe("readTeamNote", () => {
 	it("reads a team: the file name is its name, members in order", () => {
@@ -17,7 +34,8 @@ describe("readTeamNote", () => {
 			name: "Rain",
 			folder: "Teams",
 			generation: 4,
-			members: ["pelipper", "kingdra", "ludicolo"],
+			game: null,
+			members: ["pelipper", "kingdra", "ludicolo"].map(bare),
 			warnings: [],
 		});
 	});
@@ -33,21 +51,44 @@ describe("readTeamNote", () => {
 	});
 
 	it("reads member names leniently: trimmed, any case", () => {
-		expect(read({ pokedex: "team", members: ["  Pikachu ", "RATTATA-ALOLA"] })?.members).toEqual(["pikachu", "rattata-alola"]);
+		expect(names(read({ pokedex: "team", members: ["  Pikachu ", "RATTATA-ALOLA"] }))).toEqual(["pikachu", "rattata-alola"]);
 	});
 
 	it("keeps duplicates, each in its own slot", () => {
-		expect(read({ pokedex: "team", members: ["pikachu", "eevee", "pikachu"] })?.members).toEqual(["pikachu", "eevee", "pikachu"]);
+		expect(names(read({ pokedex: "team", members: ["pikachu", "eevee", "pikachu"] }))).toEqual(["pikachu", "eevee", "pikachu"]);
 	});
 
-	it("reads a member written as a map by its name", () => {
-		expect(read({ pokedex: "team", members: [{ name: "Gengar", moves: ["shadow-ball"] }] })?.members).toEqual(["gengar"]);
+	it("reads a member written as a map: its name, ability, item and moves, leniently", () => {
+		const team = read({
+			pokedex: "team",
+			generation: 9,
+			members: [{ name: "Gengar", ability: " Cursed-Body ", item: "Life-Orb", moves: [" Shadow-Ball", "SLUDGE-BOMB"], nickname: "Boo" }],
+		});
+		expect(team?.members).toEqual([{ name: "gengar", ability: "cursed-body", item: "life-orb", moves: ["shadow-ball", "sludge-bomb"] }]);
+		expect(warnings(team)).toEqual([]);
+	});
+
+	it("reads a map with only a name, or an empty moves list, as a member with nothing set", () => {
+		const team = read({ pokedex: "team", members: [{ name: "eevee" }, { name: "pikachu", moves: [], ability: null }] });
+		expect(team?.members).toEqual([bare("eevee"), bare("pikachu")]);
+	});
+
+	it("keeps more than four moves, and warns", () => {
+		const team = read({ pokedex: "team", generation: 9, members: [{ name: "mew", moves: ["surf", "fly", "cut", "strength", "flash"] }] });
+		expect(team?.members[0]?.moves).toEqual(["surf", "fly", "cut", "strength", "flash"]);
+		expect(warnings(team)).toEqual(["mew has 5 of 4 moves"]);
+	});
+
+	it("skips an empty or non-text move with a warning, and warns when moves isn't a list", () => {
+		const team = read({ pokedex: "team", generation: 9, members: ["pikachu", { name: "mew", moves: ["surf", "", 3, "fly"] }, { name: "eevee", moves: "bite" }] });
+		expect(team?.members.map((m) => m.moves)).toEqual([[], ["surf", "fly"], []]);
+		expect(warnings(team)).toEqual(["Entry 2, move 2 skipped: it's empty", "Entry 2, move 3 skipped: it isn't a name", "Entry 3: moves isn't a list"]);
 	});
 
 	it("has no members when members is missing or empty, with no warning", () => {
 		for (const fm of [{ pokedex: "team", generation: 1 }, { pokedex: "team", generation: 1, members: [] }, { pokedex: "team", generation: 1, members: null }]) {
 			const team = read(fm);
-			expect(team?.members).toEqual([]);
+			expect(names(team)).toEqual([]);
 			expect(warnings(team)).toEqual([]);
 		}
 	});
@@ -55,13 +96,13 @@ describe("readTeamNote", () => {
 	it("keeps every member past six and warns", () => {
 		const members = ["a", "b", "c", "d", "e", "f", "g"];
 		const team = read({ pokedex: "team", generation: 1, members });
-		expect(team?.members).toEqual(members);
+		expect(names(team)).toEqual(members);
 		expect(warnings(team)).toEqual(["7 of 6 members"]);
 	});
 
 	it("skips an empty or non-text entry with a warning naming its place", () => {
 		const team = read({ pokedex: "team", generation: 1, members: ["pikachu", "", null, 25, { moves: [] }, "  ", "eevee"] });
-		expect(team?.members).toEqual(["pikachu", "eevee"]);
+		expect(names(team)).toEqual(["pikachu", "eevee"]);
 		expect(warnings(team)).toEqual([
 			"Entry 2 skipped: it's empty",
 			"Entry 3 skipped: it's empty",
@@ -78,7 +119,7 @@ describe("readTeamNote", () => {
 
 	it("warns when members is not a list, and reads no members", () => {
 		const team = read({ pokedex: "team", generation: 1, members: "pikachu" });
-		expect(team?.members).toEqual([]);
+		expect(names(team)).toEqual([]);
 		expect(warnings(team)).toEqual(["members isn't a list"]);
 	});
 
@@ -112,21 +153,20 @@ describe("readTeamNote", () => {
 });
 
 describe("setTeamGeneration", () => {
-	it("changes only generation, leaving every other property as written", () => {
+	it("changes generation and resets game, leaving every other property as written", () => {
 		const fm: Record<string, unknown> = {
 			pokedex: "Team",
 			generation: "one",
 			members: ["  Pikachu ", { name: "gengar", moves: ["shadow-ball"] }],
 			tags: ["games"],
-			game: "yellow",
+			game: "emerald",
 		};
-		setTeamGeneration(fm, 2);
+		setTeamGeneration(fm, 4);
 		expect(fm).toEqual({
 			pokedex: "Team",
-			generation: 2,
+			generation: 4,
 			members: ["  Pikachu ", { name: "gengar", moves: ["shadow-ball"] }],
 			tags: ["games"],
-			game: "yellow",
 		});
 	});
 
@@ -271,7 +311,105 @@ describe("new team", () => {
 		appendTeamMember(fm, "sprigatito");
 		const team = readTeamNote({ path: "Pokédex teams/New team.md", basename: "New team", folder: "Pokédex teams" }, fm);
 		expect(team?.generation).toBe(9);
-		expect(team?.members).toEqual(["sprigatito"]);
+		expect(names(team)).toEqual(["sprigatito"]);
 		expect(team?.warnings).toEqual([]);
+	});
+});
+
+describe("the team's game", () => {
+	it("is missing by default, and the generation's first game stands in", () => {
+		const team = read({ pokedex: "team", generation: 4 });
+		expect(team?.game).toBeNull();
+		expect(team && teamGame(team)).toBe("diamond-pearl");
+		expect(warnings(team)).toEqual([]);
+	});
+
+	it("reads a game of the team's generation leniently", () => {
+		const team = read({ pokedex: "team", generation: 4, game: " Platinum " });
+		expect(team?.game).toBe("platinum");
+		expect(team && teamGame(team)).toBe("platinum");
+		expect(warnings(team)).toEqual([]);
+	});
+
+	it("warns about a game from another generation, and uses its own generation's first", () => {
+		const team = read({ pokedex: "team", generation: 4, game: "emerald" });
+		expect(team?.game).toBe("emerald");
+		expect(team && teamGame(team)).toBe("diamond-pearl");
+		expect(warnings(team)).toEqual(['game: "emerald" isn\'t a Gen 4 game']);
+		expect(warnings(read({ pokedex: "team", generation: 4, game: 3 }))).toEqual(["game: 3 isn't a Gen 4 game"]);
+	});
+
+	it("lists each generation's move tabs as its games", () => {
+		expect(teamGames(3).map((g) => g.key)).toEqual(["firered-leafgreen", "emerald"]);
+		expect(teamGames(9).map((g) => g.label)).toEqual(["S/V", "Legends: Z-A", "Champions"]);
+	});
+
+	// The plugin keeps no Gen 1-2 learnsets (no move tabs), so a Gen 1-2 team
+	// has no game to pick; its move values are dated at its first release.
+	it("has no games to pick on a Gen 1 or 2 team, and dates moves at its first release", () => {
+		expect(teamGames(1)).toEqual([]);
+		const gen1 = read({ pokedex: "team", generation: 1 });
+		expect(gen1 && teamGame(gen1)).toBe("red-blue");
+		const gen2 = read({ pokedex: "team", generation: 2, game: "crystal" });
+		expect(gen2 && teamGame(gen2)).toBe("gold-silver");
+		expect(warnings(gen2)).toEqual(['game: "crystal" is ignored: a Gen 2 team has no game to pick']);
+	});
+
+	it("has none without a generation, and never warns then", () => {
+		const team = read({ pokedex: "team", game: "emerald" });
+		expect(team && teamGame(team)).toBeNull();
+		expect(warnings(team)).toEqual([]);
+	});
+
+	it("writes only game", () => {
+		const fm: Record<string, unknown> = { pokedex: "team", generation: 4, members: ["pikachu"], tags: ["x"] };
+		setTeamGame(fm, "platinum");
+		expect(fm).toEqual({ pokedex: "team", generation: 4, members: ["pikachu"], tags: ["x"], game: "platinum" });
+	});
+});
+
+describe("removeTeamMemberMove", () => {
+	it("removes the move, keeping the other moves and keys as written", () => {
+		const fm: Record<string, unknown> = {
+			pokedex: "team",
+			tags: ["x"],
+			members: ["eevee", { name: "gengar", ability: "levitate", moves: ["Shadow-Ball", "hypnosis"], nickname: "Boo" }],
+		};
+		removeTeamMemberMove(fm, 1, "gengar", "hypnosis");
+		expect(fm).toEqual({
+			pokedex: "team",
+			tags: ["x"],
+			members: ["eevee", { name: "gengar", ability: "levitate", moves: ["Shadow-Ball"], nickname: "Boo" }],
+		});
+	});
+
+	it("writes a bare name once nothing is set", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "gengar", moves: ["hypnosis"] }, { name: "eevee", ability: null, moves: ["bite"] }] };
+		removeTeamMemberMove(fm, 0, "gengar", "hypnosis");
+		removeTeamMemberMove(fm, 1, "eevee", "bite");
+		expect(fm.members).toEqual(["gengar", "eevee"]);
+	});
+
+	it("keeps the map when a key it doesn't know is set, or ability or item", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "gengar", moves: ["hypnosis"], nickname: "Boo" }, { name: "mew", item: "leftovers", moves: ["surf"] }] };
+		removeTeamMemberMove(fm, 0, "gengar", "hypnosis");
+		removeTeamMemberMove(fm, 1, "mew", "surf");
+		expect(fm.members).toEqual([{ name: "gengar", nickname: "Boo" }, { name: "mew", item: "leftovers" }]);
+		const nulled: Record<string, unknown> = { members: [{ name: "gengar", moves: ["hypnosis"], nickname: null }] };
+		removeTeamMemberMove(nulled, 0, "gengar", "hypnosis");
+		expect(nulled.members).toEqual([{ name: "gengar", nickname: null }]);
+	});
+
+	it("removes one copy of a move written twice, in the slot given", () => {
+		const fm: Record<string, unknown> = { members: [null, { name: "mew", moves: ["surf", "fly", "surf"] }, { name: "mew", moves: ["surf"] }] };
+		removeTeamMemberMove(fm, 0, "mew", "surf");
+		expect(fm.members).toEqual([null, { name: "mew", moves: ["fly", "surf"] }, { name: "mew", moves: ["surf"] }]);
+	});
+
+	it("refuses when the slot or the move has changed since it was shown", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "mew", moves: ["surf"] }] };
+		expect(() => removeTeamMemberMove(fm, 0, "eevee", "surf")).toThrow("slot 1 has changed since it was shown");
+		expect(() => removeTeamMemberMove(fm, 0, "mew", "fly")).toThrow("mew no longer has fly");
+		expect(fm.members).toEqual([{ name: "mew", moves: ["surf"] }]);
 	});
 });

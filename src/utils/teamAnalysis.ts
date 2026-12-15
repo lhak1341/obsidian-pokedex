@@ -1,16 +1,18 @@
 import type { TypeName } from "../data/constants";
 import { knownGeneration, POKEMON_NAMES } from "../data/pokemonNames";
-import type { PokedexTableRow } from "../data/types";
+import type { MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
 import { matchesGenerations } from "./filterPokemon";
-import type { TeamNote } from "./teamNote";
+import { type MoveForGame, resolveMoveForGame } from "./moveForGame";
+import { isTeamGame, teamGame, type TeamNote } from "./teamNote";
 import { type RosterMember, type RowsByPokemonName, teamRoster } from "./teamRoster";
 import { typoAllowance, typoDistance } from "./typoMatch";
 
-// The Team analysis (CONTEXT.md), types only: what the Team screen draws
-// below the roster. Judged on the team's own generation, its typing and its
-// type chart, never Active Gen's, so this takes no Active Gen at all.
-// DOM-free, so the whole reading is tested from rows.
+// The Team analysis (CONTEXT.md): what the Team screen draws below the
+// roster. Judged on the team's own generation, its typing and its type chart,
+// and its moves in the team's game (teamGame), never Active Gen's, so this
+// takes no Active Gen at all. DOM-free, so the whole reading is tested from
+// rows and move details.
 
 // Why a member is left out of the totals, or null when it counts. A later-
 // generation member (Alolan Rattata on a Gen 1 team) is left out rather than
@@ -26,7 +28,25 @@ import { typoAllowance, typoDistance } from "./typoMatch";
 //   still loading, or its fetch failed (offline and not cached).
 export type Uncounted = "later-generation" | "unknown" | "generation-off" | "not-loaded";
 
+// One of a member's moves, as its slot on the card draws it.
+export interface MemberMove {
+	name: string;
+	// "loading" until its details arrive, "failed" when they couldn't load
+	// (offline and not cached): either way it is left out of offence.
+	status: "loaded" | "loading" | "failed";
+	// Its values in the team's game, null unless loaded.
+	shown: MoveForGame | null;
+	// The member's learnset is loaded and doesn't teach it in the team's
+	// game. Kept, flagged and still counted: never removed. Never on a Gen 1-2
+	// team, whose games the cached learnsets don't hold.
+	illegal: boolean;
+}
+
 export interface TeamMemberState extends RosterMember {
+	moves: MemberMove[];
+	// The member has moves and none of them loaded: left out of offence
+	// rather than judged by STAB, which would analyse a different set.
+	offenceUncounted: boolean;
 	uncounted: Uncounted | null;
 	// For "unknown": the closest name in the table ("Did you mean pikachu?"),
 	// or null when none is close. null otherwise.
@@ -42,6 +62,12 @@ export interface TeamMemberState extends RosterMember {
 export interface TeamData {
 	rows: RowsByPokemonName;
 	enabledGenerations: readonly number[];
+	// Each move's cached details by PokeAPI name: null when its load failed,
+	// missing while it loads.
+	moveDetails: ReadonlyMap<string, MoveDetail | null>;
+	// Each member's learnset by its PokeAPI name, every game the cache keeps;
+	// missing when not loaded, and then nothing is flagged illegal.
+	learnsets: ReadonlyMap<string, readonly MoveEntry[]>;
 }
 
 export interface DefenceRow {
@@ -62,12 +88,13 @@ export interface DefenceRow {
 	unresisted: boolean;
 }
 
-// STAB coverage: how hard the counted members' own types hit one defending
-// type.
+// Coverage: how hard the members counted on offence hit one defending type,
+// by their damaging moves' types where moves are set and their own types
+// (STAB) where not.
 export interface CoverageRow {
 	type: TypeName;
-	// The best multiplier any counted member's own type gets, and every slot
-	// that gets it.
+	// The best multiplier any counted member gets, and every slot that gets
+	// it.
 	best: number;
 	bestSlots: number[];
 	noSuperEffective: boolean;
@@ -81,16 +108,24 @@ export interface TeamAnalysis {
 	// three are empty.
 	headlines: string[];
 	defence: DefenceRow[];
+	// Empty when no member counts on offence.
 	coverage: CoverageRow[];
 	footnote: string;
 }
 
-export const TEAM_ANALYSIS_FOOTNOTE = "Types only: abilities and moves aren't counted.";
+export const TEAM_ANALYSIS_FOOTNOTE =
+	"Types, abilities and moves where set. Not modelled: held items, offence abilities (-ate abilities, Scrappy, Tinted Lens), variable-type moves (counted as their listed type), Freeze-Dry.";
 
 export interface TeamView {
 	members: TeamMemberState[];
-	// "N of M members counted" when any member is left out.
+	// "N of M members counted" when any member is left out, and "… counted on
+	// offence" when offence leaves out others.
 	warnings: string[];
+	// The game moves are judged in (teamGame), null without a generation.
+	game: string | null;
+	// Every move whose details couldn't load, by slot: named as uncounted
+	// under the screen's one Retry.
+	failedMoves: { slot: number; move: string }[];
 	analysis: TeamAnalysis | null;
 }
 
@@ -99,9 +134,9 @@ function defendingMultiplier(era: TypeChartEra, attacking: TypeName, types: read
 	return types.reduce((product, type) => product * typeMultiplier(era, attacking, type as TypeName), 1);
 }
 
-// The best a member's own types hit a single defending type.
-function attackingMultiplier(era: TypeChartEra, types: readonly string[], defending: TypeName): number {
-	return Math.max(...types.map((type) => typeMultiplier(era, type as TypeName, defending)));
+// The best a member's attacking types hit a single defending type.
+function attackingMultiplier(era: TypeChartEra, types: readonly TypeName[], defending: TypeName): number {
+	return Math.max(...types.map((type) => typeMultiplier(era, type, defending)));
 }
 
 // How a table cell writes a multiplier: 4×, 2×, ½, ¼, 0. A defence cell leaves
@@ -159,14 +194,31 @@ export function closestPokemonName(written: string): string | null {
 	return best?.name ?? null;
 }
 
-function memberState(member: RosterMember, generation: number | null, enabledGenerations: readonly number[]): TeamMemberState {
+function memberMoves(member: RosterMember, generation: number | null, game: string | null, data: TeamData): MemberMove[] {
+	// A learnset can only answer for a game the cache keeps: a pickable one.
+	const checkable = generation !== null && isTeamGame(generation, game);
+	const learnset = checkable ? data.learnsets.get(member.name) : undefined;
+	return member.moveNames.map((name) => {
+		const detail = data.moveDetails.get(name);
+		const status = detail === undefined ? "loading" : detail === null ? "failed" : "loaded";
+		const shown = detail && game !== null ? resolveMoveForGame(name, detail, game) : null;
+		const illegal = !!learnset && game !== null && !learnset.some((m) => m.name === name && m.versionGroup === game);
+		return { name, status, shown, illegal };
+	});
+}
+
+function memberState(member: RosterMember, generation: number | null, game: string | null, data: TeamData): TeamMemberState {
 	const memberGeneration = knownGeneration(member.name);
+	const moves = memberMoves(member, generation, game, data);
 	const state = (uncounted: Uncounted | null, suggestion: string | null = null): TeamMemberState => ({
 		...member,
+		moves,
+		offenceUncounted: moves.length > 0 && !moves.some((m) => m.status === "loaded"),
 		uncounted,
 		suggestion,
 		memberGeneration,
 	});
+	const { enabledGenerations } = data;
 	// A row always counts as known: one PokeAPI added after the table was
 	// generated still loads by its name.
 	if (member.row) return state(isLaterGeneration(member.row, generation) ? "later-generation" : null);
@@ -176,15 +228,31 @@ function memberState(member: RosterMember, generation: number | null, enabledGen
 	return state(on ? "not-loaded" : "generation-off");
 }
 
-export function analyseTeam(team: Pick<TeamNote, "members" | "generation">, data: TeamData): TeamView {
-	const members = teamRoster(team, data.rows).map((m) => memberState(m, team.generation, data.enabledGenerations));
+// What a counted member attacks with in the era: its damaging moves' types
+// in the team's game where it has moves (status moves ignored, and so are
+// moves still loading or failed), else its own types. A type the era lacks
+// (a hand-written later move) hits nothing there.
+function attackingTypes(era: TypeChartEra, member: TeamMemberState): TypeName[] {
+	const types =
+		member.moves.length === 0
+			? (member.types ?? [])
+			: member.moves.flatMap((m) => (m.shown && m.shown.category !== "status" ? [m.shown.type] : []));
+	return [...new Set(types)].filter((t): t is TypeName => (era.types as readonly string[]).includes(t));
+}
+
+export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "game">, data: TeamData): TeamView {
+	const game = teamGame(team);
+	const members = teamRoster(team, data.rows).map((m) => memberState(m, team.generation, game, data));
+	const failedMoves = members.flatMap((m) => m.moves.flatMap((move) => (move.status === "failed" ? [{ slot: m.slot, move: move.name }] : [])));
 	const era = team.generation === null ? undefined : typeChartEra(team.generation);
-	if (!era) return { members, warnings: [], analysis: null };
+	if (!era) return { members, warnings: [], game, failedMoves, analysis: null };
 
 	const counted = members.filter((m) => m.uncounted === null).length;
+	const offenceCounted = members.filter((m) => m.uncounted === null && !m.offenceUncounted).length;
 	const warnings = counted < members.length ? [`${counted} of ${members.length} members counted`] : [];
+	if (offenceCounted < counted) warnings.push(`${offenceCounted} of ${members.length} members counted on offence`);
 	// Nothing to judge: every count would be 0 and every type a finding.
-	if (counted === 0) return { members, warnings, analysis: null };
+	if (counted === 0) return { members, warnings, game, failedMoves, analysis: null };
 
 	const defence = era.types.map((type): DefenceRow => {
 		const multipliers = members.map((m) => (m.types ? defendingMultiplier(era, type, m.types) : null));
@@ -203,8 +271,13 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation">, data
 		};
 	});
 
-	const attackers = members.flatMap((m) => (m.uncounted === null && m.types ? [{ slot: m.slot, types: m.types }] : []));
-	const coverage = era.types.map((type): CoverageRow => {
+	// A member with only status moves counts, and hits nothing.
+	const attackers = members.flatMap((m) => {
+		if (m.uncounted !== null || m.offenceUncounted) return [];
+		const types = attackingTypes(era, m);
+		return types.length > 0 ? [{ slot: m.slot, types }] : [];
+	});
+	const coverage = attackers.length === 0 ? [] : era.types.map((type): CoverageRow => {
 		const hits = attackers.map((a) => ({ slot: a.slot, value: attackingMultiplier(era, a.types, type) }));
 		const best = Math.max(...hits.map((h) => h.value));
 		return {
@@ -216,5 +289,11 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation">, data
 		};
 	});
 
-	return { members, warnings, analysis: { headlines: headlinesOf(defence, coverage), defence, coverage, footnote: TEAM_ANALYSIS_FOOTNOTE } };
+	return {
+		members,
+		warnings,
+		game,
+		failedMoves,
+		analysis: { headlines: headlinesOf(defence, coverage), defence, coverage, footnote: TEAM_ANALYSIS_FOOTNOTE },
+	};
 }

@@ -14,7 +14,7 @@ const alolanRattata = makeRegionalFormRow(rattata, { id: 10091, generationId: 7,
 const rows: PokedexTableRow[] = [clefairy, rattata, { ...alolanRattata, typesAllGens: { current: ["dark", "normal"], past: [] } }];
 
 const roster = (members: string[], generation: number | null) =>
-	teamRoster({ members, generation }, indexRowsByPokemonName(rows)).map((m) => [m.name, m.row?.id ?? null, m.types]);
+	teamRoster({ members: members.map((name) => ({ name, ability: null, item: null, moves: [] })), generation }, indexRowsByPokemonName(rows)).map((m) => [m.name, m.row?.id ?? null, m.types]);
 
 describe("teamRoster", () => {
 	it("types each member at the team's generation, never today's", () => {

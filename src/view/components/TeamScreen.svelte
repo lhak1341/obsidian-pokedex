@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { Menu, Notice } from "obsidian";
 	import { onMount, untrack } from "svelte";
-	import { SvelteMap } from "svelte/reactivity";
-	import { GENERATIONS } from "../../data/constants";
-	import type { EvolutionNode, PokedexTableRow } from "../../data/types";
+	import { SvelteMap, SvelteSet } from "svelte/reactivity";
+	import { GENERATIONS, TYPE_COLORS } from "../../data/constants";
+	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
 	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
-	import { describeTeamWarning, labelTeams, type TeamNote } from "../../utils/teamNote";
-	import { analyseTeam, formatMultiplier, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
+	import { describeTeamWarning, labelTeams, MOVE_SLOTS, type TeamNote, teamGames } from "../../utils/teamNote";
+	import { analyseTeam, formatMultiplier, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
 	import { indexRowsByPokemonName } from "../../utils/teamRoster";
 	import { teamScreenOutcome } from "../DetailNavigationState";
 	import type { TeamSource } from "../VaultTeams";
@@ -20,7 +20,7 @@
 	// Nothing here reads Active Gen: a team's typing and type chart are its own
 	// generation's (utils/teamAnalysis.ts).
 	let {
-		teams, rows, loadEvolutionChain, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons, phone, openPath,
+		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons, phone, openPath,
 		onOpenTeam, onBackToTeams, onBackToTable,
 	}: {
 		teams: TeamSource;
@@ -30,6 +30,12 @@
 		// A member's evolution chain, scoped to its variety, for its card's
 		// strip (the repository's getScopedEvolutionChain); null on failure.
 		loadEvolutionChain: (id: number) => Promise<EvolutionNode | null>;
+		// A member's learnset by its row's id (the repository's getLearnset),
+		// null on failure, so none of its moves is flagged.
+		loadLearnset: (id: number) => Promise<MoveEntry[] | null>;
+		// One move's cached details (the repository's getMoveDetails), rejecting
+		// when it can't load.
+		loadMoveDetail: (name: string) => Promise<MoveDetail>;
 		enabledGenerations: readonly number[];
 		// The browse load is still streaming rows in: a member with no row yet
 		// is loading, not failed.
@@ -64,12 +70,66 @@
 		return outcome.kind === "open" ? null : outcome;
 	});
 	const rowsByName = $derived(indexRowsByPokemonName(rows));
-	const teamView = $derived(open ? analyseTeam(open.team, { rows: rowsByName, enabledGenerations }) : null);
+	// Each move's details by name, asked for once while the screen is open:
+	// null when the load failed (Retry asks again), missing while it loads.
+	const moveDetails = new SvelteMap<string, MoveDetail | null>();
+	// Each member's learnset by its PokeAPI name, once loaded; a failed load
+	// stays missing, and nothing of that member's is flagged.
+	const learnsets = new SvelteMap<string, MoveEntry[]>();
+	// Only read untracked (the effect below), so being reactive costs nothing.
+	const askedLearnsets = new SvelteSet<string>();
+	const teamView = $derived(
+		open ? analyseTeam(open.team, { rows: rowsByName, enabledGenerations, moveDetails, learnsets }) : null,
+	);
 	const roster = $derived(teamView?.members ?? []);
-	// Members whose fetch failed: one Retry for all of them in the warnings
-	// row, like browse's banner, not one per card. It retries every missing
-	// browse row, these among them.
-	const failedCount = $derived(loading ? 0 : roster.filter((m) => m.uncounted === "not-loaded").length);
+
+	// Moves asked for and not yet answered, so the effect asks once.
+	const pendingMoves = new SvelteSet<string>();
+	function requestMove(name: string) {
+		pendingMoves.add(name);
+		void loadMoveDetail(name).then(
+			(detail) => moveDetails.set(name, detail),
+			() => moveDetails.set(name, null),
+		).finally(() => pendingMoves.delete(name));
+	}
+
+	// Untracked, so the effect follows the roster only.
+	$effect(() => {
+		const wanted = roster.flatMap((m) => m.moveNames);
+		const withMoves = roster.flatMap((m) => (m.row && m.moveNames.length > 0 ? [m.row] : []));
+		untrack(() => {
+			for (const name of wanted) {
+				if (moveDetails.has(name) || pendingMoves.has(name)) continue;
+				requestMove(name);
+			}
+			for (const row of withMoves) {
+				if (askedLearnsets.has(row.pokemonName)) continue;
+				askedLearnsets.add(row.pokemonName);
+				void loadLearnset(row.id).then((learnset) => {
+					if (learnset) learnsets.set(row.pokemonName, learnset);
+				});
+			}
+		});
+	});
+	// Members whose fetch failed, and moves whose details failed: one Retry
+	// for all of them in the warnings row, like browse's banner, not one per
+	// card. It retries every missing browse row, these members among them,
+	// and asks again for every failed move.
+	const failedMembers = $derived(loading ? 0 : roster.filter((m) => m.uncounted === "not-loaded").length);
+	const failedMoveNames = $derived([...new Set((teamView?.failedMoves ?? []).map((f) => f.move))]);
+	const failedCount = $derived(failedMembers + failedMoveNames.length);
+	// Hand-written moves the member can't learn in the team's game: kept,
+	// counted, and each named in the warnings row (a title has no hover on a
+	// phone).
+	const illegalMoves = $derived(roster.flatMap((m) => m.moves.filter((move) => move.illegal).map((move) => ({ member: m, move }))));
+
+	function retry() {
+		if (failedMembers > 0) onRetry();
+		for (const name of failedMoveNames) {
+			moveDetails.delete(name);
+			requestMove(name);
+		}
+	}
 
 	const genLabel = (generation: number) => `Gen ${generation}`;
 
@@ -88,6 +148,63 @@
 			select.value = team.generation === null ? "" : String(team.generation);
 			new Notice(`Couldn't set the generation: ${error instanceof Error ? error.message : String(error)}`);
 		});
+	}
+
+	// The game pill writes `game` at once, as the generation pill writes
+	// `generation`; a failed write puts the select back.
+	function writeGame(team: TeamNote, select: HTMLSelectElement, shown: string) {
+		const game = select.value;
+		if (game === shown) return;
+		teams.setGame(team.path, game).catch((error: unknown) => {
+			select.value = shown;
+			new Notice(`Couldn't set the game: ${error instanceof Error ? error.message : String(error)}`);
+		});
+	}
+
+	function gameLabel(team: TeamNote, game: string | null): string {
+		return (team.generation !== null ? teamGames(team.generation).find((g) => g.key === game)?.label : undefined) ?? game ?? "";
+	}
+
+	// A PokeAPI move name as text no CSS capitalizes (a warning, a menu). A
+	// run of hyphens is one break (src/view/CLAUDE.md); not formatItemName,
+	// which throws on an empty word, and this name is hand-written.
+	function moveText(name: string): string {
+		return name
+			.split(/-+/)
+			.filter((word) => word !== "")
+			.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+			.join(" ");
+	}
+
+	// "+" for each slot past the member's moves, up to four.
+	function emptySlots(member: TeamMemberState): number[] {
+		return Array.from({ length: Math.max(0, MOVE_SLOTS - member.moves.length) }, (_, i) => i);
+	}
+
+	function moveTitle(move: MemberMove, member: TeamMemberState, team: TeamNote): string {
+		const name = moveText(move.name);
+		if (move.status === "failed") return `${name} · couldn't load, not counted`;
+		if (move.status === "loading") return `${name} · loading`;
+		const type = move.shown ? ` · ${move.shown.type}${move.shown.category === "status" ? ", status" : ""}` : "";
+		return move.illegal ? `${name}${type} · ${memberText(member)} can't learn it in ${gameLabel(team, teamView?.game ?? null)}` : `${name}${type}`;
+	}
+
+	// A filled slot's menu, under the chip; on a phone Obsidian's bottom sheet.
+	// Replace comes with the move picker.
+	function openMoveMenu(anchor: HTMLElement, team: TeamNote, member: TeamMemberState, move: MemberMove) {
+		const menu = new Menu();
+		menu.addItem((item) =>
+			item
+				.setTitle(`Remove ${moveText(move.name)}`)
+				.setIcon("trash-2")
+				.onClick(() => {
+					teams.removeMove(team.path, member.slot, member.name, move.name).catch((error: unknown) => {
+						new Notice(`Couldn't remove ${moveText(move.name)}: ${error instanceof Error ? error.message : String(error)}`);
+					});
+				}),
+		);
+		const rect = anchor.getBoundingClientRect();
+		menu.showAtPosition({ x: rect.left, y: rect.bottom }, anchor.ownerDocument);
 	}
 
 	// Quick-add's select: the row's canonical PokeAPI name, at the end. The
@@ -159,12 +276,17 @@
 		});
 	}
 
+	// The member's name as text no CSS capitalizes (a warning, a title).
+	function memberText(member: TeamMemberState): string {
+		return member.row ? pokemonNameText(member.row) : member.name;
+	}
+
 	function memberLabel(member: TeamMemberState): string {
 		return member.row ? formatPokemonDisplayName(member.row) : member.name;
 	}
 
 	function sprites(team: TeamNote): (string | null)[] {
-		return team.members.map((name) => rowsByName.get(name)?.spriteDataUri ?? null);
+		return team.members.map((member) => rowsByName.get(member.name)?.spriteDataUri ?? null);
 	}
 </script>
 
@@ -236,8 +358,24 @@
 					<option value={String(id)}>{genLabel(id)}</option>
 				{/each}
 			</select>
+			<!-- The game the team's moves are judged in: the one written, else
+			the generation's first, which a foreign `game` also falls back to
+			(its warning is in the row below). None on Gens 1-2: no games kept. -->
+			{#if team.generation !== null && teamView?.game && teamGames(team.generation).length > 0}
+				{@const shownGame = teamView.game}
+				<select
+					class="dropdown generation-pill"
+					aria-label="Game"
+					value={shownGame}
+					onchange={(e) => writeGame(team, e.currentTarget, shownGame)}
+				>
+					{#each teamGames(team.generation) as game (game.key)}
+						<option value={game.key}>{game.label}</option>
+					{/each}
+				</select>
+			{/if}
 		</header>
-		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0}
+		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || illegalMoves.length > 0}
 			<ul class="team-warnings">
 				{#each team.warnings as warning, i (i)}
 					<li class="lk-chip lk-chip--warning">{describeTeamWarning(warning)}</li>
@@ -245,9 +383,19 @@
 				{#each teamView?.warnings ?? [] as warning (warning)}
 					<li class="lk-chip lk-chip--warning">{warning}</li>
 				{/each}
+				{#each illegalMoves as { member, move }, i (i)}
+					<li class="lk-chip lk-chip--warning">
+						{memberText(member)} can't learn {moveText(move.name)} in {gameLabel(team, teamView?.game ?? null)}
+					</li>
+				{/each}
+				{#each teamView?.failedMoves ?? [] as failed, i (i)}
+					<li class="lk-chip lk-chip--warning">
+						{moveText(failed.move)} ({roster[failed.slot] ? memberText(roster[failed.slot]) : failed.move}) not counted: couldn't load
+					</li>
+				{/each}
 				{#if failedCount > 0}
 					<li>
-						<button type="button" class="lk-button retry-button" onclick={onRetry} disabled={retrying}>
+						<button type="button" class="lk-button retry-button" onclick={retry} disabled={retrying}>
 							{retrying ? "Retrying..." : `Retry ${failedCount}`}
 						</button>
 					</li>
@@ -278,6 +426,23 @@
 								{/each}
 							</span>
 						{/if}
+						<div class="move-slots" role="group" aria-label="Moves">
+							{#each member.moves as move, i (i)}
+								<button
+									type="button"
+									class="move-chip"
+									class:pending={move.status !== "loaded"}
+									class:illegal={move.illegal}
+									style:--pkdx-move-colour={move.shown ? (TYPE_COLORS[move.shown.type] ?? null) : null}
+									title={moveTitle(move, member, team)}
+									aria-label={moveTitle(move, member, team)}
+									onclick={(e) => openMoveMenu(e.currentTarget, team, member, move)}
+								>{moveText(move.name)}</button>
+							{/each}
+							{#each emptySlots(member) as i (i)}
+								<span class="move-chip empty" title="Empty move slot">+</span>
+							{/each}
+						</div>
 						{#if member.uncounted === "later-generation" && team.generation !== null}
 							<span class="lk-chip lk-chip--warning">not in Gen {team.generation}</span>
 						{:else if member.uncounted === "unknown"}
@@ -374,7 +539,7 @@ member's own chip already says it; it can still be chosen. -->
 	{/if}
 {/snippet}
 
-<!-- The Team analysis (CONTEXT.md), types only. The defence table keeps one
+<!-- The Team analysis (CONTEXT.md). The defence table keeps one
 column per member plus W/R/I, so it must fit a phone leaf without scrolling
 sideways (#51): 3-letter type badges and small sprites. -->
 {#snippet analysis(result: TeamAnalysis)}
@@ -426,8 +591,11 @@ sideways (#51): 3-letter type badges and small sprites. -->
 			<span class="legend-mark shared"></span>Shared weakness
 			<span class="legend-mark unresisted"></span>Unresisted
 		</p>
+		{#if result.coverage.length > 0}
+		<!-- Damaging moves' types where a member has moves, its own types
+		(STAB) where not. -->
 		<table class="matchups coverage">
-			<caption>STAB coverage</caption>
+			<caption>Coverage</caption>
 			<thead>
 				<tr>
 					<th scope="col"><span class="visually-hidden">Defending type</span></th>
@@ -458,6 +626,7 @@ sideways (#51): 3-letter type badges and small sprites. -->
 			<span class="legend-mark no-hit"></span>No super-effective hit
 			<span class="legend-mark walled"></span>Walled
 		</p>
+		{/if}
 		<p class="footnote">{result.footnote}</p>
 	</section>
 {/snippet}
@@ -597,6 +766,13 @@ here: its record already moved to the new path (TeamRenames). -->
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--lk-space-1);
+		max-width: 100%;
+	}
+	/* A warning names a member and a move: long enough to need a second line
+	on a phone rather than push the pane sideways. */
+	.team-warnings .lk-chip {
+		height: auto;
+		white-space: normal;
 	}
 	.team-empty {
 		margin: 0;
@@ -729,6 +905,52 @@ here: its record already moved to the new path (TeamRenames). -->
 		box-shadow: none;
 		color: var(--lk-text);
 		cursor: pointer;
+	}
+	/* A member's four move slots under its name, wrapping onto a second line
+	on a narrow card (a phone's). */
+	.move-slots {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 4px;
+		width: 100%;
+	}
+	/* button.move-chip: Obsidian's button rules otherwise win the rest state
+	(root CLAUDE.md, Styles). The chip takes its move's type colour in the
+	team's game. */
+	button.move-chip,
+	.move-chip.empty {
+		height: auto;
+		min-height: 0;
+		min-width: 2.5em;
+		padding: 1px var(--lk-space-2);
+		border: 1px solid var(--pkdx-move-colour, var(--lk-border-strong));
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--pkdx-move-colour, transparent) 22%, transparent);
+		box-shadow: none;
+		color: var(--lk-text);
+		font-size: 0.8em;
+		line-height: 1.5;
+		text-align: center;
+		cursor: pointer;
+	}
+	button.move-chip:hover {
+		background: color-mix(in srgb, var(--pkdx-move-colour, var(--lk-text)) 35%, transparent);
+	}
+	/* Loading or couldn't load: not counted. */
+	button.move-chip.pending {
+		border-style: dashed;
+		opacity: 0.55;
+	}
+	/* Can't be learnt in the team's game: kept and counted, flagged. */
+	button.move-chip.illegal {
+		outline: 2px solid var(--lk-warning);
+		outline-offset: 1px;
+	}
+	.move-chip.empty {
+		border-style: dashed;
+		color: var(--lk-text-muted);
+		cursor: default;
 	}
 	.team-analysis {
 		display: flex;

@@ -1,5 +1,5 @@
 import type { PokedexTableRow } from "../data/types";
-import type { TeamNote } from "./teamNote";
+import type { TeamMember, TeamNote } from "./teamNote";
 import { resolveDatedTypes } from "./typing";
 
 // A Team's members as the Team screen's roster cards draw them. Typing is
@@ -13,6 +13,8 @@ export interface RosterMember {
 	slot: number;
 	// The PokeAPI name as the note has it (trimmed, lower-cased).
 	name: string;
+	// Its moves as the note has them (PokeAPI names), [] when none is set.
+	moveNames: string[];
 	// The browse row for that name, or null when none is loaded: not yet, or
 	// never (a misspelt name, a turned-off generation).
 	row: PokedexTableRow | null;
@@ -27,8 +29,8 @@ export function indexRowsByPokemonName(rows: readonly PokedexTableRow[]): RowsBy
 
 export function teamRoster(team: Pick<TeamNote, "members" | "generation">, rows: RowsByPokemonName): RosterMember[] {
 	const { generation } = team;
-	return team.members.map((name, slot) => {
+	return team.members.map(({ name, moves }: TeamMember, slot) => {
 		const row = rows.get(name) ?? null;
-		return { slot, name, row, types: row && generation !== null ? resolveDatedTypes(row.typesAllGens, generation) : null };
+		return { slot, name, moveNames: moves, row, types: row && generation !== null ? resolveDatedTypes(row.typesAllGens, generation) : null };
 	});
 }

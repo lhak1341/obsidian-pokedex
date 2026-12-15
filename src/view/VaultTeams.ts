@@ -1,6 +1,17 @@
 import { type App, debounce, type EventRef, type TFile } from "obsidian";
 import type { TeamPathStatus } from "./DetailNavigationState";
-import { appendTeamMember, newTeamPath, readTeamNote, replaceTeamMember, setTeamGeneration, startTeam, type TeamNote, teamFolderPath } from "../utils/teamNote";
+import {
+	appendTeamMember,
+	newTeamPath,
+	readTeamNote,
+	removeTeamMemberMove,
+	replaceTeamMember,
+	setTeamGame,
+	setTeamGeneration,
+	startTeam,
+	type TeamNote,
+	teamFolderPath,
+} from "../utils/teamNote";
 
 // Where the Team screen gets its Teams (CONTEXT.md): every note whose
 // frontmatter says `pokedex: team`, in any folder, read from metadataCache.
@@ -15,8 +26,13 @@ export interface TeamSource {
 	// Calls back after a note changes, is deleted or renamed, debounced (the
 	// cache's "changed" fires per keystroke). Returns the unsubscribe.
 	subscribe(listener: () => void): () => void;
-	// Writes `generation` and nothing else.
+	// Writes `generation`, and removes `game` (setTeamGeneration).
 	setGeneration(path: string, generation: number): Promise<void>;
+	// Writes `game` and nothing else.
+	setGame(path: string, game: string): Promise<void>;
+	// Removes one copy of `move` from the member in `slot`, rejecting when that
+	// slot no longer holds `expected` or the move (removeTeamMemberMove).
+	removeMove(path: string, slot: number, expected: string, move: string): Promise<void>;
 	// Appends a canonical PokeAPI name to `members`, touching nothing else.
 	addMember(path: string, pokemonName: string): Promise<void>;
 	// Rewrites the member in `slot` to a canonical PokeAPI name in place,
@@ -70,6 +86,14 @@ export class VaultTeams implements TeamSource {
 
 	async setGeneration(path: string, generation: number): Promise<void> {
 		await this.change(path, (frontmatter) => setTeamGeneration(frontmatter, generation));
+	}
+
+	async setGame(path: string, game: string): Promise<void> {
+		await this.change(path, (frontmatter) => setTeamGame(frontmatter, game));
+	}
+
+	async removeMove(path: string, slot: number, expected: string, move: string): Promise<void> {
+		await this.change(path, (frontmatter) => removeTeamMemberMove(frontmatter, slot, expected, move));
 	}
 
 	async addMember(path: string, pokemonName: string): Promise<void> {

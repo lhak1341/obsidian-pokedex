@@ -29,6 +29,7 @@ import {
 	normalizeEvolutionChainForViewed,
 	resolveEvolutionVarietyIds,
 	normalizeMoveDetail,
+	normalizeMoves,
 	storedMovesAreStale,
 	resolveRegionalFormSuffix,
 	toChainMember,
@@ -48,6 +49,7 @@ import type {
 	GigantamaxFormDetail,
 	MegaFormDetail,
 	MoveDetail,
+	MoveEntry,
 	PokedexEntry,
 	PokedexTableRow,
 	RawEvolutionChain,
@@ -1214,6 +1216,19 @@ export class PokedexRepository {
 		// the already-rendered core view) down with it. All null when stored.
 		const { artwork, shiny, shinyArtwork } = await images.optional(id, pokemon.sprites, largeImageSuffixes(render));
 		return { artworkDataUri: artwork, shinyDataUri: shiny, shinyArtworkDataUri: shinyArtwork, evolutionChain };
+	}
+
+	// A Pokémon's learnset in every game the cache keeps (MOVE_VERSION_GROUPS),
+	// as the detail screen's move table reads it: the Team screen checks a
+	// member's moves against its team's game with it. The pokemon record is
+	// usually in memory after a table load; null when it fails, so nothing is
+	// flagged.
+	async getLearnset(id: number): Promise<MoveEntry[] | null> {
+		try {
+			return normalizeMoves((await this.getOrFetchPokemon(id)).moves);
+		} catch {
+			return null;
+		}
 	}
 
 	// A Pokémon's evolution chain scoped to its own variety (a regional form
