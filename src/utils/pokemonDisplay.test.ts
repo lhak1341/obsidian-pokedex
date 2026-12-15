@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDexNumber, formatHeight, formatItemName, formatPokemonDisplayName, formatWeight } from "./pokemonDisplay";
+import { formatDexNumber, formatHeight, formatItemName, formatPokemonDisplayName, formatWeight, pokemonNameText } from "./pokemonDisplay";
 
 describe("formatDexNumber", () => {
 	it("zero-pads to three digits", () => {
@@ -41,5 +41,13 @@ describe("formatPokemonDisplayName", () => {
 	it("composes the form label ahead of the base name", () => {
 		expect(formatPokemonDisplayName({ name: "rattata", formLabel: "Alolan" })).toBe("Alolan rattata");
 		expect(formatPokemonDisplayName({ name: "rattata", formLabel: null })).toBe("rattata");
+	});
+});
+
+describe("pokemonNameText", () => {
+	it("capitalizes each word, as the CSS does for every other name", () => {
+		expect(pokemonNameText({ name: "bulbasaur", formLabel: null })).toBe("Bulbasaur");
+		expect(pokemonNameText({ name: "rattata", formLabel: "Alolan" })).toBe("Alolan Rattata");
+		expect(pokemonNameText({ name: "mr. mime", formLabel: "Galarian" })).toBe("Galarian Mr. Mime");
 	});
 });

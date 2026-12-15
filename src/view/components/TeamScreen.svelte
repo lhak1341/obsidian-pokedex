@@ -3,7 +3,7 @@
 	import { onMount, untrack } from "svelte";
 	import { GENERATIONS } from "../../data/constants";
 	import type { PokedexTableRow } from "../../data/types";
-	import { formatPokemonDisplayName } from "../../utils/pokemonDisplay";
+	import { formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
 	import { describeTeamWarning, labelTeams, type TeamNote } from "../../utils/teamNote";
 	import { analyseTeam, formatMultiplier, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
 	import { indexRowsByPokemonName } from "../../utils/teamRoster";
@@ -66,7 +66,7 @@
 	// note's re-read draws the new card.
 	function addMember(team: TeamNote, row: PokedexTableRow) {
 		teams.addMember(team.path, row.pokemonName).catch((error: unknown) => {
-			new Notice(`Couldn't add ${formatPokemonDisplayName(row)}: ${error instanceof Error ? error.message : String(error)}`);
+			new Notice(`Couldn't add ${pokemonNameText(row)}: ${error instanceof Error ? error.message : String(error)}`);
 		});
 	}
 

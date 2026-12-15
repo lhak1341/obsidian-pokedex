@@ -12,7 +12,7 @@
 	import { type DetailNavigationState, type NavRecord, type NavScreen, type ScrollInstruction, TEAMS_RECORD } from "./DetailNavigationState";
 	import type { TeamSource } from "./VaultTeams";
 	import { labelTeams } from "../utils/teamNote";
-	import { formatPokemonDisplayName } from "../utils/pokemonDisplay";
+	import { pokemonNameText } from "../utils/pokemonDisplay";
 	import { type FavoriteMenuDeps, type MenuItemSpec, openPokemonMenu, teamMenuItems } from "./favoriteMenu";
 	import TeamScreen from "./components/TeamScreen.svelte";
 	import { LEAF_COMMANDS_CONTEXT, type LeafCommandRegistry } from "./LeafCommandRegistry";
@@ -252,7 +252,8 @@
 	function teamItems(id: number): MenuItemSpec[] {
 		const row = rowsById.get(id);
 		if (!row) return [];
-		const label = formatPokemonDisplayName(row);
+		// Menu titles and Notices are plain text: no capitalize CSS reaches them.
+		const label = pokemonNameText(row);
 		return teamMenuItems(labelTeams(teams.list()), label, {
 			onAdd: (path, teamLabel) => {
 				teams.addMember(path, row.pokemonName).then(

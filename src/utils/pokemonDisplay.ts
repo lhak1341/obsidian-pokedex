@@ -10,6 +10,12 @@ export function formatPokemonDisplayName(row: { name: string; formLabel: string 
 	return row.formLabel ? `${row.formLabel} ${row.name}` : row.name;
 }
 
+// formatPokemonDisplayName for text no CSS reaches (a Menu title, a Notice):
+// each word capitalized, as text-transform: capitalize draws it elsewhere.
+export function pokemonNameText(row: { name: string; formLabel: string | null }): string {
+	return formatPokemonDisplayName(row).replace(/(^|\s)(\S)/g, (_, space: string, letter: string) => space + letter.toUpperCase());
+}
+
 // PokeAPI item/move/etc names are lowercase-hyphenated ("oran-berry") — most
 // name-like cells in this app get capitalized via CSS (see CLAUDE.md's
 // text-transform gotcha), but a plain-text table cell with no dedicated
