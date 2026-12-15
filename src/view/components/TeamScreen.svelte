@@ -5,15 +5,16 @@
 	import type { PokedexTableRow } from "../../data/types";
 	import { formatPokemonDisplayName } from "../../utils/pokemonDisplay";
 	import { describeTeamWarning, labelTeams, type TeamNote } from "../../utils/teamNote";
-	import { indexRowsByPokemonName, teamRoster } from "../../utils/teamRoster";
+	import { analyseTeam, formatMultiplier, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
+	import { indexRowsByPokemonName } from "../../utils/teamRoster";
 	import type { TeamSource } from "../VaultTeams";
 	import TypeBadge from "./TypeBadge.svelte";
 
 	// The Team list and one open Team (CONTEXT.md). Each is a View history
 	// entry (PokedexApp turns the callbacks into records). A wide pane shows the
 	// list beside the open team; a phone shows them as separate screens.
-	// Nothing here reads Active Gen: a team's typing is at its own generation
-	// (utils/teamRoster.ts).
+	// Nothing here reads Active Gen: a team's typing and type chart are its own
+	// generation's (utils/teamAnalysis.ts).
 	let {
 		teams, rows, enabledGenerations, useTypeIcons, phone, openPath, onOpenTeam, onBackToTeams, onBackToTable,
 	}: {
@@ -38,7 +39,8 @@
 	const listed = $derived(labelTeams(teamNotes));
 	const open = $derived(openPath === null ? null : (listed.find((t) => t.team.path === openPath) ?? null));
 	const rowsByName = $derived(indexRowsByPokemonName(rows));
-	const roster = $derived(open ? teamRoster(open.team, rowsByName) : []);
+	const teamView = $derived(open ? analyseTeam(open.team, rowsByName) : null);
+	const roster = $derived(teamView?.members ?? []);
 
 	const genLabel = (generation: number) => `Gen ${generation}`;
 
@@ -57,6 +59,10 @@
 			select.value = team.generation === null ? "" : String(team.generation);
 			new Notice(`Couldn't set the generation: ${error instanceof Error ? error.message : String(error)}`);
 		});
+	}
+
+	function memberLabel(member: TeamMemberState): string {
+		return member.row ? formatPokemonDisplayName(member.row) : member.name;
 	}
 
 	function sprites(team: TeamNote): (string | null)[] {
@@ -133,10 +139,13 @@
 				{/each}
 			</select>
 		</header>
-		{#if team.warnings.length > 0}
+		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0}
 			<ul class="team-warnings">
 				{#each team.warnings as warning, i (i)}
 					<li class="lk-chip lk-chip--warning">{describeTeamWarning(warning)}</li>
+				{/each}
+				{#each teamView?.warnings ?? [] as warning (warning)}
+					<li class="lk-chip lk-chip--warning">{warning}</li>
 				{/each}
 			</ul>
 		{/if}
@@ -145,13 +154,13 @@
 		{:else}
 			<ol class="roster">
 				{#each roster as member (member.slot)}
-					<li class="member-card">
+					<li class="member-card" class:uncounted={member.uncounted !== null}>
 						{#if member.row?.spriteDataUri}
 							<img src={member.row.spriteDataUri} alt="" class="member-sprite" />
 						{:else}
 							<span class="member-sprite empty"></span>
 						{/if}
-						<span class="member-name">{member.row ? formatPokemonDisplayName(member.row) : member.name}</span>
+						<span class="member-name">{memberLabel(member)}</span>
 						{#if member.types}
 							<span class="member-types">
 								{#each member.types as type (type)}
@@ -159,9 +168,15 @@
 								{/each}
 							</span>
 						{/if}
+						{#if member.uncounted === "later-generation" && team.generation !== null}
+							<span class="lk-chip lk-chip--warning">not in Gen {team.generation}</span>
+						{/if}
 					</li>
 				{/each}
 			</ol>
+		{/if}
+		{#if teamView?.analysis}
+			{@render analysis(teamView.analysis)}
 		{/if}
 	</section>
 {/snippet}
@@ -188,6 +203,94 @@
 		{/if}
 	{/if}
 </div>
+
+<!-- The Team analysis (CONTEXT.md), types only. The defence table keeps one
+column per member plus W/R/I, so it must fit a phone leaf without scrolling
+sideways (#51): 3-letter type badges and small sprites. -->
+{#snippet analysis(result: TeamAnalysis)}
+	<section class="team-analysis">
+		<ul class="headlines">
+			{#each result.headlines as line (line)}
+				<li>{line}</li>
+			{/each}
+		</ul>
+		<table class="matchups defence">
+			<caption>Defence</caption>
+			<thead>
+				<tr>
+					<th scope="col"><span class="visually-hidden">Attacking type</span></th>
+					{#each roster as member (member.slot)}
+						<th scope="col" class="member-col" class:uncounted={member.uncounted !== null} title={memberLabel(member)}>
+							{#if member.row?.spriteDataUri}
+								<img src={member.row.spriteDataUri} alt={memberLabel(member)} class="table-sprite" />
+							{:else}
+								<span class="table-sprite empty">{member.name.slice(0, 2)}</span>
+							{/if}
+						</th>
+					{/each}
+					<th scope="col" class="count-col weak-count" title="Weak">W</th>
+					<th scope="col" class="count-col" title="Resist">R</th>
+					<th scope="col" class="count-col" title="Immune">I</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each result.defence as row (row.type)}
+					<tr class:shared={row.sharedWeakness} class:unresisted={row.unresisted}>
+						<th scope="row" title={row.type}><TypeBadge type={row.type} useIcon={useTypeIcons} compact abbreviated /></th>
+						{#each row.multipliers as value, slot (slot)}
+							<td
+								class="mult"
+								class:weak={value !== null && value > 1}
+								class:resist={value !== null && value < 1}
+								class:uncounted={(roster[slot]?.uncounted ?? null) !== null}
+							>{formatMultiplier(value, true)}</td>
+						{/each}
+						<td class="count weak-count">{row.weak || ""}</td>
+						<td class="count resist-count">{row.resist || ""}</td>
+						<td class="count">{row.immune || ""}</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+		<p class="legend">
+			<span class="legend-mark shared"></span>Shared weakness
+			<span class="legend-mark unresisted"></span>Unresisted
+		</p>
+		<table class="matchups coverage">
+			<caption>STAB coverage</caption>
+			<thead>
+				<tr>
+					<th scope="col"><span class="visually-hidden">Defending type</span></th>
+					<th scope="col">Best</th>
+					<th scope="col">From</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each result.coverage as row (row.type)}
+					<tr class:no-hit={row.noSuperEffective && !row.walled} class:walled={row.walled}>
+						<th scope="row" title={row.type}><TypeBadge type={row.type} useIcon={useTypeIcons} compact abbreviated /></th>
+						<td class="mult" class:weak={row.best > 1}>{formatMultiplier(row.best, false)}</td>
+						<td class="hitters">
+							{#each row.bestSlots as slot (slot)}
+								{@const member = roster[slot]}
+								{#if member?.row?.spriteDataUri}
+									<img src={member.row.spriteDataUri} alt={memberLabel(member)} title={memberLabel(member)} class="table-sprite" />
+								{:else if member}
+									<span class="table-sprite empty" title={memberLabel(member)}>{member.name.slice(0, 2)}</span>
+								{/if}
+							{/each}
+						</td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+		<p class="legend">
+			<span class="legend-mark no-hit"></span>No super-effective hit
+			<span class="legend-mark walled"></span>Walled
+		</p>
+		<p class="footnote">{result.footnote}</p>
+	</section>
+{/snippet}
 
 <!-- A path with no team: the note was deleted, renamed or stopped being a
 team. #62 words each case; until then one state with a way back. -->
@@ -353,5 +456,125 @@ team. #62 words each case; until then one state with a way back. -->
 	.member-types {
 		display: flex;
 		gap: 4px;
+	}
+	.member-card.uncounted {
+		border-style: dashed;
+		opacity: 0.55;
+	}
+	.team-analysis {
+		display: flex;
+		flex-direction: column;
+		gap: var(--lk-space-3);
+		width: 100%;
+	}
+	.headlines {
+		margin: 0;
+		padding-left: 1.2em;
+		font-weight: 600;
+	}
+	/* Obsidian's table rules stretch a table to the full width. */
+	table.matchups {
+		width: auto;
+		border-collapse: collapse;
+		font-size: 0.85em;
+		font-variant-numeric: tabular-nums;
+	}
+	.matchups caption {
+		text-align: left;
+		font-weight: 600;
+		padding-bottom: var(--lk-space-1);
+	}
+	.matchups th,
+	.matchups td {
+		padding: 1px 2px;
+		text-align: center;
+		border-bottom: 1px solid var(--lk-border);
+	}
+	.matchups th[scope="row"] {
+		text-align: left;
+		padding-right: var(--lk-space-1);
+	}
+	.member-col,
+	.mult {
+		width: 28px;
+		min-width: 28px;
+	}
+	.count-col,
+	.count {
+		width: 20px;
+		color: var(--lk-text-muted);
+	}
+	.weak-count {
+		border-left: 1px solid var(--lk-border-strong);
+	}
+	.table-sprite {
+		display: inline-block;
+		width: 26px;
+		height: 26px;
+		image-rendering: pixelated;
+		vertical-align: middle;
+	}
+	.table-sprite.empty {
+		font-size: 0.75em;
+		line-height: 26px;
+		color: var(--lk-text-muted);
+	}
+	.mult.weak {
+		color: var(--lk-danger);
+		font-weight: 600;
+	}
+	.mult.resist {
+		color: var(--lk-success);
+	}
+	.matchups .uncounted {
+		opacity: 0.4;
+	}
+	tr.shared .weak-count,
+	.legend-mark.shared {
+		background: var(--lk-danger-soft);
+		color: var(--lk-danger);
+		font-weight: 600;
+	}
+	tr.unresisted .resist-count,
+	.legend-mark.unresisted,
+	tr.no-hit .mult,
+	.legend-mark.no-hit {
+		background: var(--lk-warning-soft);
+		box-shadow: inset 0 0 0 1px var(--lk-warning);
+	}
+	tr.walled .mult,
+	.legend-mark.walled {
+		background: var(--lk-danger-soft);
+	}
+	.hitters {
+		text-align: left;
+	}
+	.legend {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--lk-space-1) var(--lk-space-2);
+		margin: 0;
+		color: var(--lk-text-muted);
+		font-size: 0.8em;
+	}
+	.legend-mark {
+		display: inline-block;
+		width: 12px;
+		height: 12px;
+		border-radius: var(--lk-radius-s);
+	}
+	.footnote {
+		margin: 0;
+		color: var(--lk-text-muted);
+		font-size: 0.85em;
+	}
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 </style>
