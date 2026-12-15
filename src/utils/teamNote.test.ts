@@ -607,3 +607,36 @@ describe("an item on a team whose generation has none", () => {
 		expect(warnings(read({ ...fm, generation: undefined }))).toEqual([]);
 	});
 });
+
+describe("a name written with punctuation", () => {
+	it("reads a move or ability written with an apostrophe, curly or straight, as its PokeAPI name", () => {
+		const team = read({
+			pokedex: "team",
+			generation: 9,
+			members: [{ name: "aegislash", moves: ["King’s Shield", "King's Shield ", "Forest's Curse"], ability: "Dragon's Maw", item: "Exp. Share" }],
+		});
+		expect(team?.members[0]?.moves).toEqual(["kings-shield", "kings-shield", "forests-curse"]);
+		expect(team?.members[0]?.ability).toBe("dragons-maw");
+		expect(team?.members[0]?.item).toBe("exp-share");
+	});
+
+	it("finds a move written with an apostrophe to remove, replace or refuse twice", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "aegislash", moves: ["King's Shield", "Shadow Ball"] }] };
+		expect(() => addTeamMemberMove(fm, 0, "aegislash", "kings-shield")).toThrow("already has kings-shield");
+		replaceTeamMemberMove(fm, 0, "aegislash", "kings-shield", "protect");
+		removeTeamMemberMove(fm, 0, "aegislash", "shadow-ball");
+		expect(fm.members).toEqual([{ name: "aegislash", moves: ["protect"] }]);
+	});
+
+	it("doesn't count a move that is only punctuation toward the four", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "aegislash", moves: ["'", "protect", "shadow-ball", "kings-shield"] }] };
+		addTeamMemberMove(fm, 0, "aegislash", "sacred-sword");
+		expect(fm.members).toEqual([{ name: "aegislash", moves: ["'", "protect", "shadow-ball", "kings-shield", "sacred-sword"] }]);
+	});
+
+	it("skips a move that is only punctuation", () => {
+		const team = read({ pokedex: "team", generation: 9, members: [{ name: "aegislash", moves: ["'", "protect"] }] });
+		expect(team?.members[0]?.moves).toEqual(["protect"]);
+		expect(warnings(team)).toEqual(["Entry 1, move 1 skipped: it's empty"]);
+	});
+});

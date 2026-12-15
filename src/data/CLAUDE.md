@@ -56,7 +56,7 @@ The store is per device, in IndexedDB, never in the vault (ADR-0011), behind the
 
 ## PokeAPI
 
-- A list endpoint is neither complete at a guessed limit nor contiguous: pass a limit above the response's `count` and walk `results[].url`. `/pokemon?limit=1300` hid 46 "-mega" varieties (a shipped bug); 8 of 541 evolution-chain ids 404.
+- A list endpoint is neither complete at a guessed limit, contiguous nor unique: pass a limit above the response's `count`, walk `results[].url`, and key by name, keeping the copy with data. `/pokemon?limit=1300` hid 46 "-mega" varieties (a shipped bug); 8 of 541 evolution-chain ids 404; `roseli-berry` is item 723 and a bare 2279.
 - Judge a resource by its data (`is_mega`, `move_learn_methods`, an empty learnset), not by its name or whether its game is out: Legends: Z-A's Megas and `champions` were placeholder data in 2026-07 and real by 2026-11.
 - Dated values (`past_*`) can be wrong, and so can memory of the games (six past EV yields were wrong, two suspected ones right): before shipping one, run the app's own rule over every cached record and diff it against game data. Per species: `pret/pokeemerald` `src/data/pokemon/species_info.h` (Gen 3), `pret/pokeplatinum` `res/pokemon/*/data.json` (Gen 4; `gh api`, batch blobs by GraphQL), Serebii's `pokedex-bw`/`-sm` pages later. Type chart and ability sources and how each was extracted: their tests' headers (Showdown read through `gh api -H 'Accept: application/vnd.github.raw' repos/smogon/pokemon-showdown/contents/<path>?ref=<sha>`). Bulbapedia answers 403.
 

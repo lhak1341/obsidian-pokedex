@@ -117,10 +117,13 @@ function readName(raw: unknown): string | null {
 }
 
 // An ability, item or move as the PokeAPI name it means, written the way
-// the game prints it ("Thunder Punch") or as PokeAPI names it: a name with a
-// space never loads, and is never found in a learnset or ability list.
+// the game prints it ("Thunder Punch", "King's Shield") or as PokeAPI names
+// it: PokeAPI names have no spaces and no punctuation but hyphens, and one
+// with either never loads, and is never found in a learnset or ability list.
+// Names PokeAPI spells differently (Vise Grip is vice-grip) still miss.
 function readSlug(raw: unknown): string | null {
-	return readName(raw)?.replace(/\s+/g, "-") ?? null;
+	const name = readName(raw)?.replace(/[^\p{L}\p{N}\s-]/gu, "").trim();
+	return name ? name.replace(/\s+/g, "-") : null;
 }
 
 // The rest of a member, past its name: a bare name sets nothing.
@@ -375,7 +378,7 @@ export function addTeamMemberMove(frontmatter: Record<string, unknown>, slot: nu
 	const { entries, index } = slotEntry(frontmatter, slot, expected);
 	const entry = entries[index];
 	const moves = writtenMoves(entry, index);
-	const count = moves.filter((raw) => readName(raw) !== null).length;
+	const count = moves.filter((raw) => readSlug(raw) !== null).length;
 	if (count >= MOVE_SLOTS) throw new Error(`${expected} already has ${MOVE_SLOTS} moves`);
 	if (hasMove(moves, move)) throw new Error(`${expected} already has ${move}`);
 	frontmatter.members = entries.map((e, i) => (i === index ? withMoves(entry, [...moves, move]) : e));
