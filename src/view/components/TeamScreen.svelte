@@ -20,7 +20,8 @@
 	// Nothing here reads Active Gen: a team's typing and type chart are its own
 	// generation's (utils/teamAnalysis.ts).
 	let {
-		teams, rows, loadEvolutionChain, enabledGenerations, useTypeIcons, phone, openPath, onOpenTeam, onBackToTeams, onBackToTable,
+		teams, rows, loadEvolutionChain, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons, phone, openPath,
+		onOpenTeam, onBackToTeams, onBackToTable,
 	}: {
 		teams: TeamSource;
 		// The loaded browse rows, unscoped: each member's row is found by its
@@ -30,6 +31,14 @@
 		// strip (the repository's getScopedEvolutionChain); null on failure.
 		loadEvolutionChain: (id: number) => Promise<EvolutionNode | null>;
 		enabledGenerations: readonly number[];
+		// The browse load is still streaming rows in: a member with no row yet
+		// is loading, not failed.
+		loading: boolean;
+		// The browse load's Retry (PokedexApp's retryFailed), and whether it runs.
+		retrying: boolean;
+		onRetry: () => void;
+		// Opens the plugin's settings tab, where generations are turned on.
+		onOpenSettings: () => void;
 		useTypeIcons: boolean;
 		phone: boolean;
 		// The team record's path, or null on the team-list record.
@@ -55,8 +64,12 @@
 		return outcome.kind === "open" ? null : outcome;
 	});
 	const rowsByName = $derived(indexRowsByPokemonName(rows));
-	const teamView = $derived(open ? analyseTeam(open.team, rowsByName) : null);
+	const teamView = $derived(open ? analyseTeam(open.team, { rows: rowsByName, enabledGenerations }) : null);
 	const roster = $derived(teamView?.members ?? []);
+	// Members whose fetch failed: one Retry for all of them in the warnings
+	// row, like browse's banner, not one per card. It retries every missing
+	// browse row, these among them.
+	const failedCount = $derived(loading ? 0 : roster.filter((m) => m.uncounted === "not-loaded").length);
 
 	const genLabel = (generation: number) => `Gen ${generation}`;
 
@@ -139,6 +152,13 @@
 		menu.showAtPosition({ x: rect.left, y: rect.bottom }, anchor.ownerDocument);
 	}
 
+	// "Did you mean pikachu?": rewrites that `members` entry in place.
+	function acceptSuggestion(team: TeamNote, member: TeamMemberState, suggestion: string) {
+		teams.replaceMember(team.path, member.slot, member.name, suggestion).catch((error: unknown) => {
+			new Notice(`Couldn't change ${member.name}: ${error instanceof Error ? error.message : String(error)}`);
+		});
+	}
+
 	function memberLabel(member: TeamMemberState): string {
 		return member.row ? formatPokemonDisplayName(member.row) : member.name;
 	}
@@ -217,7 +237,7 @@
 				{/each}
 			</select>
 		</header>
-		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0}
+		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0}
 			<ul class="team-warnings">
 				{#each team.warnings as warning, i (i)}
 					<li class="lk-chip lk-chip--warning">{describeTeamWarning(warning)}</li>
@@ -225,6 +245,13 @@
 				{#each teamView?.warnings ?? [] as warning (warning)}
 					<li class="lk-chip lk-chip--warning">{warning}</li>
 				{/each}
+				{#if failedCount > 0}
+					<li>
+						<button type="button" class="lk-button retry-button" onclick={onRetry} disabled={retrying}>
+							{retrying ? "Retrying..." : `Retry ${failedCount}`}
+						</button>
+					</li>
+				{/if}
 			</ul>
 		{/if}
 		<TeamQuickAdd {rows} generation={team.generation} onAdd={(row) => addMember(team, row)} />
@@ -233,7 +260,11 @@
 		{:else}
 			<ol class="roster">
 				{#each roster as member (member.slot)}
-					<li class="member-card" class:uncounted={member.uncounted !== null}>
+					<li
+						class="member-card"
+						class:uncounted={member.uncounted !== null && member.uncounted !== "unknown"}
+						class:unknown={member.uncounted === "unknown"}
+					>
 						{#if member.row?.spriteDataUri}
 							<img src={member.row.spriteDataUri} alt="" class="member-sprite" />
 						{:else}
@@ -249,6 +280,20 @@
 						{/if}
 						{#if member.uncounted === "later-generation" && team.generation !== null}
 							<span class="lk-chip lk-chip--warning">not in Gen {team.generation}</span>
+						{:else if member.uncounted === "unknown"}
+							<span class="unknown-label">Unknown Pokémon</span>
+							{#if member.suggestion}
+								{@const suggestion = member.suggestion}
+								<button type="button" class="lk-button suggestion" onclick={() => acceptSuggestion(team, member, suggestion)}>
+									Did you mean {suggestion}?
+								</button>
+							{/if}
+						{:else if member.uncounted === "generation-off" && member.memberGeneration !== null}
+							<button type="button" class="lk-chip lk-chip--warning gen-off-chip" title="Open settings" onclick={onOpenSettings}>
+								Gen {member.memberGeneration} is off
+							</button>
+						{:else if member.uncounted === "not-loaded"}
+							<span class="lk-chip" class:lk-chip--warning={!loading}>{loading ? "Loading..." : "Couldn't load"}</span>
 						{/if}
 						{#if member.row}
 							{@const strip = stripOf(member, team)}
@@ -655,6 +700,35 @@ here: its record already moved to the new path (TeamRenames). -->
 	.member-card.uncounted {
 		border-style: dashed;
 		opacity: 0.55;
+	}
+	/* Not faded like the uncounted: the card is there to be fixed. */
+	.member-card.unknown {
+		border-color: var(--lk-danger);
+		background: var(--lk-danger-soft);
+	}
+	/* The name as the note has it (trimmed, lower-cased): no capitalize, so
+	it reads as the slug it failed to match. */
+	.member-card.unknown .member-name {
+		text-transform: none;
+	}
+	.unknown-label {
+		color: var(--lk-danger);
+		font-size: 0.85em;
+		font-weight: 600;
+	}
+	button.suggestion {
+		height: auto;
+		white-space: normal;
+		font-size: 0.85em;
+	}
+	/* button.gen-off-chip: the warning chip on a button. Obsidian's button
+	rules otherwise win its background and shadow (root CLAUDE.md, Styles). */
+	button.gen-off-chip {
+		height: auto;
+		background: var(--lk-warning-soft);
+		box-shadow: none;
+		color: var(--lk-text);
+		cursor: pointer;
 	}
 	.team-analysis {
 		display: flex;

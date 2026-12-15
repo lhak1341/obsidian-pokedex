@@ -10,6 +10,10 @@ import { hydrateSettings } from "./utils/settingsHydrate";
 import { TeamRenames } from "./view/DetailNavigationState";
 import { PokedexView, VIEW_TYPE_POKEDEX } from "./view/PokedexView";
 
+// Not in obsidian.d.ts: the settings modal. open() shows it, and
+// openTabById(manifest id) switches it to a plugin's tab.
+type AppWithSettingModal = { setting: { open: () => void; openTabById: (id: string) => unknown } };
+
 export default class PokedexPlugin extends Plugin {
 	settings: PluginSettings = DEFAULT_SETTINGS;
 	cache!: IndexedDbCacheStore;
@@ -37,6 +41,7 @@ export default class PokedexPlugin extends Plugin {
 				() => this.settings,
 				this.preferences,
 				this.teamRenames,
+				() => this.openSettingsTab(),
 			),
 		);
 
@@ -86,6 +91,13 @@ export default class PokedexPlugin extends Plugin {
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_POKEDEX)) {
 			if (leaf.view instanceof PokedexView) leaf.view.refresh();
 		}
+	}
+
+	// The Team screen's "Gen N is off" chip: the generations are turned on here.
+	openSettingsTab(): void {
+		const { setting } = this.app as unknown as AppWithSettingModal;
+		setting.open();
+		setting.openTabById(this.manifest.id);
 	}
 
 	async openTeams(): Promise<void> {

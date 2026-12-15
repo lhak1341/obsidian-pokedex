@@ -23,7 +23,7 @@
 	import Icon from "./components/Icon.svelte";
 
 	let {
-		repository, initialSettings, leafEl, preferences, navState, commands, teams, onNavigate,
+		repository, initialSettings, leafEl, preferences, navState, commands, teams, openSettings, onNavigate,
 	}: {
 		repository: PokedexRepository;
 		// The settings at mount. Later changes arrive through applySettings.
@@ -38,6 +38,8 @@
 		commands: LeafCommandRegistry;
 		// The vault's team notes (VaultTeams.ts).
 		teams: TeamSource;
+		// Opens the plugin's settings tab (the Team screen's "Gen N is off").
+		openSettings: () => void;
 		onNavigate: (record: NavRecord) => void;
 	} = $props();
 	setContext(LEAF_COMMANDS_CONTEXT, untrack(() => commands));
@@ -368,6 +370,10 @@
 				rows={view.rows}
 				loadEvolutionChain={(id) => repository.getScopedEvolutionChain(id)}
 				enabledGenerations={settings.enabledGenerations}
+				loading={view.progress.loaded < view.progress.total}
+				retrying={view.retrying}
+				onRetry={retryFailed}
+				onOpenSettings={openSettings}
 				useTypeIcons={settings.useTypeIcons}
 				phone={pane.band === "phone"}
 				openPath={screen === "team" ? teamPath : null}

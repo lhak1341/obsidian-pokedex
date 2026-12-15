@@ -56,6 +56,8 @@ export class PokedexView extends ItemView {
 		private getSettings: () => ViewSettings,
 		private preferences: LocalPreferences,
 		teamRenames: TeamRenames,
+		// Opens this plugin's settings tab (main.ts), for the Team screen.
+		private openSettings: () => void,
 	) {
 		super(leaf);
 		this.nav = new DetailNavigationState(teamRenames);
@@ -233,6 +235,7 @@ export class PokedexView extends ItemView {
 				navState: this.nav,
 				commands: this.commands,
 				teams: this.teams,
+				openSettings: this.openSettings,
 				onNavigate: (record: NavRecord) => this.navigate(record),
 			},
 		});

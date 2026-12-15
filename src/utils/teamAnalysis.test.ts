@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { GENERATIONS } from "../data/constants";
 import { makeRegionalFormRow, makeRow } from "../data/__fixtures__/rows";
 import type { PokedexTableRow } from "../data/types";
 import { scopeRowsToActiveGen } from "./activeGenScope";
@@ -49,8 +50,13 @@ const balanced: PokedexTableRow[] = [
 
 const rows: PokedexTableRow[] = [charizard, alakazam, magnemite, clefairy, lucario, rattata, alolanRattata, jynx, ...balanced];
 const balancedTeam = balanced.map((r) => r.pokemonName);
-const analyse = (members: string[], generation: number | null, from: readonly PokedexTableRow[] = rows) =>
-	analyseTeam({ members, generation }, indexRowsByPokemonName(from));
+const ALL_GENERATIONS = GENERATIONS.map((g) => g.id);
+const analyse = (
+	members: string[],
+	generation: number | null,
+	from: readonly PokedexTableRow[] = rows,
+	enabledGenerations: readonly number[] = ALL_GENERATIONS,
+) => analyseTeam({ members, generation }, { rows: indexRowsByPokemonName(from), enabledGenerations });
 
 // One member's multiplier against an attacking type, from the defence table.
 function defence(members: string[], generation: number, attacking: string, slot = 0): number | null {
@@ -145,10 +151,65 @@ describe("analyseTeam: who counts", () => {
 	});
 
 	it("leaves out a member that hasn't loaded", () => {
-		const view = analyse(["charizard", "pikachuu"], 9);
+		// Pikachu is a real Gen 1 Pokémon, its generation on, and no row for it.
+		const view = analyse(["charizard", "pikachu"], 9);
 		expect(view.members.map((m) => m.uncounted)).toEqual([null, "not-loaded"]);
 		expect(view.warnings).toEqual(["1 of 2 members counted"]);
-		expect(defence(["charizard", "pikachuu"], 9, "rock", 1)).toBe(null);
+		expect(defence(["charizard", "pikachu"], 9, "rock", 1)).toBe(null);
+	});
+});
+
+// Why a member has no row, told apart offline from the Pokémon names table
+// (#63): misspelt, its generation turned off, or not loaded.
+describe("analyseTeam: members that can't be shown", () => {
+	const reasons = (view: ReturnType<typeof analyse>) =>
+		view.members.map((m) => ({ uncounted: m.uncounted, suggestion: m.suggestion, generation: m.memberGeneration }));
+
+	it("names a misspelt member unknown, with the closest name", () => {
+		const view = analyse(["charizard", "pikachuu", "gyrados", "rattata-alolan"], 9);
+		expect(reasons(view).slice(1)).toEqual([
+			{ uncounted: "unknown", suggestion: "pikachu", generation: null },
+			{ uncounted: "unknown", suggestion: "gyarados", generation: null },
+			{ uncounted: "unknown", suggestion: "rattata-alola", generation: null },
+		]);
+		expect(view.warnings).toEqual(["1 of 4 members counted"]);
+	});
+
+	it("prefers the closest name nearest in length to what was written", () => {
+		// "meoth" is one typo from Meowth and inside Venomoth; "pidgeo" inside
+		// both Pidgeot and Pidgeotto: the typo, not the longer completion.
+		expect(analyse(["meoth", "pidgeo"], 9).members.map((m) => m.suggestion)).toEqual(["meowth", "pidgeot"]);
+	});
+
+	it("suggests nothing when no name is close", () => {
+		expect(analyse(["qqqqqqqqqq", "xyz"], 9).members.map((m) => [m.uncounted, m.suggestion])).toEqual([
+			["unknown", null],
+			["unknown", null],
+		]);
+	});
+
+	it("names a member whose generation is turned off, by its own generation", () => {
+		// Gens 1-3 on: Garchomp is Gen 4, and Alolan Rattata Gen 7 though Rattata is #19.
+		const view = analyse(["charizard", "garchomp", "rattata-alola"], 3, [charizard], [1, 2, 3]);
+		expect(reasons(view)).toEqual([
+			{ uncounted: null, suggestion: null, generation: 1 },
+			{ uncounted: "generation-off", suggestion: null, generation: 4 },
+			{ uncounted: "generation-off", suggestion: null, generation: 7 },
+		]);
+		expect(view.warnings).toEqual(["1 of 3 members counted"]);
+	});
+
+	it("treats no enabled generations as all of them, as the browse scope does", () => {
+		expect(analyse(["garchomp"], 9, [], []).members[0]?.uncounted).toBe("not-loaded");
+	});
+
+	it("leaves all three out of every count", () => {
+		const view = analyse(["charizard", "charizard", "pikachuu", "garchomp", "pikachu"], 9, [charizard], [1, 2, 3, 5, 6, 7, 8, 9]);
+		expect(view.members.map((m) => m.uncounted)).toEqual([null, null, "unknown", "generation-off", "not-loaded"]);
+		expect(view.warnings).toEqual(["2 of 5 members counted"]);
+		const rock = view.analysis?.defence.find((r) => r.type === "rock");
+		expect([rock?.weak, rock?.multipliers]).toEqual([2, [4, 4, null, null, null]]);
+		expect(view.analysis?.coverage.find((r) => r.type === "grass")?.bestSlots).toEqual([0, 1]);
 	});
 });
 
@@ -237,11 +298,12 @@ describe("analyseTeam: headlines and footnote", () => {
 describe("analyseTeam: never Active Gen", () => {
 	it("gives the same result whatever generation browse has scoped the rows to", () => {
 		const team = { members: ["clefairy", "magnemite", "rattata-alola"], generation: 5 };
-		const before = analyseTeam(team, indexRowsByPokemonName(rows));
+		const data = () => ({ rows: indexRowsByPokemonName(rows), enabledGenerations: ALL_GENERATIONS });
+		const before = analyseTeam(team, data());
 		for (const activeGen of [1, 6, 9]) {
 			// Browse scopes the same row objects to its Active Gen (a memo per row).
 			scopeRowsToActiveGen(rows, activeGen);
-			expect(analyseTeam(team, indexRowsByPokemonName(rows))).toEqual(before);
+			expect(analyseTeam(team, data())).toEqual(before);
 		}
 		// Clefairy stays Normal on this Gen 5 team.
 		expect(before.members[0]?.types).toEqual(["normal"]);

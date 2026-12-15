@@ -13,6 +13,7 @@ import {
 	type TypeName,
 	VERSION_TO_GENERATION,
 } from "./constants";
+import { POKEMON_NAMES } from "./pokemonNames";
 import { TYPE_CHART_ERAS, typeChartEra, typeMultiplier } from "./typeChart";
 
 // Offline consistency between the hand-maintained generation-keyed tables in
@@ -151,5 +152,39 @@ describe("type chart eras", () => {
 		// Steel loses its Ghost and Dark resistances in Gen 6.
 		expect([at(5, "ghost", "steel"), at(6, "ghost", "steel")]).toEqual([0.5, 1]);
 		expect([at(5, "dark", "steel"), at(6, "dark", "steel")]).toEqual([0.5, 1]);
+	});
+});
+
+describe("Pokémon names table", () => {
+	const entries = Object.entries(POKEMON_NAMES);
+	const species = entries.filter(([, [id]]) => id <= lastDex);
+	const forms = entries.filter(([, [id]]) => id > lastDex);
+
+	it("lists every dex number once, at its dex range's generation", () => {
+		expect(species.map(([, [id]]) => id).sort((a, b) => a - b)).toEqual(Array.from({ length: lastDex }, (_, i) => i + 1));
+		for (const [name, [id, generation]] of species) {
+			const range = GENERATIONS.find((g) => id >= g.start && id <= g.end);
+			expect(generation, `${name} (#${id})`).toBe(range?.id);
+		}
+	});
+
+	it("lists only Regional forms beyond the dex, each at its form's own generation", () => {
+		const suffixes = Object.keys(REGIONAL_FORMS).sort((a, b) => b.length - a.length);
+		expect(forms.length).toBeGreaterThan(0);
+		for (const [name, [id, generation]] of forms) {
+			// PokeAPI's variety ids start at 10001.
+			expect(id > 10000, `${name} id ${id}`).toBe(true);
+			const suffix = suffixes.find((s) => name.endsWith(`-${s}`));
+			expect(suffix, `${name} is not a Regional form`).toBeDefined();
+			expect(GENERATION_IDS.has(generation), `${name} generation ${generation}`).toBe(true);
+			expect(generation, name).toBe(suffix ? REGIONAL_FORMS[suffix].generationId : -1);
+		}
+		expect(new Set(forms.map(([, [id]]) => id)).size).toBe(forms.length);
+	});
+
+	it("keys by PokeAPI pokemon names, lower-case, so a note's member reads straight in", () => {
+		for (const [name] of entries) expect(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name), name).toBe(true);
+		expect(POKEMON_NAMES["rattata-alola"]?.[1]).toBe(7);
+		expect(POKEMON_NAMES["deoxys-normal"]?.[0]).toBe(386);
 	});
 });
