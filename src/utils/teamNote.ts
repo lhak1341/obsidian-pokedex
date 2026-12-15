@@ -47,6 +47,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// A team's name from its note's path, as TFile.basename gives it, for a path
+// whose file may be gone (a deleted team, a Notice after a write).
+export function teamNameFromPath(path: string): string {
+	return (path.split("/").pop() ?? path).replace(/\.md$/, "");
+}
+
 export function isTeamFrontmatter(frontmatter: unknown): boolean {
 	if (!isRecord(frontmatter)) return false;
 	const { pokedex } = frontmatter;

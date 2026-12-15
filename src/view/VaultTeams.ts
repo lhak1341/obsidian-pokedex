@@ -1,4 +1,5 @@
 import { type App, debounce, type EventRef, type TFile } from "obsidian";
+import type { TeamPathStatus } from "./DetailNavigationState";
 import { appendTeamMember, newTeamPath, readTeamNote, replaceTeamMember, setTeamGeneration, startTeam, type TeamNote, teamFolderPath } from "../utils/teamNote";
 
 // Where the Team screen gets its Teams (CONTEXT.md): every note whose
@@ -8,6 +9,9 @@ import { appendTeamMember, newTeamPath, readTeamNote, replaceTeamMember, setTeam
 // tested without Obsidian (checked live, docs/live-verification.md).
 export interface TeamSource {
 	list(): TeamNote[];
+	// What a team record's path holds now: a team, a note that no longer says
+	// `pokedex: team`, or nothing (deleted, or not restored from trash yet).
+	status(path: string): TeamPathStatus;
 	// Calls back after a note changes, is deleted or renamed, debounced (the
 	// cache's "changed" fires per keystroke). Returns the unsubscribe.
 	subscribe(listener: () => void): () => void;
@@ -37,6 +41,12 @@ export class VaultTeams implements TeamSource {
 
 	list(): TeamNote[] {
 		return this.app.vault.getMarkdownFiles().flatMap((file) => this.read(file) ?? []);
+	}
+
+	status(path: string): TeamPathStatus {
+		const file = this.app.vault.getFileByPath(path);
+		if (!file) return "missing";
+		return this.read(file) ? "team" : "not-a-team";
 	}
 
 	subscribe(listener: () => void): () => void {

@@ -11,7 +11,7 @@
 	import { describePartialLoadOutcome, describeRetryOutcome } from "../utils/loadNotices";
 	import { type DetailNavigationState, type NavRecord, type NavScreen, type ScrollInstruction, TEAMS_RECORD } from "./DetailNavigationState";
 	import type { TeamSource } from "./VaultTeams";
-	import { labelTeams } from "../utils/teamNote";
+	import { labelTeams, teamNameFromPath } from "../utils/teamNote";
 	import { pokemonNameText } from "../utils/pokemonDisplay";
 	import { type FavoriteMenuDeps, type MenuItemSpec, openPokemonMenu, teamMenuItems } from "./favoriteMenu";
 	import TeamScreen from "./components/TeamScreen.svelte";
@@ -221,6 +221,12 @@
 		return instruction;
 	}
 
+	// After PokedexView.followTeamRenames moved the open team to its note's new
+	// path: the same screen, so no scroll change.
+	export function syncTeamPath() {
+		teamPath = navState.teamPath;
+	}
+
 	function openDetail(id: number) {
 		onNavigate({ screen: "detail", pokemonId: id });
 	}
@@ -246,7 +252,6 @@
 	// opens, so one made a moment ago is listed. Unscoped rows: a member is
 	// stored by its PokeAPI name, whatever the Active Gen.
 	const rowsById = $derived(new Map(view.rows.map((row) => [row.id, row])));
-	const noteName = (path: string) => (path.split("/").pop() ?? path).replace(/\.md$/, "");
 	const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 	function teamItems(id: number): MenuItemSpec[] {
@@ -264,7 +269,7 @@
 			// At the Active Gen, which the team then keeps (CONTEXT.md "Team").
 			onNewTeam: () => {
 				teams.createTeam(settings.teamFolder, settings.activeGen, row.pokemonName).then(
-					(path) => new Notice(`Created ${noteName(path)} with ${label}.`),
+					(path) => new Notice(`Created ${teamNameFromPath(path)} with ${label}.`),
 					(error: unknown) => new Notice(`Couldn't create a team: ${errorText(error)}`),
 				);
 			},

@@ -5,7 +5,7 @@ import type { PokedexRepository } from "../data/PokedexRepository";
 import type { ViewSettings } from "../data/types";
 import type { LocalPreferences } from "../utils/localPreferences";
 import { resolveLeafHotkey } from "../utils/leafHotkeys";
-import { DetailNavigationState, type NavRecord, parseNavRecord, type ScrollInstruction, TEAMS_RECORD } from "./DetailNavigationState";
+import { DetailNavigationState, type NavRecord, parseNavRecord, type ScrollInstruction, TEAMS_RECORD, type TeamRenames } from "./DetailNavigationState";
 import { isEditableTarget } from "./domTarget";
 import { LeafCommandRegistry } from "./LeafCommandRegistry";
 import PokedexApp from "./PokedexApp.svelte";
@@ -17,6 +17,7 @@ export const VIEW_TYPE_POKEDEX = "pokedex-view";
 type MountedApp = {
 	show: (record: NavRecord) => ScrollInstruction;
 	applySettings: (settings: ViewSettings) => void;
+	syncTeamPath: () => void;
 };
 
 // Not in obsidian.d.ts: the leaf's own back/forward stack, the one the tab
@@ -40,7 +41,7 @@ export class PokedexView extends ItemView {
 	// View history (CONTEXT.md): the screen and Pokemon live here, not in the
 	// Svelte app, so an app mounted again on this leaf (onOpen firing twice)
 	// keeps the screen, and getState can answer before the app has mounted.
-	private nav = new DetailNavigationState();
+	private nav: DetailNavigationState;
 
 	// Leaf hotkeys whose state lives in a screen component (see
 	// LeafCommandRegistry.ts). Here, not in the app, for the same reason as
@@ -54,8 +55,10 @@ export class PokedexView extends ItemView {
 		private repository: PokedexRepository,
 		private getSettings: () => ViewSettings,
 		private preferences: LocalPreferences,
+		teamRenames: TeamRenames,
 	) {
 		super(leaf);
+		this.nav = new DetailNavigationState(teamRenames);
 		// The leaf fires history-change on every entry and step; its typed
 		// `on` overloads omit it. Registered here, not in onOpen, which can run
 		// more than once per leaf (see mountApp).
@@ -137,6 +140,14 @@ export class PokedexView extends ItemView {
 	// The "Open teams" command: a new entry like any other screen.
 	openTeams(): void {
 		this.navigate(TEAMS_RECORD);
+	}
+
+	// main.ts, after every vault rename: an open team whose note moved follows
+	// it in place (no history entry), and the saved workspace gets the new path.
+	followTeamRenames(): void {
+		if (!this.nav.followRenames()) return;
+		this.appInstance?.syncTeamPath();
+		this.app.workspace.requestSaveLayout();
 	}
 
 	// "[" / "]": the tab's own history, the same one as the tab header arrows

@@ -7,6 +7,7 @@ import type { PluginSettings } from "./data/types";
 import { DEFAULT_SETTINGS, PokedexSettingTab } from "./settings";
 import { LocalPreferences } from "./utils/localPreferences";
 import { hydrateSettings } from "./utils/settingsHydrate";
+import { TeamRenames } from "./view/DetailNavigationState";
 import { PokedexView, VIEW_TYPE_POKEDEX } from "./view/PokedexView";
 
 export default class PokedexPlugin extends Plugin {
@@ -16,6 +17,9 @@ export default class PokedexPlugin extends Plugin {
 	// Favourites, Fields and the layout per width class: saved without a
 	// remount, shared live by every open Pokedex leaf (ADR-0012).
 	preferences = new LocalPreferences(() => this.settings, () => this.saveData(this.settings));
+	// Team notes renamed or moved this session, shared by every leaf's View
+	// history (DetailNavigationState.ts).
+	teamRenames = new TeamRenames();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -32,8 +36,21 @@ export default class PokedexPlugin extends Plugin {
 				this.repository,
 				() => this.settings,
 				this.preferences,
+				this.teamRenames,
 			),
 		);
+
+		// Recorded here, not per leaf, so a leaf opened later (or rebuilt by
+		// stepping back from a note) still resolves an older team record.
+		this.registerEvent(
+			this.app.vault.on("rename", (file, oldPath) => {
+				this.teamRenames.record(oldPath, file.path);
+				for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_POKEDEX)) {
+					if (leaf.view instanceof PokedexView) leaf.view.followTeamRenames();
+				}
+			}),
+		);
+		this.registerEvent(this.app.vault.on("create", (file) => this.teamRenames.arrived(file.path)));
 
 		this.addRibbonIcon("table-2", "Open pokedex", () => void this.activateView());
 		this.addCommand({

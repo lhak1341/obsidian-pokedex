@@ -9,6 +9,7 @@
 	import { describeTeamWarning, labelTeams, type TeamNote } from "../../utils/teamNote";
 	import { analyseTeam, formatMultiplier, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
 	import { indexRowsByPokemonName } from "../../utils/teamRoster";
+	import { teamScreenOutcome } from "../DetailNavigationState";
 	import type { TeamSource } from "../VaultTeams";
 	import TypeBadge from "./TypeBadge.svelte";
 	import TeamQuickAdd from "./TeamQuickAdd.svelte";
@@ -44,6 +45,15 @@
 
 	const listed = $derived(labelTeams(teamNotes));
 	const open = $derived(openPath === null ? null : (listed.find((t) => t.team.path === openPath) ?? null));
+	// A team record whose path holds no team (deleted, or no longer `pokedex:
+	// team`). Re-read with every vault change through `open`, so a note restored
+	// from trash or given the property back opens again by itself. "open" here
+	// is only the moment before the debounced re-read lists a renamed note.
+	const gone = $derived.by(() => {
+		if (openPath === null || open) return null;
+		const outcome = teamScreenOutcome(openPath, (path) => teams.status(path));
+		return outcome.kind === "open" ? null : outcome;
+	});
 	const rowsByName = $derived(indexRowsByPokemonName(rows));
 	const teamView = $derived(open ? analyseTeam(open.team, rowsByName) : null);
 	const roster = $derived(teamView?.members ?? []);
@@ -407,16 +417,24 @@ sideways (#51): 3-letter type badges and small sprites. -->
 	</section>
 {/snippet}
 
-<!-- A path with no team: the note was deleted, renamed or stopped being a
-team. #62 words each case; until then one state with a way back. -->
+<!-- A team record whose path holds no team: the note was deleted, or no
+longer says `pokedex: team` (teamScreenOutcome). A renamed note never lands
+here: its record already moved to the new path (TeamRenames). -->
 {#snippet missingTeam()}
-	<div class="lk-empty-state">
-		<p class="lk-empty-state__title">Team not found</p>
-		<p class="lk-empty-state__description">{openPath}</p>
-		<div class="lk-empty-state__action">
-			<button type="button" class="lk-button" onclick={onBackToTeams}>Back to teams</button>
+	{#if gone}
+		<div class="lk-empty-state">
+			{#if gone.kind === "deleted"}
+				<p class="lk-empty-state__title">Team deleted</p>
+				<p class="lk-empty-state__description">{gone.name} is no longer in the vault.</p>
+			{:else}
+				<p class="lk-empty-state__title">{gone.name} is no longer a team</p>
+				<p class="lk-empty-state__description">Its note no longer has <code>pokedex: team</code> in its properties.</p>
+			{/if}
+			<div class="lk-empty-state__action">
+				<button type="button" class="lk-button" onclick={onBackToTeams}>Back to teams</button>
+			</div>
 		</div>
-	</div>
+	{/if}
 {/snippet}
 
 <style>
