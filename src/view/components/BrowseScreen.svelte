@@ -23,7 +23,7 @@
 	let {
 		rows, density, defaultSortColumn, visibleFields, cardFields, useTypeIcons, repository, activeGen, enabledGenerations,
 		favoriteIds, layout, narrow, onLayoutChange, cardSize, onCardSizeChange, onToggleField, onToggleCardField,
-		onToggleFavorite, onSelect,
+		onToggleFavorite, onSelect, onOpenTeams,
 	}: {
 		rows: PokedexTableRow[];
 		density: "compact" | "comfortable";
@@ -55,6 +55,8 @@
 		onToggleCardField: (key: string) => void;
 		onToggleFavorite: (id: number) => void;
 		onSelect: (id: number) => void;
+		// The Team list (CONTEXT.md "Team"), a screen of its own.
+		onOpenTeams: () => void;
 	} = $props();
 
 	// Same fetch-once-and-cache-per-name hook as DetailScreen's HeldItemsPanel
@@ -252,9 +254,24 @@ second row on a Narrow pane. -->
 		<p class="result-count">
 			{visibleRows.length} of {rows.length} Pokemon{#if familyOnly.size > 0}&nbsp;· {familyOnly.size} from evolution lines{/if}
 		</p>
-		{#if layout === "card" && narrow}
-			{@render cardSizeToggle()}
-		{/if}
+		<div class="result-row-end">
+			<!-- Icon-only on a Narrow pane, where the count beside it otherwise
+			wraps at a 390px leaf. -->
+			<button
+				type="button"
+				class="lk-button teams-button"
+				class:lk-button--icon-only={narrow}
+				aria-label="Teams"
+				title="Teams"
+				onclick={onOpenTeams}
+			>
+				<Icon name="users" size={14} strokeWidth={2} />
+				{#if !narrow}Teams{/if}
+			</button>
+			{#if layout === "card" && narrow}
+				{@render cardSizeToggle()}
+			{/if}
+		</div>
 	</div>
 
 	{#if layout === "card"}
@@ -303,6 +320,19 @@ second row on a Narrow pane. -->
 		justify-content: space-between;
 		gap: var(--lk-space-2);
 		margin: 6px 0;
+	}
+	.result-row-end {
+		display: flex;
+		align-items: center;
+		gap: var(--lk-space-2);
+	}
+	/* button.teams-button: Obsidian's button rules otherwise win the kit
+	button's rest state (root CLAUDE.md, Styles). */
+	button.teams-button {
+		gap: 6px;
+		height: auto;
+		padding: 4px 10px;
+		font-size: 0.85em;
 	}
 	.result-count {
 		margin: 0;

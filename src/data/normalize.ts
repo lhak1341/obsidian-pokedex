@@ -1191,6 +1191,7 @@ export function toTableRow(
 		// display; see utils/pokemonDisplay.ts's formatPokemonDisplayName for
 		// how formLabel composes back in for the UI.
 		name: species.name,
+		pokemonName: pokemon.name,
 		typesAllGens: normalizeDatedTypes(pokemon),
 		statsAllGens: normalizeDatedStats(pokemon, "base_stat"),
 		evYieldAllGens: normalizeDatedStats(

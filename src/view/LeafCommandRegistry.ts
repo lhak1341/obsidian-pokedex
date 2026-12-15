@@ -1,4 +1,4 @@
-import type { LeafCommand } from "../utils/leafHotkeys";
+import type { LeafCommand, LeafHotkeyInput } from "../utils/leafHotkeys";
 
 // Leaf hotkeys (CONTEXT.md) whose state lives in a component, not the view:
 // DetailScreen owns `adjacent` (ADR-0009 keeps it there; its ‹ › buttons read
@@ -13,7 +13,7 @@ import type { LeafCommand } from "../utils/leafHotkeys";
 //
 // Plain and DOM-free, same shape as DetailNavigationState.
 export type RoutedCommand = Exclude<LeafCommand, { kind: "history" }>;
-type Screen = "table" | "detail";
+type Screen = LeafHotkeyInput["screen"];
 type Handler = (command: RoutedCommand) => boolean;
 
 export const LEAF_COMMANDS_CONTEXT = Symbol("pkdx-leaf-commands");

@@ -33,6 +33,7 @@ export function makeRow({ abilities, types, stats, evYield, ...overrides }: RowO
 		formLabel: null,
 		generationId: resolveGenerationId(dexNumber),
 		name: "bulbasaur",
+		pokemonName: "bulbasaur",
 		typesAllGens: { current: types ?? ["grass", "poison"], past: [] },
 		statsAllGens: unchanged(stats ?? { hp: 45, attack: 49, defense: 49, specialAttack: 65, specialDefense: 65, speed: 45 }),
 		evYieldAllGens: unchanged({ ...NO_EVS, ...Object.fromEntries((evYield ?? []).map((y) => [y.stat, y.amount])) }),
@@ -63,9 +64,14 @@ export function makeRow({ abilities, types, stats, evYield, ...overrides }: RowO
 // 7): shares the base's dexNumber, but carries its own id, generation and label.
 export function makeRegionalFormRow(
 	base: PokedexTableRow,
-	form: { id: number; generationId: number; formLabel: string; name?: string },
+	form: { id: number; generationId: number; formLabel: string; name?: string; pokemonName?: string },
 ): PokedexTableRow {
-	return { ...base, ...form, name: form.name ?? `${form.formLabel.toLowerCase()} ${base.name}` };
+	return {
+		...base,
+		...form,
+		name: form.name ?? `${form.formLabel.toLowerCase()} ${base.name}`,
+		pokemonName: form.pokemonName ?? `${base.pokemonName}-${form.formLabel.toLowerCase()}`,
+	};
 }
 
 // A row as every layout, Field, filter and sort receives it: scoped to an

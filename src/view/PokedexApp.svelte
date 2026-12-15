@@ -9,7 +9,9 @@
 	import type { LocalPreferences } from "../utils/localPreferences";
 	import { resolveGenerationScope } from "../utils/generationScope";
 	import { describePartialLoadOutcome, describeRetryOutcome } from "../utils/loadNotices";
-	import type { DetailNavigationState, NavRecord, ScrollInstruction } from "./DetailNavigationState";
+	import { type DetailNavigationState, type NavRecord, type NavScreen, type ScrollInstruction, TEAMS_RECORD } from "./DetailNavigationState";
+	import type { TeamSource } from "./VaultTeams";
+	import TeamScreen from "./components/TeamScreen.svelte";
 	import { LEAF_COMMANDS_CONTEXT, type LeafCommandRegistry } from "./LeafCommandRegistry";
 	import DetailScreen from "./components/DetailScreen.svelte";
 	import { emptyLoadSnapshot, type LoadOutcome, type LoadSnapshot, PokedexLoadState } from "./PokedexLoadState";
@@ -18,7 +20,7 @@
 	import Icon from "./components/Icon.svelte";
 
 	let {
-		repository, initialSettings, leafEl, preferences, navState, commands, onNavigate,
+		repository, initialSettings, leafEl, preferences, navState, commands, teams, onNavigate,
 	}: {
 		repository: PokedexRepository;
 		// The settings at mount. Later changes arrive through applySettings.
@@ -31,6 +33,8 @@
 		// PokedexView so an app mounted again on the same leaf keeps the same
 		// registry. The screens register into it through context.
 		commands: LeafCommandRegistry;
+		// The vault's team notes (VaultTeams.ts).
+		teams: TeamSource;
 		onNavigate: (record: NavRecord) => void;
 	} = $props();
 	setContext(LEAF_COMMANDS_CONTEXT, untrack(() => commands));
@@ -101,8 +105,9 @@
 	// reason as PokedexLoadState below), so screen/selectedId are the reactive
 	// mirror, re-assigned after every call. Seeded from it, so an app that
 	// mounts again on the same leaf (onOpen firing twice) keeps the screen.
-	let screen = $state<"table" | "detail">(untrack(() => navState.screen));
+	let screen = $state<NavScreen>(untrack(() => navState.screen));
 	let selectedId = $state<number | null>(untrack(() => navState.selectedId));
+	let teamPath = $state<string | null>(untrack(() => navState.teamPath));
 
 	// PokedexLoadState is a plain, non-reactive class (tested with plain
 	// vitest, see PokedexLoadState.test.ts) — Svelte 5's $state only
@@ -196,6 +201,7 @@
 	async function applyNavigation(instruction: ScrollInstruction) {
 		screen = navState.screen;
 		selectedId = navState.selectedId;
+		teamPath = navState.teamPath;
 		if (instruction.kind === "reset") {
 			rootEl?.scrollTo(0, 0);
 		} else if (instruction.kind === "restore") {
@@ -218,6 +224,18 @@
 
 	function backToTable() {
 		onNavigate(navState.backToTable());
+	}
+
+	function openTeams() {
+		onNavigate(TEAMS_RECORD);
+	}
+
+	function openTeam(path: string) {
+		onNavigate({ screen: "team", teamPath: path });
+	}
+
+	function backToTeams() {
+		onNavigate(navState.backToTeams());
 	}
 </script>
 
@@ -271,6 +289,7 @@
 				onToggleCardField={(key) => preferences.toggleCardField(key)}
 				onToggleFavorite={toggleFavorite}
 				onSelect={openDetail}
+				onOpenTeams={openTeams}
 			/>
 		</div>
 		{#if screen === "detail" && selectedId !== null}
@@ -287,6 +306,21 @@
 				onToggleFavorite={toggleFavorite}
 				onBack={backToTable}
 				onSelect={openDetail}
+			/>
+		{/if}
+		{#if screen === "teams" || screen === "team"}
+			<!-- The phone band, not the Narrow pane: list and team side by side
+			need the room the detail screen's rail gets. -->
+			<TeamScreen
+				{teams}
+				rows={view.rows}
+				enabledGenerations={settings.enabledGenerations}
+				useTypeIcons={settings.useTypeIcons}
+				phone={pane.band === "phone"}
+				openPath={screen === "team" ? teamPath : null}
+				onOpenTeam={openTeam}
+				onBackToTeams={backToTeams}
+				onBackToTable={backToTable}
 			/>
 		{/if}
 		{#if mobile && screen === "table"}

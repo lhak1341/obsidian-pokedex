@@ -5,10 +5,11 @@ import type { PokedexRepository } from "../data/PokedexRepository";
 import type { ViewSettings } from "../data/types";
 import type { LocalPreferences } from "../utils/localPreferences";
 import { resolveLeafHotkey } from "../utils/leafHotkeys";
-import { DetailNavigationState, type NavRecord, parseNavRecord, type ScrollInstruction } from "./DetailNavigationState";
+import { DetailNavigationState, type NavRecord, parseNavRecord, type ScrollInstruction, TEAMS_RECORD } from "./DetailNavigationState";
 import { isEditableTarget } from "./domTarget";
 import { LeafCommandRegistry } from "./LeafCommandRegistry";
 import PokedexApp from "./PokedexApp.svelte";
+import { VaultTeams } from "./VaultTeams";
 
 export const VIEW_TYPE_POKEDEX = "pokedex-view";
 
@@ -45,6 +46,8 @@ export class PokedexView extends ItemView {
 	// LeafCommandRegistry.ts). Here, not in the app, for the same reason as
 	// `nav`: a remount re-registers into the same registry.
 	private commands = new LeafCommandRegistry();
+
+	private teams = new VaultTeams(this.app);
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -131,6 +134,11 @@ export class PokedexView extends ItemView {
 		void this.leaf.setViewState({ type: VIEW_TYPE_POKEDEX, state: record });
 	}
 
+	// The "Open teams" command: a new entry like any other screen.
+	openTeams(): void {
+		this.navigate(TEAMS_RECORD);
+	}
+
 	// "[" / "]": the tab's own history, the same one as the tab header arrows
 	// and the mobile navigation bar. Only the active leaf gets here
 	// (resolveLeafHotkey): a background tab stepping back could leave the
@@ -213,6 +221,7 @@ export class PokedexView extends ItemView {
 				preferences: this.preferences,
 				navState: this.nav,
 				commands: this.commands,
+				teams: this.teams,
 				onNavigate: (record: NavRecord) => this.navigate(record),
 			},
 		});

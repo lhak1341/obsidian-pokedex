@@ -41,6 +41,11 @@ export default class PokedexPlugin extends Plugin {
 			name: "Open",
 			callback: () => void this.activateView(),
 		});
+		this.addCommand({
+			id: "open-teams",
+			name: "Open teams",
+			callback: () => void this.openTeams(),
+		});
 
 		this.addSettingTab(new PokedexSettingTab(this.app, this));
 	}
@@ -64,6 +69,12 @@ export default class PokedexPlugin extends Plugin {
 		for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_POKEDEX)) {
 			if (leaf.view instanceof PokedexView) leaf.view.refresh();
 		}
+	}
+
+	async openTeams(): Promise<void> {
+		await this.activateView();
+		const view = this.app.workspace.getLeavesOfType(VIEW_TYPE_POKEDEX)[0]?.view;
+		if (view instanceof PokedexView) view.openTeams();
 	}
 
 	async activateView(): Promise<void> {

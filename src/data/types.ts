@@ -440,6 +440,10 @@ export interface PokedexTableRow {
 	// species' default row — see formatPokemonDisplayName in
 	// utils/pokemonDisplay.ts for how this composes with `name` for display.
 	formLabel: string | null;
+	// PokeAPI's own pokemon.name, the variety slug ("rattata-alola",
+	// "deoxys-normal"): unlike `name` above, unique per row. A Team member
+	// (CONTEXT.md) is written as this, so a team note finds its rows by it.
+	pokemonName: string;
 	// Precomputed generation membership for the enabledGenerations
 	// row-visibility filter: a default row's is derived from dexNumber
 	// falling inside a GENERATIONS range (today's behavior); a regional-form
