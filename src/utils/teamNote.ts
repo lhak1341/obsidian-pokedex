@@ -112,16 +112,23 @@ function readName(raw: unknown): string | null {
 	return name === "" ? null : name;
 }
 
+// An ability, item or move as the PokeAPI name it means, written the way
+// the game prints it ("Thunder Punch") or as PokeAPI names it: a name with a
+// space never loads, and is never found in a learnset or ability list.
+function readSlug(raw: unknown): string | null {
+	return readName(raw)?.replace(/\s+/g, "-") ?? null;
+}
+
 // The rest of a member, past its name: a bare name sets nothing.
 function readMember(name: string, entry: unknown, entryNumber: number, warnings: TeamWarning[]): TeamMember {
 	const member: TeamMember = { name, ability: null, item: null, moves: [] };
 	if (!isRecord(entry)) return member;
 	// Written the way the game prints it ("Thick Fat") or as PokeAPI names it.
-	member.ability = readName(entry.ability)?.replace(/\s+/g, "-") ?? null;
-	member.item = readName(entry.item);
+	member.ability = readSlug(entry.ability);
+	member.item = readSlug(entry.item);
 	if (Array.isArray(entry.moves)) {
 		(entry.moves as unknown[]).forEach((raw, i) => {
-			const move = readName(raw);
+			const move = readSlug(raw);
 			if (move !== null) member.moves.push(move);
 			else {
 				const reason = typeof raw === "string" || raw === null || raw === undefined ? "empty" : "not-a-name";
@@ -294,14 +301,14 @@ function canonicalEntry(map: Record<string, unknown>): unknown {
 	return Object.keys(kept).length === 1 ? kept.name : kept;
 }
 
-// Removes one copy of `move` (as read: trimmed, any case) from the member in
+// Removes one copy of `move` (as read: trimmed, any case, spaces as hyphens) from the member in
 // `slot`, every other entry, move and key staying as written. Throws, changing
 // nothing, when the slot no longer holds `expected` or that move.
 export function removeTeamMemberMove(frontmatter: Record<string, unknown>, slot: number, expected: string, move: string): void {
 	const { entries, index } = slotEntry(frontmatter, slot, expected);
 	const entry = entries[index];
 	const moves = isRecord(entry) && Array.isArray(entry.moves) ? (entry.moves as unknown[]) : [];
-	const at = moves.findIndex((raw) => readName(raw) === move);
+	const at = moves.findIndex((raw) => readSlug(raw) === move);
 	if (!isRecord(entry) || at === -1) throw new Error(`${expected} no longer has ${move}`);
 	const next = canonicalEntry({ ...entry, moves: moves.filter((_, i) => i !== at) });
 	frontmatter.members = entries.map((e, i) => (i === index ? next : e));
@@ -335,7 +342,7 @@ function withMoves(entry: unknown, moves: unknown[]): Record<string, unknown> {
 }
 
 function hasMove(moves: readonly unknown[], move: string): boolean {
-	return moves.some((raw) => readName(raw) === move);
+	return moves.some((raw) => readSlug(raw) === move);
 }
 
 // Adds `move` (a canonical PokeAPI move name) at the end of the member in
@@ -354,7 +361,7 @@ export function addTeamMemberMove(frontmatter: Record<string, unknown>, slot: nu
 }
 
 // Puts `to` (a canonical PokeAPI move name) in place of one copy of `from`
-// (as read: trimmed, any case) in the member in `slot`, every other move and
+// (as read: trimmed, any case, spaces as hyphens) in the member in `slot`, every other move and
 // key staying as written; no cap, so a hand-written fifth move can be
 // replaced too. Throws, changing nothing, when the slot no longer holds
 // `expected` or `from`, or already has `to`.
@@ -362,7 +369,7 @@ export function replaceTeamMemberMove(frontmatter: Record<string, unknown>, slot
 	const { entries, index } = slotEntry(frontmatter, slot, expected);
 	const entry = entries[index];
 	const moves = writtenMoves(entry, index);
-	const at = moves.findIndex((raw) => readName(raw) === from);
+	const at = moves.findIndex((raw) => readSlug(raw) === from);
 	if (at === -1) throw new Error(`${expected} no longer has ${from}`);
 	if (hasMove(moves, to)) throw new Error(`${expected} already has ${to}`);
 	frontmatter.members = entries.map((e, i) => (i === index ? withMoves(entry, moves.map((m, j) => (j === at ? to : m))) : e));

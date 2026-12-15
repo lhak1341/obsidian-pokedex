@@ -529,6 +529,26 @@ describe("a member's ability as read", () => {
 	});
 });
 
+describe("a member's moves and item as read", () => {
+	it("reads names written the way the game prints them as PokeAPI names", () => {
+		const team = read({ pokedex: "team", generation: 4, members: [{ name: "electabuzz", item: "Choice Band", moves: ["Thunder Punch", " ice  punch "] }] });
+		expect(team?.members[0]?.moves).toEqual(["thunder-punch", "ice-punch"]);
+		expect(team?.members[0]?.item).toBe("choice-band");
+	});
+
+	it("finds a move written the way the game prints it to remove or replace", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "electabuzz", moves: ["Thunder Punch", "Ice Punch"] }] };
+		removeTeamMemberMove(fm, 0, "electabuzz", "thunder-punch");
+		replaceTeamMemberMove(fm, 0, "electabuzz", "ice-punch", "fire-punch");
+		expect(fm.members).toEqual([{ name: "electabuzz", moves: ["fire-punch"] }]);
+	});
+
+	it("won't add a move already written the way the game prints it", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "electabuzz", moves: ["Thunder Punch"] }] };
+		expect(() => addTeamMemberMove(fm, 0, "electabuzz", "thunder-punch")).toThrow("already has thunder-punch");
+	});
+});
+
 describe("an ability on a team whose generation has none", () => {
 	it("is kept and warned about on a Gen 1-2 team, and not from Gen 3", () => {
 		const fm = { pokedex: "team", generation: 2, members: [{ name: "gengar", ability: "levitate" }, "mew"] };

@@ -11,4 +11,4 @@ GitHub issues on `lhak1341/obsidian-pokedex`, driven with `gh`.
 - Both POSTs return the *parent* issue, so their output cannot confirm the link: verify with a GET of `.../sub_issues` or `.../dependencies/blocked_by`.
 - Frontier: open children of the map with no open `blocked_by` and no assignee. Claim = assign `lhak1341`.
 - Nothing is committed or pushed by an agent here, so research findings go to `temp/research/<name>.md` (gitignored) plus a resolution comment on the ticket, not a pushed `research/` branch; prototypes stay in `temp/proto/`, linked from the ticket.
-- A resolution comment records only what the user saw and approved; anything only stated, not prototyped, is named as still open (Card anatomy and grid claimed the tap panel's look was settled; it was not).
+- A resolution comment records only what the user saw and approved, and a prototype's names its fidelity: what the mocks settle versus what they improvised (Team builder UI: interaction and fit settled, styling not). Anything only stated is named as still open (Card anatomy and grid claimed the tap panel's look was settled; it was not).
