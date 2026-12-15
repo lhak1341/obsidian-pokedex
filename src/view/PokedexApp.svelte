@@ -361,6 +361,7 @@
 			<TeamScreen
 				{teams}
 				rows={view.rows}
+				loadEvolutionChain={(id) => repository.getScopedEvolutionChain(id)}
 				enabledGenerations={settings.enabledGenerations}
 				useTypeIcons={settings.useTypeIcons}
 				phone={pane.band === "phone"}

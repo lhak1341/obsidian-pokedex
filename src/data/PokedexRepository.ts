@@ -1206,36 +1206,52 @@ export class PokedexRepository {
 	private async entryExtras(id: number, render: PortraitRender, images: ImageMode): Promise<EntryExtras> {
 		const pokemon = await this.getOrFetchPokemon(id);
 		const species = await this.getOrFetchSpecies(this.speciesIdFromPokemon(pokemon));
-		let evolutionChain: EvolutionNode | null = null;
-		try {
-			const rawChain = await this.getOrFetchEvolutionChain(species.evolution_chain.url);
-			// Which regional variety (if any) the chain is scoped to is worked
-			// out inside normalizeEvolutionChainForViewed — see its comment.
-			evolutionChain = await resolveEvolutionVarietyIds(
-				normalizeEvolutionChainForViewed(rawChain.chain, {
-					id,
-					pokemonName: pokemon.name,
-					speciesName: species.name,
-				}),
-				// From the species' own variety list (usually cached by table
-				// load), so a cosmetic form name ("vivillon-polar", no pokemon of
-				// its own) is a miss rather than a 404 fetch. A chain species
-				// outside the browsed range is a real fetch, so prefetch stores it.
-				async (dexNumber) =>
-					(await this.getOrFetchSpecies(dexNumber)).varieties.flatMap((v) => {
-						const varietyId = idFromUrl(v.pokemon.url);
-						return varietyId > 0 ? [{ name: v.pokemon.name, id: varietyId }] : [];
-					}),
-			);
-		} catch {
-			evolutionChain = null; // non-fatal: detail view still renders without it
-		}
+		// Non-fatal: the detail view still renders without it.
+		const evolutionChain = await this.scopedEvolutionChain(id, pokemon, species).catch(() => null);
 
 		// Optional, each caught independently — a dropped connection on just
 		// the shiny sprite, say, shouldn't take the artwork (or the rest of
 		// the already-rendered core view) down with it. All null when stored.
 		const { artwork, shiny, shinyArtwork } = await images.optional(id, pokemon.sprites, largeImageSuffixes(render));
 		return { artworkDataUri: artwork, shinyDataUri: shiny, shinyArtworkDataUri: shinyArtwork, evolutionChain };
+	}
+
+	// A Pokémon's evolution chain scoped to its own variety (a regional form
+	// follows its own branch) with variety ids resolved: the chain the detail
+	// screen draws, without its images or members. The Team screen's
+	// evolution-line strip (utils/evolutionStrip.ts) reads it. Usually all
+	// cached after a table load; null when anything fails, so a card simply
+	// has no strip.
+	async getScopedEvolutionChain(id: number): Promise<EvolutionNode | null> {
+		try {
+			const pokemon = await this.getOrFetchPokemon(id);
+			const species = await this.getOrFetchSpecies(this.speciesIdFromPokemon(pokemon));
+			return await this.scopedEvolutionChain(id, pokemon, species);
+		} catch {
+			return null;
+		}
+	}
+
+	private async scopedEvolutionChain(id: number, pokemon: StoredPokemon, species: RawSpecies): Promise<EvolutionNode> {
+		const rawChain = await this.getOrFetchEvolutionChain(species.evolution_chain.url);
+		// Which regional variety (if any) the chain is scoped to is worked
+		// out inside normalizeEvolutionChainForViewed — see its comment.
+		return await resolveEvolutionVarietyIds(
+			normalizeEvolutionChainForViewed(rawChain.chain, {
+				id,
+				pokemonName: pokemon.name,
+				speciesName: species.name,
+			}),
+			// From the species' own variety list (usually cached by table
+			// load), so a cosmetic form name ("vivillon-polar", no pokemon of
+			// its own) is a miss rather than a 404 fetch. A chain species
+			// outside the browsed range is a real fetch, so prefetch stores it.
+			async (dexNumber) =>
+				(await this.getOrFetchSpecies(dexNumber)).varieties.flatMap((v) => {
+					const varietyId = idFromUrl(v.pokemon.url);
+					return varietyId > 0 ? [{ name: v.pokemon.name, id: varietyId }] : [];
+				}),
+		);
 	}
 
 	// The stored ImageMode's write: bytes to the store, no blob URL made. An

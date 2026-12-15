@@ -132,6 +132,27 @@ export function appendTeamMember(frontmatter: Record<string, unknown>, name: str
 	else throw new Error(describeTeamWarning({ kind: "members-not-a-list" }));
 }
 
+// Replaces the member in `slot` (0-based, counted as readTeamNote counts
+// them: a skipped entry takes no slot) with `name`, a canonical PokeAPI name,
+// in place: every other entry stays as written and in order, and a map entry
+// keeps its other keys (ability, item, moves), only `name` changing.
+// `expected` is the member the card showed: the note may have changed since,
+// and a write must never land on a different Pokémon, so this throws (and
+// changes nothing) when that slot no longer holds it.
+export function replaceTeamMember(frontmatter: Record<string, unknown>, slot: number, expected: string, name: string): void {
+	const current = frontmatter.members;
+	if (!Array.isArray(current)) throw new Error(describeTeamWarning({ kind: "members-not-a-list" }));
+	const entries = current as unknown[];
+	let seen = -1;
+	const index = entries.findIndex((entry) => !("skip" in readMemberName(entry)) && ++seen === slot);
+	const read = index === -1 ? null : readMemberName(entries[index]);
+	if (read === null || !("name" in read) || read.name !== expected) {
+		throw new Error(`slot ${slot + 1} has changed since it was shown`);
+	}
+	const entry = entries[index];
+	frontmatter.members = entries.map((e, i) => (i !== index ? e : isRecord(entry) ? { ...entry, name } : name));
+}
+
 // The "Team folder" setting as a vault path: lenient like the rest of the
 // note's reading, so "Pokédex teams/" and "/Pokédex teams" name one folder.
 // "" is the vault root.

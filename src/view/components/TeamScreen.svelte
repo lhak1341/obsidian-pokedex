@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { Notice } from "obsidian";
+	import { Menu, Notice } from "obsidian";
 	import { onMount, untrack } from "svelte";
+	import { SvelteMap } from "svelte/reactivity";
 	import { GENERATIONS } from "../../data/constants";
-	import type { PokedexTableRow } from "../../data/types";
+	import type { EvolutionNode, PokedexTableRow } from "../../data/types";
+	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
 	import { describeTeamWarning, labelTeams, type TeamNote } from "../../utils/teamNote";
 	import { analyseTeam, formatMultiplier, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
@@ -17,12 +19,15 @@
 	// Nothing here reads Active Gen: a team's typing and type chart are its own
 	// generation's (utils/teamAnalysis.ts).
 	let {
-		teams, rows, enabledGenerations, useTypeIcons, phone, openPath, onOpenTeam, onBackToTeams, onBackToTable,
+		teams, rows, loadEvolutionChain, enabledGenerations, useTypeIcons, phone, openPath, onOpenTeam, onBackToTeams, onBackToTable,
 	}: {
 		teams: TeamSource;
 		// The loaded browse rows, unscoped: each member's row is found by its
 		// PokeAPI name and scoped to the team's generation.
 		rows: PokedexTableRow[];
+		// A member's evolution chain, scoped to its variety, for its card's
+		// strip (the repository's getScopedEvolutionChain); null on failure.
+		loadEvolutionChain: (id: number) => Promise<EvolutionNode | null>;
 		enabledGenerations: readonly number[];
 		useTypeIcons: boolean;
 		phone: boolean;
@@ -68,6 +73,60 @@
 		teams.addMember(team.path, row.pokemonName).catch((error: unknown) => {
 			new Notice(`Couldn't add ${pokemonNameText(row)}: ${error instanceof Error ? error.message : String(error)}`);
 		});
+	}
+
+	// Each member's scoped evolution chain by its row's id, asked for once per id
+	// while the screen is open: null while loading and when there is none,
+	// both drawn as no strip. Untracked, so the effect follows the roster only.
+	const chains = new SvelteMap<number, EvolutionNode | null>();
+	const rowsById = $derived(new Map(rows.map((row) => [row.id, row])));
+	$effect(() => {
+		const ids = roster.flatMap((member) => (member.row ? [member.row.id] : []));
+		untrack(() => {
+			for (const id of ids) {
+				if (chains.has(id)) continue;
+				chains.set(id, null);
+				void loadEvolutionChain(id).then((chain) => chains.set(id, chain));
+			}
+		});
+	});
+
+	function stripOf(member: TeamMemberState, team: TeamNote): EvolutionStrip | null {
+		const chain = member.row ? chains.get(member.row.id) : undefined;
+		return member.row && chain ? evolutionStrip(chain, member.row.id, rowsById, team.generation) : null;
+	}
+
+	// The stage's name as text no CSS capitalizes (a title, a menu item).
+	function stageTitle(stage: StripStage, team: TeamNote): string {
+		const name = pokemonNameText(stage);
+		if (stage.laterGeneration && team.generation !== null) return `${name} · not in Gen ${team.generation}`;
+		return stage.pokemonName === null ? `${name} · not loaded` : name;
+	}
+
+	// Tapping a stage swaps that member for it in the same slot; the note's
+	// re-read draws the new card.
+	function replaceWith(team: TeamNote, member: TeamMemberState, stage: StripStage) {
+		const to = stage.pokemonName;
+		if (to === null || stage.current) return;
+		teams.replaceMember(team.path, member.slot, member.name, to).catch((error: unknown) => {
+			new Notice(`Couldn't swap in ${pokemonNameText(stage)}: ${error instanceof Error ? error.message : String(error)}`);
+		});
+	}
+
+	// "+N": the line's other branches, under the chip as the detail screen's
+	// team button opens its menu; on a phone Obsidian's bottom sheet.
+	function openBranches(anchor: HTMLElement, team: TeamNote, member: TeamMemberState, branches: readonly StripStage[]) {
+		const menu = new Menu();
+		for (const stage of branches) {
+			menu.addItem((item) =>
+				item
+					.setTitle(stageTitle(stage, team))
+					.setDisabled(stage.pokemonName === null)
+					.onClick(() => replaceWith(team, member, stage)),
+			);
+		}
+		const rect = anchor.getBoundingClientRect();
+		menu.showAtPosition({ x: rect.left, y: rect.bottom }, anchor.ownerDocument);
 	}
 
 	function memberLabel(member: TeamMemberState): string {
@@ -181,6 +240,12 @@
 						{#if member.uncounted === "later-generation" && team.generation !== null}
 							<span class="lk-chip lk-chip--warning">not in Gen {team.generation}</span>
 						{/if}
+						{#if member.row}
+							{@const strip = stripOf(member, team)}
+							{#if strip}
+								{@render evolutionStripView(team, member, strip)}
+							{/if}
+						{/if}
 					</li>
 				{/each}
 			</ol>
@@ -213,6 +278,46 @@
 		{/if}
 	{/if}
 </div>
+
+<!-- A member's evolution line: its pre-evolutions, itself (ringed) and the
+stages after it up to a branch, then "+N" for the line's other branches. A
+stage later than the team's generation is dashed and faded, with a "not in
+Gen N" note under the strip (titles have no hover on a phone) unless the
+member's own chip already says it; it can still be chosen. -->
+{#snippet evolutionStripView(team: TeamNote, member: TeamMemberState, strip: EvolutionStrip)}
+	<div class="evo-strip" role="group" aria-label="Evolutions">
+		{#each strip.stages as stage (stage.id)}
+			<button
+				type="button"
+				class="evo-stage"
+				class:current={stage.current}
+				class:later={stage.laterGeneration}
+				aria-current={stage.current ? "true" : undefined}
+				aria-label={stageTitle(stage, team)}
+				title={stageTitle(stage, team)}
+				disabled={stage.current || stage.pokemonName === null}
+				onclick={() => replaceWith(team, member, stage)}
+			>
+				{#if stage.sprite}
+					<img src={stage.sprite} alt="" class="evo-sprite" />
+				{:else}
+					<span class="evo-sprite empty">{stage.name.slice(0, 2)}</span>
+				{/if}
+			</button>
+		{/each}
+		{#if strip.branches.length > 0}
+			<button
+				type="button"
+				class="evo-more"
+				aria-label={`${strip.branches.length} more evolutions`}
+				onclick={(e) => openBranches(e.currentTarget, team, member, strip.branches)}
+			>+{strip.branches.length}</button>
+		{/if}
+	</div>
+	{#if team.generation !== null && member.uncounted !== "later-generation" && strip.stages.some((s) => s.laterGeneration)}
+		<p class="evo-note">Dashed: not in Gen {team.generation}</p>
+	{/if}
+{/snippet}
 
 <!-- The Team analysis (CONTEXT.md), types only. The defence table keeps one
 column per member plus W/R/I, so it must fit a phone leaf without scrolling
@@ -466,6 +571,68 @@ team. #62 words each case; until then one state with a way back. -->
 	.member-types {
 		display: flex;
 		gap: 4px;
+	}
+	.evo-strip {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		align-items: center;
+		gap: 2px;
+	}
+	/* button.evo-stage: Obsidian's button rules otherwise win the rest state
+	(root CLAUDE.md, Styles). */
+	button.evo-stage,
+	button.evo-more {
+		height: auto;
+		min-height: 0;
+		padding: 0;
+		border: 1px solid transparent;
+		border-radius: 999px;
+		background: transparent;
+		box-shadow: none;
+		color: var(--lk-text);
+		cursor: pointer;
+	}
+	button.evo-stage:hover:not(:disabled),
+	button.evo-more:hover {
+		background: var(--lk-surface-hover);
+	}
+	button.evo-stage.current {
+		border-color: var(--lk-accent);
+		box-shadow: 0 0 0 1px var(--lk-accent);
+		cursor: default;
+	}
+	button.evo-stage.later {
+		border: 1px dashed var(--lk-border-strong);
+		opacity: 0.55;
+	}
+	button.evo-stage:disabled:not(.current) {
+		opacity: 0.4;
+		cursor: default;
+	}
+	.evo-sprite {
+		display: block;
+		width: 32px;
+		height: 32px;
+		image-rendering: pixelated;
+	}
+	.evo-sprite.empty {
+		font-size: 0.7em;
+		line-height: 32px;
+		text-align: center;
+		text-transform: capitalize;
+		color: var(--lk-text-muted);
+	}
+	.evo-note {
+		margin: 0;
+		color: var(--lk-text-muted);
+		font-size: 0.75em;
+	}
+	button.evo-more {
+		padding: 0 var(--lk-space-2);
+		border-color: var(--lk-border-strong);
+		font-size: 0.8em;
+		line-height: 24px;
 	}
 	.member-card.uncounted {
 		border-style: dashed;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendTeamMember, describeTeamWarning, newTeamPath, startTeam, teamFolderPath, labelTeams, readTeamNote, setTeamGeneration, type TeamNote } from "./teamNote";
+import { appendTeamMember, describeTeamWarning, newTeamPath, startTeam, teamFolderPath, labelTeams, readTeamNote, replaceTeamMember, setTeamGeneration, type TeamNote } from "./teamNote";
 
 const file = (path: string) => {
 	const parts = path.split("/");
@@ -193,6 +193,48 @@ describe("appendTeamMember", () => {
 		const fm: Record<string, unknown> = { members: "pikachu, eevee" };
 		expect(() => appendTeamMember(fm, "squirtle")).toThrow("members isn't a list");
 		expect(fm.members).toBe("pikachu, eevee");
+	});
+});
+
+describe("replaceTeamMember", () => {
+	it("rewrites that slot's entry in place, order kept", () => {
+		const fm: Record<string, unknown> = { pokedex: "team", generation: 1, members: ["bulbasaur", "pikachu", "squirtle"] };
+		replaceTeamMember(fm, 1, "pikachu", "raichu");
+		expect(fm.members).toEqual(["bulbasaur", "raichu", "squirtle"]);
+	});
+
+	it("changes only the slot given when the same Pokémon is there twice", () => {
+		const fm: Record<string, unknown> = { members: ["pikachu", "eevee", "pikachu"] };
+		replaceTeamMember(fm, 2, "pikachu", "raichu");
+		expect(fm.members).toEqual(["pikachu", "eevee", "raichu"]);
+	});
+
+	it("counts slots as the team reads them: a skipped entry takes none", () => {
+		const fm: Record<string, unknown> = { members: [null, "pikachu", 42, "eevee"] };
+		replaceTeamMember(fm, 1, "eevee", "vaporeon");
+		expect(fm.members).toEqual([null, "pikachu", 42, "vaporeon"]);
+	});
+
+	it("keeps a map entry's other keys", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "eevee", ability: "adaptability", moves: ["bite"] }] };
+		replaceTeamMember(fm, 0, "eevee", "umbreon");
+		expect(fm.members).toEqual([{ name: "umbreon", ability: "adaptability", moves: ["bite"] }]);
+	});
+
+	it("writes the canonical name over a hand-written spelling, and touches no other property", () => {
+		const fm: Record<string, unknown> = { pokedex: "Team", generation: "4", tags: ["rain"], members: [" Rattata-Alola "] };
+		replaceTeamMember(fm, 0, "rattata-alola", "raticate-alola");
+		expect(fm).toEqual({ pokedex: "Team", generation: "4", tags: ["rain"], members: ["raticate-alola"] });
+	});
+
+	it("refuses when the slot no longer holds the member the card showed", () => {
+		const fm: Record<string, unknown> = { members: ["eevee", "pikachu"] };
+		expect(() => replaceTeamMember(fm, 0, "pikachu", "raichu")).toThrow("slot 1 has changed since it was shown");
+		expect(() => replaceTeamMember(fm, 2, "pikachu", "raichu")).toThrow("slot 3 has changed since it was shown");
+		expect(fm.members).toEqual(["eevee", "pikachu"]);
+		const notAList: Record<string, unknown> = { members: "pikachu" };
+		expect(() => replaceTeamMember(notAList, 0, "pikachu", "raichu")).toThrow("members isn't a list");
+		expect(notAList.members).toBe("pikachu");
 	});
 });
 

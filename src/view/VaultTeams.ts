@@ -1,5 +1,5 @@
 import { type App, debounce, type EventRef, type TFile } from "obsidian";
-import { appendTeamMember, newTeamPath, readTeamNote, setTeamGeneration, startTeam, type TeamNote, teamFolderPath } from "../utils/teamNote";
+import { appendTeamMember, newTeamPath, readTeamNote, replaceTeamMember, setTeamGeneration, startTeam, type TeamNote, teamFolderPath } from "../utils/teamNote";
 
 // Where the Team screen gets its Teams (CONTEXT.md): every note whose
 // frontmatter says `pokedex: team`, in any folder, read from metadataCache.
@@ -15,6 +15,9 @@ export interface TeamSource {
 	setGeneration(path: string, generation: number): Promise<void>;
 	// Appends a canonical PokeAPI name to `members`, touching nothing else.
 	addMember(path: string, pokemonName: string): Promise<void>;
+	// Rewrites the member in `slot` to a canonical PokeAPI name in place,
+	// rejecting when that slot no longer holds `expected` (replaceTeamMember).
+	replaceMember(path: string, slot: number, expected: string, pokemonName: string): Promise<void>;
 	// Creates "New team" (numbered on a collision) in the Team folder setting's
 	// folder, made if missing, at `generation` with `pokemonName` as its one
 	// member. Resolves the new note's path.
@@ -61,6 +64,10 @@ export class VaultTeams implements TeamSource {
 
 	async addMember(path: string, pokemonName: string): Promise<void> {
 		await this.change(path, (frontmatter) => appendTeamMember(frontmatter, pokemonName));
+	}
+
+	async replaceMember(path: string, slot: number, expected: string, pokemonName: string): Promise<void> {
+		await this.change(path, (frontmatter) => replaceTeamMember(frontmatter, slot, expected, pokemonName));
 	}
 
 	async createTeam(folderSetting: string, generation: number, pokemonName: string): Promise<string> {
