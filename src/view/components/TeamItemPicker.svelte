@@ -168,6 +168,8 @@
 	(root CLAUDE.md, Styles). */
 	button.item-pick {
 		flex: 1;
+		display: flex;
+		justify-content: flex-start;
 		min-width: 0;
 		height: auto;
 		min-height: 0;
