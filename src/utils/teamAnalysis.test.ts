@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GENERATIONS } from "../data/constants";
+import { holdableItem } from "../data/holdableItems";
 import { makeRegionalFormRow, makeRow } from "../data/__fixtures__/rows";
 import type { MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
 import { scopeRowsToActiveGen } from "./activeGenScope";
@@ -84,7 +85,7 @@ const rows: PokedexTableRow[] = [charizard, alakazam, magnemite, clefairy, lucar
 const balancedTeam = balanced.map((r) => r.pokemonName);
 const ALL_GENERATIONS = GENERATIONS.map((g) => g.id);
 // A member as the note reads it: a bare name, or a name with moves.
-const member = (name: string, moves: string[] = [], ability: string | null = null): TeamMember => ({ name, ability, item: null, moves });
+const member = (name: string, moves: string[] = [], ability: string | null = null, item: string | null = null): TeamMember => ({ name, ability, item, moves });
 const withAbility = (name: string, ability: string): TeamMember => member(name, [], ability);
 const analyse = (
 	members: (string | TeamMember)[],
@@ -545,5 +546,52 @@ describe("analyseTeam: abilities on defence", () => {
 	it("doesn't flag an ability before the member's row has loaded", () => {
 		const view = analyse([withAbility("gengar", "levitate")], 7, []);
 		expect(view.members[0]?.ability).toEqual({ name: "levitate", written: true, illegal: false });
+	});
+});
+
+describe("analyseTeam: held items", () => {
+	const holding = (name: string, item: string): TeamMember => member(name, [], null, item);
+	const itemAt = (team: TeamMember[], generation: number | null) => analyse(team, generation).members[0]?.item;
+
+	it("shows a written item with its name and effect from the items table", () => {
+		expect(itemAt([holding("snorlax", "leftovers")], 2)).toEqual({ name: "leftovers", known: holdableItem("leftovers"), illegal: null });
+		expect(holdableItem("leftovers")?.label).toBe("Leftovers");
+	});
+
+	it("keeps and flags an item from after the team's generation", () => {
+		expect(itemAt([holding("lucario", "covert-cloak")], 4)).toEqual({
+			name: "covert-cloak",
+			known: holdableItem("covert-cloak"),
+			illegal: "later-generation",
+		});
+		expect(itemAt([holding("lucario", "covert-cloak")], 9)?.illegal).toBe(null);
+	});
+
+	it("knows an item written the way the game prints it", () => {
+		const item = itemAt([holding("snorlax", "normalium-z")], 7);
+		expect([item?.name, item?.known?.name, item?.illegal]).toEqual(["normalium-z", "normalium-z--held", null]);
+		expect(itemAt([holding("farfetchd", "leek")], 8)?.known?.name).toBe("stick");
+	});
+
+	it("keeps and flags an item that isn't a held item", () => {
+		expect(itemAt([holding("lucario", "leftover")], 4)).toEqual({ name: "leftover", known: null, illegal: "unknown" });
+		expect(itemAt([holding("lucario", "potion")], 4)?.illegal).toBe("unknown");
+	});
+
+	it("ignores an item on a Gen 1 team, which had none, and on a team without a generation", () => {
+		expect(itemAt([holding("snorlax", "leftovers")], 1)).toBe(null);
+		expect(itemAt([holding("snorlax", "leftovers")], null)).toBe(null);
+		expect(itemAt([member("snorlax")], 4)).toBe(null);
+	});
+
+	it("doesn't need the member's row", () => {
+		expect(analyse([holding("lucario", "choice-scarf")], 4, []).members[0]?.item?.illegal).toBe(null);
+	});
+
+	it("leaves the analysis alone: held items aren't modelled", () => {
+		const plain = analyse(["lucario", "snorlax"], 5).analysis;
+		const holdingItems = analyse([holding("lucario", "air-balloon"), holding("snorlax", "covert-cloak")], 5).analysis;
+		expect(holdingItems).toEqual(plain);
+		expect(holdingItems?.defence.find((r) => r.type === "ground")?.multipliers[0]).toBe(2);
 	});
 });

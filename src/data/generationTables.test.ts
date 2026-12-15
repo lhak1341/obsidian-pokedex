@@ -13,6 +13,7 @@ import {
 	type TypeName,
 	VERSION_TO_GENERATION,
 } from "./constants";
+import { findHoldableItem, HELD_ITEMS_FROM_GEN, HOLDABLE_ITEMS, holdableItemsIn, itemKey } from "./holdableItems";
 import { POKEMON_NAMES } from "./pokemonNames";
 import { TYPE_CHART_ERAS, typeChartEra, typeMultiplier } from "./typeChart";
 
@@ -186,5 +187,67 @@ describe("Pokémon names table", () => {
 		for (const [name] of entries) expect(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name), name).toBe(true);
 		expect(POKEMON_NAMES["rattata-alola"]?.[1]).toBe(7);
 		expect(POKEMON_NAMES["deoxys-normal"]?.[0]).toBe(386);
+	});
+});
+
+describe("holdable items table", () => {
+	const entries = Object.entries(HOLDABLE_ITEMS);
+
+	it("dates every item to a real generation, from the first with held items", () => {
+		expect(entries.length).toBeGreaterThan(0);
+		for (const [name, entry] of entries) {
+			expect(entry.length, name).toBe(4);
+			const [generation, label, category, effect] = entry;
+			expect(GENERATION_IDS.has(generation) && generation >= HELD_ITEMS_FROM_GEN, `${name} generation ${generation}`).toBe(true);
+			expect(typeof label === "string" && label !== "", `${name} label`).toBe(true);
+			expect(typeof category === "string" && category !== "", `${name} category`).toBe(true);
+			expect(typeof effect === "string" && effect.trim() !== "", `${name} effect`).toBe(true);
+		}
+	});
+
+	it("keys by PokeAPI item names, so a note's item reads straight in", () => {
+		for (const [name] of entries) expect(/^[a-z0-9]+(-+[a-z0-9]+)*$/.test(name), name).toBe(true);
+	});
+
+	it("dates the known items: Leftovers from Gen 2, Choice Scarf from Gen 4, Covert Cloak from Gen 9", () => {
+		expect(HOLDABLE_ITEMS["leftovers"]?.[0]).toBe(2);
+		expect(HOLDABLE_ITEMS["choice-scarf"]?.[0]).toBe(4);
+		expect(HOLDABLE_ITEMS["covert-cloak"]?.[0]).toBe(9);
+		// A Legends: Z-A Mega Stone has no game indices: dated by hand.
+		expect(HOLDABLE_ITEMS["clefablite"]?.[0]).toBe(9);
+		const inGen4 = holdableItemsIn(4).map((i) => i.name);
+		expect([inGen4.includes("choice-scarf"), inGen4.includes("covert-cloak")]).toEqual([true, false]);
+		expect(holdableItemsIn(1)).toEqual([]);
+	});
+
+	it("keeps only the Z-Crystals' held copies, never their bag copies", () => {
+		const crystals = entries.filter(([, [, , category]]) => category === "z-crystals").map(([name]) => name);
+		expect(crystals.length).toBeGreaterThan(0);
+		for (const name of crystals) expect(name.endsWith("-z--held"), name).toBe(true);
+		expect(entries.filter(([name]) => name.endsWith("--bag")).map(([name]) => name)).toEqual([]);
+	});
+
+	it("gives no two items one key, so an item written as the game prints it finds one item", () => {
+		const owners = new Map<string, string>();
+		for (const [name, [, label]] of entries) {
+			for (const key of new Set([itemKey(name), itemKey(label)])) {
+				expect(owners.get(key) ?? name, `${key}: ${name} and ${owners.get(key)}`).toBe(name);
+				owners.set(key, name);
+			}
+		}
+		expect(["Normalium Z", "normalium-z", "King’s Rock", "kings-rock", "Leek", "Exp. Share"].map((w) => findHoldableItem(w)?.name)).toEqual([
+			"normalium-z--held", "normalium-z--held", "kings-rock", "kings-rock", "stick", "exp-share",
+		]);
+		expect(findHoldableItem("potion")).toBe(null);
+	});
+
+	it("holds the items outside the kept categories that are held all the same", () => {
+		expect(HOLDABLE_ITEMS["red-orb"]?.[0]).toBe(6);
+		expect(HOLDABLE_ITEMS["berry-juice"]?.[0]).toBe(2);
+		expect(HOLDABLE_ITEMS["griseous-core"]?.[0]).toBe(9);
+	});
+
+	it("falls back to flavor text where PokeAPI has no effect entry", () => {
+		expect(HOLDABLE_ITEMS["covert-cloak"]?.[3]).toMatch(/^An item to be held by a Pokémon/);
 	});
 });

@@ -1,4 +1,5 @@
 import { GENERATIONS, MOVE_VERSION_TABS_BY_GEN } from "../data/constants";
+import { HELD_ITEMS_FROM_GEN } from "../data/holdableItems";
 
 // A Team (CONTEXT.md) as its note's frontmatter says it, read the way
 // metadataCache hands frontmatter over: lenient on read (`pokedex: Team`,
@@ -30,12 +31,15 @@ export type TeamWarning =
 	| { kind: "too-many-moves"; name: string; count: number }
 	// An ability written on a member of a team whose generation had none
 	// (Gens 1-2): kept, and ignored by the analysis.
-	| { kind: "ability-ignored"; name: string; ability: string; generation: number };
+	| { kind: "ability-ignored"; name: string; ability: string; generation: number }
+	// An item written on a member of a Gen 1 team, which had no held items:
+	// kept, and ignored.
+	| { kind: "item-ignored"; name: string; item: string; generation: number };
 
 // One member as the note writes it: a bare name, or a map
 // `{ name, ability?, item?, moves? }` once one of the three is set. Every
 // value is a PokeAPI name, trimmed and lower-cased; null or [] when not set.
-// The item is read here; its screen and analysis are later work.
+// The item is shown and checked, never analysed (TEAM_ANALYSIS_FOOTNOTE).
 export interface TeamMember {
 	name: string;
 	ability: string | null;
@@ -198,6 +202,11 @@ export function readTeamNote(file: TeamFile, frontmatter: unknown): TeamNote | n
 			if (m.ability !== null) warnings.push({ kind: "ability-ignored", name: m.name, ability: m.ability, generation });
 		}
 	}
+	if (generation !== null && generation < HELD_ITEMS_FROM_GEN) {
+		for (const m of members) {
+			if (m.item !== null) warnings.push({ kind: "item-ignored", name: m.name, item: m.item, generation });
+		}
+	}
 	if (members.length > TEAM_SIZE) warnings.unshift({ kind: "over-size", count: members.length });
 
 	return { path: file.path, name: file.basename, folder: file.folder, generation, game, members, warnings };
@@ -230,6 +239,8 @@ export function describeTeamWarning(warning: TeamWarning): string {
 			return `${warning.name} has ${warning.count} of ${MOVE_SLOTS} moves`;
 		case "ability-ignored":
 			return `${warning.name}'s ability ${warning.ability} is ignored: Gen ${warning.generation} has no abilities`;
+		case "item-ignored":
+			return `${warning.name}'s item ${warning.item} is ignored: Gen ${warning.generation} has no held items`;
 	}
 }
 
@@ -320,9 +331,19 @@ export function removeTeamMemberMove(frontmatter: Record<string, unknown>, slot:
 // as a bare name again. Throws, changing nothing, when the slot no longer
 // holds `expected`.
 export function setTeamMemberAbility(frontmatter: Record<string, unknown>, slot: number, expected: string, ability: string | null): void {
+	setMemberValue(frontmatter, slot, expected, "ability", ability);
+}
+
+// Sets the member in `slot`'s held `item` (a canonical PokeAPI item name), or
+// removes it (null), as setTeamMemberAbility sets an ability.
+export function setTeamMemberItem(frontmatter: Record<string, unknown>, slot: number, expected: string, item: string | null): void {
+	setMemberValue(frontmatter, slot, expected, "item", item);
+}
+
+function setMemberValue(frontmatter: Record<string, unknown>, slot: number, expected: string, key: "ability" | "item", value: string | null): void {
 	const { entries, index } = slotEntry(frontmatter, slot, expected);
 	const entry = entries[index];
-	const next = canonicalEntry(isRecord(entry) ? { ...entry, ability } : { name: entry, ability });
+	const next = canonicalEntry(isRecord(entry) ? { ...entry, [key]: value } : { name: entry, [key]: value });
 	frontmatter.members = entries.map((e, i) => (i === index ? next : e));
 }
 

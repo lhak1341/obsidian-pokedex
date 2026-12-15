@@ -10,6 +10,7 @@ import {
 	replaceTeamMemberMove,
 	setTeamGame,
 	setTeamMemberAbility,
+	setTeamMemberItem,
 	setTeamGeneration,
 	startTeam,
 	type TeamNote,
@@ -45,6 +46,9 @@ export interface TeamSource {
 	// Sets the member in `slot`'s ability, or removes it (null), rejecting
 	// when that slot no longer holds `expected` (setTeamMemberAbility).
 	setAbility(path: string, slot: number, expected: string, ability: string | null): Promise<void>;
+	// Sets the member in `slot`'s held item, or removes it (null), rejecting
+	// when that slot no longer holds `expected` (setTeamMemberItem).
+	setItem(path: string, slot: number, expected: string, item: string | null): Promise<void>;
 	// Appends a canonical PokeAPI name to `members`, touching nothing else.
 	addMember(path: string, pokemonName: string): Promise<void>;
 	// Rewrites the member in `slot` to a canonical PokeAPI name in place,
@@ -118,6 +122,10 @@ export class VaultTeams implements TeamSource {
 
 	async setAbility(path: string, slot: number, expected: string, ability: string | null): Promise<void> {
 		await this.change(path, (frontmatter) => setTeamMemberAbility(frontmatter, slot, expected, ability));
+	}
+
+	async setItem(path: string, slot: number, expected: string, item: string | null): Promise<void> {
+		await this.change(path, (frontmatter) => setTeamMemberItem(frontmatter, slot, expected, item));
 	}
 
 	async addMember(path: string, pokemonName: string): Promise<void> {

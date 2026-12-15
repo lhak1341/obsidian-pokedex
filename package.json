@@ -19,7 +19,8 @@
 		"generate:evolution-stages": "bun scripts/generate-evolution-stages.ts",
 		"generate:type-chart": "bun scripts/generate-type-chart.ts",
 		"verify:release": "bun run scripts/verify-release.mjs",
-		"generate:pokemon-names": "bun scripts/generate-pokemon-names.ts"
+		"generate:pokemon-names": "bun scripts/generate-pokemon-names.ts",
+		"generate:holdable-items": "bun scripts/generate-holdable-items.ts"
 	},
 	"devDependencies": {
 		"@types/node": "^26.2.0",

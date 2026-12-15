@@ -12,6 +12,7 @@ import {
 	replaceTeamMember,
 	replaceTeamMemberMove,
 	setTeamMemberAbility,
+	setTeamMemberItem,
 	setTeamGame,
 	setTeamGeneration,
 	teamGame,
@@ -556,6 +557,53 @@ describe("an ability on a team whose generation has none", () => {
 		expect(team?.members[0]?.ability).toBe("levitate");
 		expect(warnings(team)).toEqual(["gengar's ability levitate is ignored: Gen 2 has no abilities"]);
 		expect(warnings(read({ ...fm, generation: 3 }))).toEqual([]);
+		expect(warnings(read({ ...fm, generation: undefined }))).toEqual([]);
+	});
+});
+
+describe("setTeamMemberItem", () => {
+	it("turns a bare name into a map, keeping every other entry and key as written", () => {
+		const fm: Record<string, unknown> = { pokedex: "team", tags: ["x"], members: [" Snorlax ", "eevee"] };
+		setTeamMemberItem(fm, 0, "snorlax", "leftovers");
+		expect(fm).toEqual({ pokedex: "team", tags: ["x"], members: [{ name: " Snorlax ", item: "leftovers" }, "eevee"] });
+	});
+
+	it("replaces a map's item, keeping its ability, moves and keys", () => {
+		const fm: Record<string, unknown> = {
+			members: [{ name: "snorlax", ability: "thick-fat", item: "Chesto Berry", moves: ["rest"], nickname: "Lax" }],
+		};
+		setTeamMemberItem(fm, 0, "snorlax", "leftovers");
+		expect(fm.members).toEqual([{ name: "snorlax", ability: "thick-fat", item: "leftovers", moves: ["rest"], nickname: "Lax" }]);
+	});
+
+	it("removing the item writes a bare name once nothing else is set", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "snorlax", item: "leftovers" }, { name: "mew", item: "lum-berry", moves: ["surf"] }, "eevee"] };
+		setTeamMemberItem(fm, 0, "snorlax", null);
+		setTeamMemberItem(fm, 1, "mew", null);
+		setTeamMemberItem(fm, 2, "eevee", null);
+		expect(fm.members).toEqual(["snorlax", { name: "mew", moves: ["surf"] }, "eevee"]);
+	});
+
+	it("refuses when the slot has changed since it was shown", () => {
+		const fm: Record<string, unknown> = { members: ["mew"] };
+		expect(() => setTeamMemberItem(fm, 0, "eevee", "leftovers")).toThrow("slot 1 has changed since it was shown");
+		expect(fm.members).toEqual(["mew"]);
+	});
+
+	it("reads back as the item it wrote", () => {
+		const fm: Record<string, unknown> = { pokedex: "team", generation: 4, members: ["snorlax"] };
+		setTeamMemberItem(fm, 0, "snorlax", "choice-band");
+		expect(read(fm)?.members[0]?.item).toBe("choice-band");
+	});
+});
+
+describe("an item on a team whose generation has none", () => {
+	it("is kept and warned about on a Gen 1 team, and not from Gen 2", () => {
+		const fm = { pokedex: "team", generation: 1, members: [{ name: "snorlax", item: "Leftovers" }, "mew"] };
+		const team = read(fm);
+		expect(team?.members[0]?.item).toBe("leftovers");
+		expect(warnings(team)).toEqual(["snorlax's item leftovers is ignored: Gen 1 has no held items"]);
+		expect(warnings(read({ ...fm, generation: 2 }))).toEqual([]);
 		expect(warnings(read({ ...fm, generation: undefined }))).toEqual([]);
 	});
 });

@@ -1,6 +1,7 @@
 import type { TypeName } from "../data/constants";
 import { knownGeneration, POKEMON_NAMES } from "../data/pokemonNames";
 import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbilities";
+import { findHoldableItem, HELD_ITEMS_FROM_GEN, type HoldableItem } from "../data/holdableItems";
 import type { AbilityEntry, MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
 import { resolveDatedAbilities } from "./abilities";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
@@ -57,6 +58,22 @@ export interface MemberAbility {
 	illegal: boolean;
 }
 
+// A member's held item, as its card's chip shows it. Shown and checked, never
+// analysed (TEAM_ANALYSIS_FOOTNOTE).
+export interface MemberItem {
+	// A PokeAPI item name, as written.
+	name: string;
+	// Its entry in the holdable items table, or null for a name not in it.
+	// Found by its PokeAPI name or its name as the game prints it ("Normalium
+	// Z" is `normalium-z--held`).
+	known: HoldableItem | null;
+	// Kept, flagged and still shown: "unknown" when it isn't a held item the
+	// table knows (misspelt, a Potion, or newer than the table), "later-
+	// generation" when it first exists after the team's generation (Covert
+	// Cloak on a Gen 4 team).
+	illegal: "unknown" | "later-generation" | null;
+}
+
 export interface TeamMemberState extends RosterMember {
 	moves: MemberMove[];
 	// null on a team without abilities (Gens 1-2, where a written one is
@@ -67,6 +84,10 @@ export interface TeamMemberState extends RosterMember {
 	// generation, in slot order, the hidden one marked. [] without a row or
 	// abilities.
 	abilityOptions: AbilityEntry[];
+	// null when none is written, or on a team without held items (Gen 1, where
+	// a written one is ignored and warned about by readTeamNote) or without a
+	// generation.
+	item: MemberItem | null;
 	// The member has moves and none of them loaded: left out of offence
 	// rather than judged by STAB, which would analyse a different set.
 	offenceUncounted: boolean;
@@ -252,6 +273,14 @@ function memberAbility(member: RosterMember, generation: number | null): Pick<Te
 	return { ability: only === undefined ? null : { name: only, written: false, illegal: false }, abilityOptions };
 }
 
+// Needs no row: the items table answers offline.
+function memberItem(member: RosterMember, generation: number | null): MemberItem | null {
+	if (member.itemName === null || generation === null || generation < HELD_ITEMS_FROM_GEN) return null;
+	const known = findHoldableItem(member.itemName);
+	const illegal = known === null ? "unknown" : known.generation > generation ? "later-generation" : null;
+	return { name: member.itemName, known, illegal };
+}
+
 function memberState(member: RosterMember, generation: number | null, game: string | null, data: TeamData): TeamMemberState {
 	const memberGeneration = knownGeneration(member.name);
 	const moves = memberMoves(member, generation, game, data);
@@ -260,6 +289,7 @@ function memberState(member: RosterMember, generation: number | null, game: stri
 		...member,
 		moves,
 		...abilities,
+		item: memberItem(member, generation),
 		offenceUncounted: moves.length > 0 && !moves.some((m) => m.status === "loaded"),
 		uncounted,
 		suggestion,

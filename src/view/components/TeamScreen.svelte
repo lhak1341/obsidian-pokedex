@@ -3,11 +3,12 @@
 	import { onMount, untrack } from "svelte";
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import { GENERATIONS, TYPE_COLORS } from "../../data/constants";
+	import { HELD_ITEMS_FROM_GEN } from "../../data/holdableItems";
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
 	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
 	import { ABILITIES_FROM_GEN, describeTeamWarning, labelTeams, MOVE_SLOTS, type TeamNote, teamGames } from "../../utils/teamNote";
-	import { analyseTeam, formatMultiplier, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
+	import { analyseTeam, formatMultiplier, type MemberItem, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
 	import { indexRowsByPokemonName } from "../../utils/teamRoster";
 	import { teamScreenOutcome } from "../DetailNavigationState";
 	import { provideScreenRoot } from "../domPosition";
@@ -15,6 +16,7 @@
 	import { getScroller } from "../viewportWatch";
 	import TypeBadge from "./TypeBadge.svelte";
 	import TeamAbilityPicker from "./TeamAbilityPicker.svelte";
+	import TeamItemPicker from "./TeamItemPicker.svelte";
 	import TeamMovePicker from "./TeamMovePicker.svelte";
 	import TeamQuickAdd from "./TeamQuickAdd.svelte";
 
@@ -147,6 +149,9 @@
 	// Hand-written abilities the species can't have in the team's generation:
 	// kept, counted, and named in the warnings row the same way.
 	const illegalAbilities = $derived(roster.flatMap((m) => (m.ability?.illegal ? [{ member: m, ability: m.ability.name }] : [])));
+	// Hand-written items that aren't held items, or not yet in the team's
+	// generation: kept, and named in the warnings row the same way.
+	const illegalItems = $derived(roster.flatMap((m) => (m.item?.illegal ? [{ member: m, item: m.item }] : [])));
 
 	function retry() {
 		if (failedMembers > 0) onRetry();
@@ -271,6 +276,55 @@
 		});
 	}
 
+	// The item chip shows from the first generation with held items; on a
+	// Gen 1 team a written one is ignored and warned about (readTeamNote).
+	function showsItem(team: TeamNote): boolean {
+		return team.generation !== null && team.generation >= HELD_ITEMS_FROM_GEN;
+	}
+
+	// An item's name as the game prints it: the table's, else the slug as
+	// written, split into words.
+	function itemText(item: MemberItem): string {
+		return item.known?.label ?? formatItemName(item.name);
+	}
+
+	function itemTitle(member: TeamMemberState, team: TeamNote): string {
+		const item = member.item;
+		if (!item) return "Choose a held item";
+		return item.illegal ? `${itemText(item)} · ${itemWarning(member, item, team)}` : itemText(item);
+	}
+
+	function itemWarning(member: TeamMemberState, item: MemberItem, team: TeamNote): string {
+		return item.illegal === "unknown"
+			? `${memberText(member)}'s item ${itemText(item)} isn't a held item`
+			: `${memberText(member)} can't hold ${itemText(item)} in Gen ${team.generation ?? ""}: it's from Gen ${item.known?.generation ?? ""}`;
+	}
+
+	// The item picker (TeamItemPicker): one member's. Not a View history
+	// entry. Under the roster when wide and the whole screen on a phone, as the
+	// move picker is; only one of the two is open at a time. It closes on a
+	// pick, and when its member leaves that slot.
+	let itemPicker = $state<{ path: string; slot: number; name: string } | null>(null);
+	const itemPickerMember = $derived(itemPicker && open?.team.path === itemPicker.path ? roster[itemPicker.slot] : undefined);
+	$effect(() => {
+		if (itemPicker && (!itemPickerMember || itemPickerMember.name !== itemPicker.name)) itemPicker = null;
+	});
+
+	function openItemPicker(team: TeamNote, member: TeamMemberState) {
+		if (phone && picker === null && itemPicker === null) savedScroll = scrollerOf()?.scrollTop ?? null;
+		picker = null;
+		itemPicker = { path: team.path, slot: member.slot, name: member.name };
+	}
+
+	// The note's re-read draws the new chip.
+	function writeItem(team: TeamNote, member: TeamMemberState, item: string | null) {
+		itemPicker = null;
+		teams.setItem(team.path, member.slot, member.name, item).catch((error: unknown) => {
+			const what = item === null ? "remove the item" : `set ${formatItemName(item)}`;
+			new Notice(`Couldn't ${what}: ${error instanceof Error ? error.message : String(error)}`);
+		});
+	}
+
 	// The move picker (TeamMovePicker): one member's, adding to an empty slot
 	// (`replacing` null) or replacing one move. Not a View history entry. It
 	// closes when its member leaves that slot, when the replaced move is gone
@@ -311,7 +365,8 @@
 		// A learnset that failed before is asked for again.
 		if (failedLearnsets.has(row.pokemonName)) askedLearnsets.delete(row.pokemonName);
 		requestLearnset(row);
-		if (phone && picker === null) savedScroll = scrollerOf()?.scrollTop ?? null;
+		if (phone && picker === null && itemPicker === null) savedScroll = scrollerOf()?.scrollTop ?? null;
+		itemPicker = null;
 		picker = { path: team.path, slot: member.slot, name: member.name, replacing };
 	}
 
@@ -357,7 +412,7 @@
 	const scrollerOf = getScroller();
 	let savedScroll: number | null = null;
 	$effect(() => {
-		const sheetOpen = picker !== null && phone;
+		const sheetOpen = (picker !== null || itemPicker !== null) && phone;
 		untrack(() => {
 			const scroller = scrollerOf();
 			if (!scroller) return;
@@ -372,6 +427,10 @@
 	let pickerEl = $state<HTMLElement>();
 	$effect(() => {
 		if (pickerEl && !phone) pickerEl.scrollIntoView({ block: "nearest" });
+	});
+	let itemPickerEl = $state<HTMLElement>();
+	$effect(() => {
+		if (itemPickerEl && !phone) itemPickerEl.scrollIntoView({ block: "nearest" });
 	});
 
 	// Quick-add's select: the row's canonical PokeAPI name, at the end. The
@@ -542,7 +601,7 @@
 				</select>
 			{/if}
 		</header>
-		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || illegalMoves.length > 0 || illegalAbilities.length > 0}
+		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || illegalMoves.length > 0 || illegalAbilities.length > 0 || illegalItems.length > 0}
 			<ul class="team-warnings">
 				{#each team.warnings as warning, i (i)}
 					<li class="lk-chip lk-chip--warning">{describeTeamWarning(warning)}</li>
@@ -559,6 +618,9 @@
 					<li class="lk-chip lk-chip--warning">
 						{memberText(member)} can't have {formatItemName(ability)} in Gen {team.generation}
 					</li>
+				{/each}
+				{#each illegalItems as { member, item }, i (i)}
+					<li class="lk-chip lk-chip--warning">{itemWarning(member, item, team)}</li>
 				{/each}
 				{#each teamView?.failedMoves ?? [] as failed, i (i)}
 					<li class="lk-chip lk-chip--warning">
@@ -617,6 +679,19 @@
 									onclick={() => toggleAbilityPicker(team, member)}
 								>{member.ability ? formatItemName(member.ability.name) : "Ability"}</button>
 							{/if}
+						{/if}
+						{#if showsItem(team)}
+							<!-- Needs no row: the items table answers offline. -->
+							<button
+								type="button"
+								class="item-chip"
+								class:empty={member.item === null}
+								class:illegal={member.item?.illegal != null}
+								aria-expanded={itemPicker?.path === team.path && itemPicker.slot === member.slot}
+								title={itemTitle(member, team)}
+								aria-label={`Held item: ${itemTitle(member, team)}`}
+								onclick={() => openItemPicker(team, member)}
+							>{member.item ? itemText(member.item) : "Item"}</button>
 						{/if}
 						<div class="move-slots" role="group" aria-label="Moves">
 							{#each member.moves as move, i (i)}
@@ -687,6 +762,7 @@
 		{/if}
 		{#if !phone}
 			{@render movePicker(team)}
+			{@render heldItemPicker(team)}
 		{/if}
 		{#if teamView?.analysis}
 			{@render analysis(teamView.analysis)}
@@ -700,6 +776,8 @@
 			{@render teamList()}
 		{:else if open && picker}
 			{@render movePicker(open.team)}
+		{:else if open && itemPicker}
+			{@render heldItemPicker(open.team)}
 		{:else if open}
 			{@render openTeam(open.team, open.label)}
 		{:else}
@@ -739,6 +817,28 @@ phone width. Keyed by what it picks for, so a new target opens fresh. -->
 					sheet={phone}
 					onPick={pickMove}
 					onClose={() => (picker = null)}
+				/>
+			</div>
+		{/key}
+	{/if}
+{/snippet}
+
+<!-- A member's held-item picker: under the roster when wide, the whole
+screen at phone width. Keyed by its member's slot, so a new target opens
+fresh. -->
+{#snippet heldItemPicker(team: TeamNote)}
+	{#if itemPicker && itemPickerMember && team.generation !== null}
+		{@const member = itemPickerMember}
+		{#key itemPicker.slot}
+			<div class="picker-slot" bind:this={itemPickerEl}>
+				<TeamItemPicker
+					memberLabel={memberText(member)}
+					generation={team.generation}
+					current={member.item?.known?.name ?? member.item?.name ?? null}
+					sheet={phone}
+					onPick={(item) => writeItem(team, member, item)}
+					onRemove={() => writeItem(team, member, null)}
+					onClose={() => (itemPicker = null)}
 				/>
 			</div>
 		{/key}
@@ -1193,6 +1293,31 @@ here: its record already moved to the new path (TeamRenames). -->
 	/* The species can't have it in the team's generation: kept and counted,
 	flagged as an illegal move is. */
 	button.ability-chip.illegal {
+		outline: 2px solid var(--lk-warning);
+		outline-offset: 1px;
+	}
+	/* button.item-chip: as the ability chip, in the text colour rather than
+	the accent, since an item isn't analysed. */
+	button.item-chip {
+		height: auto;
+		min-height: 0;
+		padding: 1px var(--lk-space-2);
+		border: 1px solid var(--lk-border-strong);
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--lk-text) 8%, transparent);
+		box-shadow: none;
+		color: var(--lk-text);
+		font-size: 0.8em;
+		line-height: 1.5;
+		cursor: pointer;
+	}
+	button.item-chip.empty {
+		border-style: dashed;
+		background: transparent;
+		color: var(--lk-text-muted);
+	}
+	/* Not a held item, or not yet in the team's generation: kept, flagged. */
+	button.item-chip.illegal {
 		outline: 2px solid var(--lk-warning);
 		outline-offset: 1px;
 	}

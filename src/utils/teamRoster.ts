@@ -17,6 +17,8 @@ export interface RosterMember {
 	moveNames: string[];
 	// Its ability as the note has it (a PokeAPI name), null when none is set.
 	abilityName: string | null;
+	// Its held item as the note has it (a PokeAPI name), null when none is set.
+	itemName: string | null;
 	// The browse row for that name, or null when none is loaded: not yet, or
 	// never (a misspelt name, a turned-off generation).
 	row: PokedexTableRow | null;
@@ -31,8 +33,8 @@ export function indexRowsByPokemonName(rows: readonly PokedexTableRow[]): RowsBy
 
 export function teamRoster(team: Pick<TeamNote, "members" | "generation">, rows: RowsByPokemonName): RosterMember[] {
 	const { generation } = team;
-	return team.members.map(({ name, moves, ability }: TeamMember, slot) => {
+	return team.members.map(({ name, moves, ability, item }: TeamMember, slot) => {
 		const row = rows.get(name) ?? null;
-		return { slot, name, moveNames: moves, abilityName: ability, row, types: row && generation !== null ? resolveDatedTypes(row.typesAllGens, generation) : null };
+		return { slot, name, moveNames: moves, abilityName: ability, itemName: item, row, types: row && generation !== null ? resolveDatedTypes(row.typesAllGens, generation) : null };
 	});
 }
