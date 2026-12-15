@@ -35,6 +35,11 @@ describe("formatItemName", () => {
 		// PokeAPI slugs can carry one (encounters.ts met "verdant-cavern--trial-site").
 		expect(formatItemName("oran--berry")).toBe("Oran Berry");
 	});
+
+	it("skips an empty word at either end: a Team note's move is hand-written", () => {
+		expect(formatItemName("-surf-")).toBe("Surf");
+		expect(formatItemName("")).toBe("");
+	});
 });
 
 describe("formatPokemonDisplayName", () => {

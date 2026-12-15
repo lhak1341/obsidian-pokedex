@@ -292,6 +292,55 @@ export function removeTeamMemberMove(frontmatter: Record<string, unknown>, slot:
 	frontmatter.members = entries.map((e, i) => (i === index ? next : e));
 }
 
+// The member's moves as written, for a write that keeps them: [] for a bare
+// name or a map without moves. Moves that aren't a list are the user's, so
+// this throws rather than replace them (readTeamNote warns about them).
+function writtenMoves(entry: unknown, index: number): unknown[] {
+	if (!isRecord(entry) || entry.moves === undefined || entry.moves === null) return [];
+	if (!Array.isArray(entry.moves)) throw new Error(describeTeamWarning({ kind: "moves-not-a-list", entry: index + 1 }));
+	return entry.moves as unknown[];
+}
+
+// The entry with `moves` set: a bare name becomes a map whose `name` is the
+// entry as written (never tidied), a map keeps its other keys.
+function withMoves(entry: unknown, moves: unknown[]): Record<string, unknown> {
+	return isRecord(entry) ? { ...entry, moves } : { name: entry, moves };
+}
+
+function hasMove(moves: readonly unknown[], move: string): boolean {
+	return moves.some((raw) => readName(raw) === move);
+}
+
+// Adds `move` (a canonical PokeAPI move name) at the end of the member in
+// `slot`'s moves, the move picker's tap: up to MOVE_SLOTS, counted as
+// readTeamNote counts them (an empty entry isn't one). Throws, changing
+// nothing, when the slot no longer holds `expected`, the member already has
+// four moves or this one, or its moves aren't a list.
+export function addTeamMemberMove(frontmatter: Record<string, unknown>, slot: number, expected: string, move: string): void {
+	const { entries, index } = slotEntry(frontmatter, slot, expected);
+	const entry = entries[index];
+	const moves = writtenMoves(entry, index);
+	const count = moves.filter((raw) => readName(raw) !== null).length;
+	if (count >= MOVE_SLOTS) throw new Error(`${expected} already has ${MOVE_SLOTS} moves`);
+	if (hasMove(moves, move)) throw new Error(`${expected} already has ${move}`);
+	frontmatter.members = entries.map((e, i) => (i === index ? withMoves(entry, [...moves, move]) : e));
+}
+
+// Puts `to` (a canonical PokeAPI move name) in place of one copy of `from`
+// (as read: trimmed, any case) in the member in `slot`, every other move and
+// key staying as written; no cap, so a hand-written fifth move can be
+// replaced too. Throws, changing nothing, when the slot no longer holds
+// `expected` or `from`, or already has `to`.
+export function replaceTeamMemberMove(frontmatter: Record<string, unknown>, slot: number, expected: string, from: string, to: string): void {
+	const { entries, index } = slotEntry(frontmatter, slot, expected);
+	const entry = entries[index];
+	const moves = writtenMoves(entry, index);
+	const at = moves.findIndex((raw) => readName(raw) === from);
+	if (at === -1) throw new Error(`${expected} no longer has ${from}`);
+	if (hasMove(moves, to)) throw new Error(`${expected} already has ${to}`);
+	frontmatter.members = entries.map((e, i) => (i === index ? withMoves(entry, moves.map((m, j) => (j === at ? to : m))) : e));
+}
+
 // The "Team folder" setting as a vault path: lenient like the rest of the
 // note's reading, so "Pokédex teams/" and "/Pokédex teams" name one folder.
 // "" is the vault root.

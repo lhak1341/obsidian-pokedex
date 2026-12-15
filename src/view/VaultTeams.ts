@@ -1,11 +1,13 @@
 import { type App, debounce, type EventRef, type TFile } from "obsidian";
 import type { TeamPathStatus } from "./DetailNavigationState";
 import {
+	addTeamMemberMove,
 	appendTeamMember,
 	newTeamPath,
 	readTeamNote,
 	removeTeamMemberMove,
 	replaceTeamMember,
+	replaceTeamMemberMove,
 	setTeamGame,
 	setTeamGeneration,
 	startTeam,
@@ -33,6 +35,12 @@ export interface TeamSource {
 	// Removes one copy of `move` from the member in `slot`, rejecting when that
 	// slot no longer holds `expected` or the move (removeTeamMemberMove).
 	removeMove(path: string, slot: number, expected: string, move: string): Promise<void>;
+	// Adds `move` to the member in `slot`, up to four, rejecting as
+	// addTeamMemberMove throws (slot changed, four moves, already has it).
+	addMove(path: string, slot: number, expected: string, move: string): Promise<void>;
+	// Puts `to` in place of `from` on the member in `slot`
+	// (replaceTeamMemberMove).
+	replaceMove(path: string, slot: number, expected: string, from: string, to: string): Promise<void>;
 	// Appends a canonical PokeAPI name to `members`, touching nothing else.
 	addMember(path: string, pokemonName: string): Promise<void>;
 	// Rewrites the member in `slot` to a canonical PokeAPI name in place,
@@ -94,6 +102,14 @@ export class VaultTeams implements TeamSource {
 
 	async removeMove(path: string, slot: number, expected: string, move: string): Promise<void> {
 		await this.change(path, (frontmatter) => removeTeamMemberMove(frontmatter, slot, expected, move));
+	}
+
+	async addMove(path: string, slot: number, expected: string, move: string): Promise<void> {
+		await this.change(path, (frontmatter) => addTeamMemberMove(frontmatter, slot, expected, move));
+	}
+
+	async replaceMove(path: string, slot: number, expected: string, from: string, to: string): Promise<void> {
+		await this.change(path, (frontmatter) => replaceTeamMemberMove(frontmatter, slot, expected, from, to));
 	}
 
 	async addMember(path: string, pokemonName: string): Promise<void> {

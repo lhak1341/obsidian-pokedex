@@ -31,12 +31,13 @@ const isNarrow = (condition: string) => /^width\s*<|max-width/.test(condition);
 // stands for, so they are not a converted leaf threshold: the sections are
 // tabs on the phone, a tab beside the identity rail from 760, then a third
 // (Moves) or middle column from 1100, so "is this section too narrow" is not
-// monotonic in the leaf width. MoveBrowser's `moves`; DetailScreen's `paired`
+// monotonic in the leaf width. `moves` (MoveBrowser's section, whose table
+// and tabs MoveTable and MoveTabs draw, and a Team member's move picker); DetailScreen's `paired`
 // (Base stats beside Abilities) and `capture` (the ring line, which Ring and
 // GenderRing lay out too, so its widths are pinned below by CAPTURE_WIDTHS);
 // EvolutionTree's `evo` (its smallest cards).
 const COMPONENT_WIDTH_CONTAINERS: Record<string, readonly string[]> = {
-	moves: ["MoveBrowser.svelte"],
+	moves: ["MoveTable.svelte", "MoveTabs.svelte"],
 	paired: ["DetailScreen.svelte"],
 	capture: ["DetailScreen.svelte", "Ring.svelte", "GenderRing.svelte"],
 	evo: ["EvolutionChain.svelte"],

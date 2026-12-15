@@ -371,12 +371,14 @@
 				loadEvolutionChain={(id) => repository.getScopedEvolutionChain(id)}
 				loadLearnset={(id) => repository.getLearnset(id)}
 				loadMoveDetail={(name) => repository.getMoveDetails(name)}
+				loadMoveDetails={(names, onResult) => repository.getMoveDetailsForMoves(names, onResult)}
 				enabledGenerations={settings.enabledGenerations}
 				loading={view.progress.loaded < view.progress.total}
 				retrying={view.retrying}
 				onRetry={retryFailed}
 				onOpenSettings={openSettings}
 				useTypeIcons={settings.useTypeIcons}
+				useCategoryIcons={settings.useCategoryIcons}
 				phone={pane.band === "phone"}
 				openPath={screen === "team" ? teamPath : null}
 				onOpenTeam={openTeam}

@@ -24,7 +24,11 @@ export function pokemonNameText(row: { name: string; formLabel: string | null })
 // A run of hyphens is one break: a PokeAPI slug can double one, and the
 // empty word between them has no letter to capitalize.
 export function formatItemName(name: string): string {
-	return name.split(/-+/).map((word) => word[0].toUpperCase() + word.slice(1)).join(" ");
+	return name
+		.split(/-+/)
+		.filter((word) => word !== "")
+		.map((word) => word[0].toUpperCase() + word.slice(1))
+		.join(" ");
 }
 
 // National Dex number as shown everywhere ("007", "1025"): zero-padded to 3

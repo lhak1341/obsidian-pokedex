@@ -7,8 +7,10 @@ import {
 	teamFolderPath,
 	labelTeams,
 	readTeamNote,
+	addTeamMemberMove,
 	removeTeamMemberMove,
 	replaceTeamMember,
+	replaceTeamMemberMove,
 	setTeamGame,
 	setTeamGeneration,
 	teamGame,
@@ -411,5 +413,82 @@ describe("removeTeamMemberMove", () => {
 		expect(() => removeTeamMemberMove(fm, 0, "eevee", "surf")).toThrow("slot 1 has changed since it was shown");
 		expect(() => removeTeamMemberMove(fm, 0, "mew", "fly")).toThrow("mew no longer has fly");
 		expect(fm.members).toEqual([{ name: "mew", moves: ["surf"] }]);
+	});
+});
+
+describe("addTeamMemberMove", () => {
+	it("turns a bare name into a map holding the move, touching nothing else", () => {
+		const fm: Record<string, unknown> = { pokedex: "team", tags: ["x"], members: ["eevee", " Pikachu "] };
+		addTeamMemberMove(fm, 1, "pikachu", "thunderbolt");
+		expect(fm).toEqual({ pokedex: "team", tags: ["x"], members: ["eevee", { name: " Pikachu ", moves: ["thunderbolt"] }] });
+	});
+
+	it("appends to a map's moves, keeping its other keys and moves as written", () => {
+		const fm: Record<string, unknown> = { members: [null, { name: "gengar", ability: "levitate", moves: ["Shadow-Ball", null], nickname: "Boo" }] };
+		addTeamMemberMove(fm, 0, "gengar", "hypnosis");
+		expect(fm.members).toEqual([null, { name: "gengar", ability: "levitate", moves: ["Shadow-Ball", null, "hypnosis"], nickname: "Boo" }]);
+	});
+
+	it("starts the moves of a map that has none", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "gengar", item: "leftovers" }, { name: "mew", moves: null }] };
+		addTeamMemberMove(fm, 0, "gengar", "hypnosis");
+		addTeamMemberMove(fm, 1, "mew", "surf");
+		expect(fm.members).toEqual([{ name: "gengar", item: "leftovers", moves: ["hypnosis"] }, { name: "mew", moves: ["surf"] }]);
+	});
+
+	it("stops at four moves, counted as read (an empty entry isn't one)", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "mew", moves: ["surf", "", "fly", "psychic"] }] };
+		addTeamMemberMove(fm, 0, "mew", "recover");
+		const full = { name: "mew", moves: ["surf", "", "fly", "psychic", "recover"] };
+		expect(fm.members).toEqual([full]);
+		expect(() => addTeamMemberMove(fm, 0, "mew", "transform")).toThrow("mew already has 4 moves");
+		expect(fm.members).toEqual([full]);
+	});
+
+	it("refuses a move the member already has, or a slot that has changed", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "mew", moves: [" Surf "] }, "eevee"] };
+		expect(() => addTeamMemberMove(fm, 0, "mew", "surf")).toThrow("mew already has surf");
+		expect(() => addTeamMemberMove(fm, 1, "pikachu", "surf")).toThrow("slot 2 has changed since it was shown");
+		expect(fm.members).toEqual([{ name: "mew", moves: [" Surf "] }, "eevee"]);
+	});
+
+	it("never replaces moves that aren't a list", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "mew", moves: "surf" }] };
+		expect(() => addTeamMemberMove(fm, 0, "mew", "fly")).toThrow("Entry 1: moves isn't a list");
+		expect(fm.members).toEqual([{ name: "mew", moves: "surf" }]);
+	});
+});
+
+describe("replaceTeamMemberMove", () => {
+	it("replaces the move in its place, keeping every other move and key", () => {
+		const fm: Record<string, unknown> = {
+			pokedex: "team",
+			members: ["eevee", { name: "gengar", ability: "levitate", moves: ["Shadow-Ball", "hypnosis", "curse"], nickname: "Boo" }],
+		};
+		replaceTeamMemberMove(fm, 1, "gengar", "hypnosis", "sludge-bomb");
+		expect(fm).toEqual({
+			pokedex: "team",
+			members: ["eevee", { name: "gengar", ability: "levitate", moves: ["Shadow-Ball", "sludge-bomb", "curse"], nickname: "Boo" }],
+		});
+	});
+
+	it("replaces one copy of a move written twice", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "mew", moves: ["surf", "fly", "surf"] }] };
+		replaceTeamMemberMove(fm, 0, "mew", "surf", "psychic");
+		expect(fm.members).toEqual([{ name: "mew", moves: ["psychic", "fly", "surf"] }]);
+	});
+
+	it("works on a member already over four moves", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "mew", moves: ["a", "b", "c", "d", "e"] }] };
+		replaceTeamMemberMove(fm, 0, "mew", "e", "surf");
+		expect(fm.members).toEqual([{ name: "mew", moves: ["a", "b", "c", "d", "surf"] }]);
+	});
+
+	it("refuses when the move is gone, the new one is already there, or the slot has changed", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "mew", moves: ["surf", "fly"] }] };
+		expect(() => replaceTeamMemberMove(fm, 0, "mew", "psychic", "recover")).toThrow("mew no longer has psychic");
+		expect(() => replaceTeamMemberMove(fm, 0, "mew", "surf", "fly")).toThrow("mew already has fly");
+		expect(() => replaceTeamMemberMove(fm, 0, "eevee", "surf", "recover")).toThrow("slot 1 has changed since it was shown");
+		expect(fm.members).toEqual([{ name: "mew", moves: ["surf", "fly"] }]);
 	});
 });

@@ -5,13 +5,16 @@
 	import { GENERATIONS, TYPE_COLORS } from "../../data/constants";
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
 	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
-	import { formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
+	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
 	import { describeTeamWarning, labelTeams, MOVE_SLOTS, type TeamNote, teamGames } from "../../utils/teamNote";
 	import { analyseTeam, formatMultiplier, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
 	import { indexRowsByPokemonName } from "../../utils/teamRoster";
 	import { teamScreenOutcome } from "../DetailNavigationState";
+	import { provideScreenRoot } from "../domPosition";
 	import type { TeamSource } from "../VaultTeams";
+	import { getScroller } from "../viewportWatch";
 	import TypeBadge from "./TypeBadge.svelte";
+	import TeamMovePicker from "./TeamMovePicker.svelte";
 	import TeamQuickAdd from "./TeamQuickAdd.svelte";
 
 	// The Team list and one open Team (CONTEXT.md). Each is a View history
@@ -20,7 +23,8 @@
 	// Nothing here reads Active Gen: a team's typing and type chart are its own
 	// generation's (utils/teamAnalysis.ts).
 	let {
-		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons, phone, openPath,
+		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons,
+		useCategoryIcons, phone, openPath,
 		onOpenTeam, onBackToTeams, onBackToTable,
 	}: {
 		teams: TeamSource;
@@ -36,6 +40,9 @@
 		// One move's cached details (the repository's getMoveDetails), rejecting
 		// when it can't load.
 		loadMoveDetail: (name: string) => Promise<MoveDetail>;
+		// A whole learnset's details for the move picker, each reported as it
+		// loads (the repository's getMoveDetailsForMoves); a failure is skipped.
+		loadMoveDetails: (names: string[], onResult: (name: string, detail: MoveDetail) => void) => Promise<void>;
 		enabledGenerations: readonly number[];
 		// The browse load is still streaming rows in: a member with no row yet
 		// is loading, not failed.
@@ -46,6 +53,7 @@
 		// Opens the plugin's settings tab, where generations are turned on.
 		onOpenSettings: () => void;
 		useTypeIcons: boolean;
+		useCategoryIcons: boolean;
 		phone: boolean;
 		// The team record's path, or null on the team-list record.
 		openPath: string | null;
@@ -53,6 +61,10 @@
 		onBackToTeams: () => void;
 		onBackToTable: () => void;
 	} = $props();
+
+	// The move picker's Info popovers are placed against the screen.
+	let rootEl = $state<HTMLElement>();
+	provideScreenRoot(() => rootEl);
 
 	// $state.raw: only ever reassigned, from a fresh read after a vault change.
 	let teamNotes = $state.raw<TeamNote[]>(untrack(() => teams.list()));
@@ -78,6 +90,18 @@
 	const learnsets = new SvelteMap<string, MoveEntry[]>();
 	// Only read untracked (the effect below), so being reactive costs nothing.
 	const askedLearnsets = new SvelteSet<string>();
+	// Learnsets that couldn't load: the move picker says so, and asks again
+	// when it next opens. Nothing else retries them.
+	const failedLearnsets = new SvelteSet<string>();
+	function requestLearnset(row: PokedexTableRow) {
+		if (askedLearnsets.has(row.pokemonName)) return;
+		askedLearnsets.add(row.pokemonName);
+		failedLearnsets.delete(row.pokemonName);
+		void loadLearnset(row.id).then((learnset) => {
+			if (learnset) learnsets.set(row.pokemonName, learnset);
+			else failedLearnsets.add(row.pokemonName);
+		});
+	}
 	const teamView = $derived(
 		open ? analyseTeam(open.team, { rows: rowsByName, enabledGenerations, moveDetails, learnsets }) : null,
 	);
@@ -102,13 +126,7 @@
 				if (moveDetails.has(name) || pendingMoves.has(name)) continue;
 				requestMove(name);
 			}
-			for (const row of withMoves) {
-				if (askedLearnsets.has(row.pokemonName)) continue;
-				askedLearnsets.add(row.pokemonName);
-				void loadLearnset(row.id).then((learnset) => {
-					if (learnset) learnsets.set(row.pokemonName, learnset);
-				});
-			}
+			for (const row of withMoves) requestLearnset(row);
 		});
 	});
 	// Members whose fetch failed, and moves whose details failed: one Retry
@@ -165,16 +183,9 @@
 		return (team.generation !== null ? teamGames(team.generation).find((g) => g.key === game)?.label : undefined) ?? game ?? "";
 	}
 
-	// A PokeAPI move name as text no CSS capitalizes (a warning, a menu). A
-	// run of hyphens is one break (src/view/CLAUDE.md); not formatItemName,
-	// which throws on an empty word, and this name is hand-written.
-	function moveText(name: string): string {
-		return name
-			.split(/-+/)
-			.filter((word) => word !== "")
-			.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-			.join(" ");
-	}
+	// A PokeAPI move name as text no CSS capitalizes (a warning, a menu). The
+	// name is hand-written, so formatItemName skips empty words.
+	const moveText = formatItemName;
 
 	// "+" for each slot past the member's moves, up to four.
 	function emptySlots(member: TeamMemberState): number[] {
@@ -190,9 +201,16 @@
 	}
 
 	// A filled slot's menu, under the chip; on a phone Obsidian's bottom sheet.
-	// Replace comes with the move picker.
 	function openMoveMenu(anchor: HTMLElement, team: TeamNote, member: TeamMemberState, move: MemberMove) {
 		const menu = new Menu();
+		if (canPickMoves(team, member)) {
+			menu.addItem((item) =>
+				item
+					.setTitle(`Replace ${moveText(move.name)}`)
+					.setIcon("replace")
+					.onClick(() => openPicker(team, member, move.name)),
+			);
+		}
 		menu.addItem((item) =>
 			item
 				.setTitle(`Remove ${moveText(move.name)}`)
@@ -206,6 +224,108 @@
 		const rect = anchor.getBoundingClientRect();
 		menu.showAtPosition({ x: rect.left, y: rect.bottom }, anchor.ownerDocument);
 	}
+
+	// The move picker (TeamMovePicker): one member's, adding to an empty slot
+	// (`replacing` null) or replacing one move. Not a View history entry. It
+	// closes when its member leaves that slot, when the replaced move is gone
+	// (a replace landed), or when an add fills the fourth slot.
+	interface PickerTarget {
+		path: string;
+		slot: number;
+		name: string;
+		replacing: string | null;
+	}
+	let picker = $state<PickerTarget | null>(null);
+	const pickerMember = $derived(picker && open?.team.path === picker.path ? roster[picker.slot] : undefined);
+	$effect(() => {
+		if (!picker) return;
+		const member = pickerMember;
+		const done =
+			!member ||
+			member.name !== picker.name ||
+			(picker.replacing !== null ? !member.moveNames.includes(picker.replacing) : member.moves.length >= MOVE_SLOTS);
+		if (done) picker = null;
+	});
+	const pickerLearnset = $derived.by(() => {
+		const row = pickerMember?.row;
+		if (!row) return undefined;
+		return learnsets.get(row.pokemonName) ?? (failedLearnsets.has(row.pokemonName) ? null : undefined);
+	});
+	// Moves picked and not yet written: not pickable twice meanwhile.
+	const writingMoves = new SvelteSet<string>();
+
+	// Moves are picked in a game the cached learnsets hold: none on Gens 1-2.
+	function canPickMoves(team: TeamNote, member: TeamMemberState): boolean {
+		return member.row !== null && team.generation !== null && teamGames(team.generation).length > 0;
+	}
+
+	function openPicker(team: TeamNote, member: TeamMemberState, replacing: string | null) {
+		const row = member.row;
+		if (!row) return;
+		// A learnset that failed before is asked for again.
+		if (failedLearnsets.has(row.pokemonName)) askedLearnsets.delete(row.pokemonName);
+		requestLearnset(row);
+		picker = { path: team.path, slot: member.slot, name: member.name, replacing };
+	}
+
+	// Every move the picker lists, its details asked for once in a batch (the
+	// repository's concurrency): the type column, the type filter and the
+	// Info popovers read them. A failure stays missing ("…"), asked again when
+	// the picker next shows it.
+	const pickerPending = new SvelteSet<string>();
+	$effect(() => {
+		const learnset = pickerLearnset;
+		const game = teamView?.game ?? null;
+		if (!learnset || game === null) return;
+		const names = [...new Set(learnset.filter((m) => m.versionGroup === game).map((m) => m.name))];
+		untrack(() => {
+			const wanted = names.filter((name) => !moveDetails.has(name) && !pickerPending.has(name));
+			if (wanted.length === 0) return;
+			for (const name of wanted) pickerPending.add(name);
+			void loadMoveDetails(wanted, (name, detail) => moveDetails.set(name, detail)).finally(() => {
+				for (const name of wanted) pickerPending.delete(name);
+			});
+		});
+	});
+
+	function pickMove(move: string) {
+		const target = picker;
+		if (!target) return;
+		writingMoves.add(move);
+		const write =
+			target.replacing === null
+				? teams.addMove(target.path, target.slot, target.name, move)
+				: teams.replaceMove(target.path, target.slot, target.name, target.replacing, move);
+		write
+			.catch((error: unknown) => {
+				new Notice(`Couldn't ${target.replacing === null ? "add" : "swap in"} ${moveText(move)}: ${error instanceof Error ? error.message : String(error)}`);
+			})
+			.finally(() => writingMoves.delete(move));
+	}
+
+	// At phone width the picker is the whole screen (a full-screen sheet): it
+	// opens at the top, and closing it puts the team back where it was.
+	const scrollerOf = getScroller();
+	let savedScroll: number | null = null;
+	$effect(() => {
+		const sheetOpen = picker !== null && phone;
+		untrack(() => {
+			const scroller = scrollerOf();
+			if (!scroller) return;
+			if (sheetOpen && savedScroll === null) {
+				savedScroll = scroller.scrollTop;
+				scroller.scrollTop = 0;
+			} else if (!sheetOpen && savedScroll !== null) {
+				scroller.scrollTop = savedScroll;
+				savedScroll = null;
+			}
+		});
+	});
+	// Wide, it opens under the roster: brought into view.
+	let pickerEl = $state<HTMLElement>();
+	$effect(() => {
+		if (pickerEl && !phone) pickerEl.scrollIntoView({ block: "nearest" });
+	});
 
 	// Quick-add's select: the row's canonical PokeAPI name, at the end. The
 	// note's re-read draws the new card.
@@ -440,7 +560,17 @@
 								>{moveText(move.name)}</button>
 							{/each}
 							{#each emptySlots(member) as i (i)}
-								<span class="move-chip empty" title="Empty move slot">+</span>
+								{#if canPickMoves(team, member)}
+									<button
+										type="button"
+										class="move-chip empty"
+										title="Add a move"
+										aria-label={`Add a move to ${memberText(member)}`}
+										onclick={() => openPicker(team, member, null)}
+									>+</button>
+								{:else}
+									<span class="move-chip empty" title="Empty move slot">+</span>
+								{/if}
 							{/each}
 						</div>
 						{#if member.uncounted === "later-generation" && team.generation !== null}
@@ -470,16 +600,21 @@
 				{/each}
 			</ol>
 		{/if}
+		{#if !phone}
+			{@render movePicker(team)}
+		{/if}
 		{#if teamView?.analysis}
 			{@render analysis(teamView.analysis)}
 		{/if}
 	</section>
 {/snippet}
 
-<div class="team-screen" class:phone>
+<div class="team-screen" class:phone bind:this={rootEl}>
 	{#if phone}
 		{#if openPath === null}
 			{@render teamList()}
+		{:else if open && picker}
+			{@render movePicker(open.team)}
 		{:else if open}
 			{@render openTeam(open.team, open.label)}
 		{:else}
@@ -498,6 +633,32 @@
 		{/if}
 	{/if}
 </div>
+
+<!-- A member's move picker: under the roster when wide, the whole screen at
+phone width. Keyed by what it picks for, so a new target opens fresh. -->
+{#snippet movePicker(team: TeamNote)}
+	{#if picker && pickerMember && team.generation !== null && teamView?.game}
+		{#key `${picker.slot}:${picker.replacing}`}
+			<div class="picker-slot" bind:this={pickerEl}>
+				<TeamMovePicker
+					memberLabel={memberText(pickerMember)}
+					gameLabel={gameLabel(team, teamView.game)}
+					game={teamView.game}
+					generation={team.generation}
+					learnset={pickerLearnset}
+					{moveDetails}
+					taken={[...pickerMember.moveNames, ...writingMoves]}
+					replacing={picker.replacing}
+					{useTypeIcons}
+					{useCategoryIcons}
+					sheet={phone}
+					onPick={pickMove}
+					onClose={() => (picker = null)}
+				/>
+			</div>
+		{/key}
+	{/if}
+{/snippet}
 
 <!-- A member's evolution line: its pre-evolutions, itself (ringed) and the
 stages after it up to a branch, then "+N" for the line's other branches. A
@@ -653,6 +814,8 @@ here: its record already moved to the new path (TeamRenames). -->
 
 <style>
 	.team-screen {
+		/* The Info popovers' positioning root (provideScreenRoot). */
+		position: relative;
 		display: grid;
 		grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
 		gap: var(--lk-space-5);
@@ -951,6 +1114,13 @@ here: its record already moved to the new path (TeamRenames). -->
 		border-style: dashed;
 		color: var(--lk-text-muted);
 		cursor: default;
+	}
+	/* "+" opens the move picker where moves can be picked. */
+	button.move-chip.empty {
+		cursor: pointer;
+	}
+	.picker-slot {
+		width: 100%;
 	}
 	.team-analysis {
 		display: flex;
