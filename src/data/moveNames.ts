@@ -1,35 +1,27 @@
 import { closestName } from "../utils/typoMatch";
 import { itemKey } from "./holdableItems";
 import movesData from "./moveNames.json";
+import { type NamedRecord, nameLookup, type NameTable } from "./nameTable";
 
 // Every move a Team member's hand-written move can name (CONTEXT.md "Team
-// member"), by its PokeAPI name, from scripts/generate-move-names.ts (which
+// member"), by its PokeAPI name, from scripts/generate-move-ability-names.ts (which
 // says which moves, and where the old names come from). Committed rather than
 // fetched, so a hand-written move is matched, and shown by its English name,
 // offline. generationTables.test.ts checks its shape and keys.
 
 // name -> [its English name, then any old names a past game printed].
-export type MoveNameTable = Record<string, [label: string, ...oldNames: string[]]>;
+export type MoveNameTable = NameTable;
 
 // JSON imports type tuples as string[]; generationTables.test.ts checks the
 // shape.
 export const MOVE_NAMES: Readonly<MoveNameTable> = movesData as unknown as MoveNameTable;
 
-export interface MoveName {
-	// The PokeAPI move name: what details, learnsets and the pickers use.
-	name: string;
-	// The English name, as every chip, title and warning shows it.
-	label: string;
-}
+export type MoveName = NamedRecord;
+
+const lookup = nameLookup(MOVE_NAMES);
 
 // A move by its PokeAPI name, or null for one not in the table.
-export function moveName(name: string): MoveName | null {
-	const entry = Object.prototype.hasOwnProperty.call(MOVE_NAMES, name) ? MOVE_NAMES[name] : undefined;
-	if (!entry) return null;
-	return { name, label: entry[0] };
-}
-
-let byKey: Map<string, string> | null = null;
+export const moveName: (name: string) => MoveName | null = lookup.named;
 
 // A move as a note may write it: its PokeAPI name, or any spelling whose
 // letters and digits equal its PokeAPI name's, English name's or an old
@@ -37,15 +29,7 @@ let byKey: Map<string, string> | null = null;
 // "SolarBeam" `solar-beam`). The same key as the held items'
 // (findHoldableItem). null for one the table doesn't know: misspelt, a
 // Z-move copy or shadow move, or newer than the table.
-export function findMove(written: string): MoveName | null {
-	const exact = moveName(written);
-	if (exact) return exact;
-	byKey ??= new Map(
-		Object.entries(MOVE_NAMES).flatMap(([name, written]) => [name, ...written].map((text): [string, string] => [itemKey(text), name])),
-	);
-	const name = byKey.get(itemKey(written));
-	return name === undefined ? null : moveName(name);
-}
+export const findMove: (written: string) => MoveName | null = lookup.find;
 
 // What two spellings of one move are compared by: the matched PokeAPI name,
 // else the move as given (a slug the table doesn't know, compared as written).

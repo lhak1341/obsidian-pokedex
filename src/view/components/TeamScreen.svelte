@@ -3,6 +3,7 @@
 	import { onMount, tick, untrack } from "svelte";
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import { FIRST_CATEGORY_GEN, GENERATIONS } from "../../data/constants";
+	import { abilityName } from "../../data/abilityNames";
 	import { HELD_ITEMS_FROM_GEN } from "../../data/holdableItems";
 	import { moveKey, moveName, type MoveName } from "../../data/moveNames";
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
@@ -173,7 +174,7 @@
 	const illegalMoves = $derived(roster.flatMap((m) => m.moves.filter((move) => move.illegal).map((move) => ({ member: m, move }))));
 	// Hand-written abilities the species can't have in the team's generation:
 	// kept, counted, and named in the warnings row the same way.
-	const illegalAbilities = $derived(roster.flatMap((m) => (m.ability?.illegal ? [{ member: m, ability: m.ability.name }] : [])));
+	const illegalAbilities = $derived(roster.flatMap((m) => (m.ability?.illegal ? [{ member: m, ability: m.ability.label }] : [])));
 	// Hand-written items that aren't held items, or not yet in the team's
 	// generation: kept, and named in the warnings row the same way.
 	const illegalItems = $derived(roster.flatMap((m) => (m.item?.illegal ? [{ member: m, item: m.item }] : [])));
@@ -356,7 +357,7 @@
 	function abilityTitle(member: TeamMemberState, team: TeamNote): string {
 		const ability = member.ability;
 		if (!ability) return "Choose an ability";
-		const name = formatItemName(ability.name);
+		const name = ability.label;
 		if (ability.illegal) return `${name} · ${memberText(member)} can't have it in Gen ${team.generation ?? ""}`;
 		return ability.written ? name : `${name} · its only ability in Gen ${team.generation ?? ""}`;
 	}
@@ -381,7 +382,7 @@
 	function writeAbility(team: TeamNote, member: TeamMemberState, ability: string | null) {
 		abilityPicker = null;
 		teams.setAbility(team.path, member.slot, member.name, ability).catch((error: unknown) => {
-			const what = ability === null ? "remove the ability" : `set ${formatItemName(ability)}`;
+			const what = ability === null ? "remove the ability" : `set ${abilityName(ability)?.label ?? formatItemName(ability)}`;
 			new Notice(`Couldn't ${what}: ${error instanceof Error ? error.message : String(error)}`);
 		});
 	}
@@ -778,7 +779,7 @@
 				{/each}
 				{#each illegalAbilities as { member, ability }, i (i)}
 					<li class="lk-chip lk-chip--warning">
-						{memberText(member)} can't have {formatItemName(ability)} in Gen {team.generation}
+						{memberText(member)} can't have {ability} in Gen {team.generation}
 					</li>
 				{/each}
 				{#each illegalItems as { member, item }, i (i)}
@@ -873,7 +874,7 @@
 									title={abilityTitle(member, team)}
 									aria-label={`Ability: ${abilityTitle(member, team)}`}
 									onclick={() => toggleAbilityPicker(team, member)}
-								><span class="cell-label">Ability</span><span class="cell-value">{member.ability ? formatItemName(member.ability.name) : "Choose"}</span></button>
+								><span class="cell-label">Ability</span><span class="cell-value">{member.ability ? member.ability.label : "Choose"}</span></button>
 							{/if}
 						{/if}
 						{#if showsItem(team) && (member.item || member.uncounted !== "unknown")}
@@ -932,7 +933,7 @@
 								memberLabel={memberText(member)}
 								generation={team.generation}
 								options={member.abilityOptions}
-								current={member.ability?.written ? member.ability.name : null}
+								current={member.ability?.written ? member.ability.key : null}
 								getDescription={loadAbilityDescription}
 								onPick={(ability) => writeAbility(team, member, ability)}
 								onRemove={() => writeAbility(team, member, null)}

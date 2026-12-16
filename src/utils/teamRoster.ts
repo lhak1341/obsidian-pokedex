@@ -15,7 +15,8 @@ export interface RosterMember {
 	name: string;
 	// Its moves as the note has them (PokeAPI names), [] when none is set.
 	moveNames: string[];
-	// Its ability as the note has it (a PokeAPI name), null when none is set.
+	// Its ability as read (readTeamNote's slug), null when none is set;
+	// matched against the ability names table by teamAnalysis.
 	abilityName: string | null;
 	// Its held item as the note has it (a PokeAPI name), null when none is set.
 	itemName: string | null;

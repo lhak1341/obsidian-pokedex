@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GENERATIONS } from "../data/constants";
+import { abilityName } from "../data/abilityNames";
 import { holdableItem } from "../data/holdableItems";
 import { makeRegionalFormRow, makeRow } from "../data/__fixtures__/rows";
 import type { MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
@@ -555,8 +556,8 @@ describe("analyseTeam: abilities on defence", () => {
 		expect(defence(["gengar"], 6, "ground")).toBe(0);
 		expect(defence(["gengar"], 7, "ground")).toBe(2);
 		const at = (generation: number) => analyse(["gengar"], generation).members[0]?.ability;
-		expect(at(3)).toEqual({ name: "levitate", written: false, illegal: false });
-		expect(at(7)).toEqual({ name: "cursed-body", written: false, illegal: false });
+		expect(at(3)).toEqual({ name: "levitate", known: abilityName("levitate"), key: "levitate", label: "Levitate", written: false, illegal: false });
+		expect(at(7)).toEqual({ name: "cursed-body", known: abilityName("cursed-body"), key: "cursed-body", label: "Cursed Body", written: false, illegal: false });
 	});
 
 	it("assumes nothing for a species with a choice of abilities", () => {
@@ -593,9 +594,38 @@ describe("analyseTeam: abilities on defence", () => {
 
 	it("keeps, flags and still counts an ability the species can't have", () => {
 		const team = [withAbility("gengar", "levitate")];
-		expect(analyse(team, 7).members[0]?.ability).toEqual({ name: "levitate", written: true, illegal: true });
+		expect(analyse(team, 7).members[0]?.ability).toEqual({ name: "levitate", known: abilityName("levitate"), key: "levitate", label: "Levitate", written: true, illegal: true });
 		expect(defence(team, 7, "ground")).toBe(0);
-		expect(analyse(team, 3).members[0]?.ability).toEqual({ name: "levitate", written: true, illegal: false });
+		expect(analyse(team, 3).members[0]?.ability?.illegal).toBe(false);
+	});
+
+	it("knows a hand-written ability in any spelling of a real one, by its PokeAPI name", () => {
+		// As readTeamNote reads "Thick-Fat" and "ThickFat".
+		for (const written of ["Thick-Fat", "ThickFat"]) {
+			const team = [withAbility("snorlax", written)];
+			expect(analyse(team, 4).members[0]?.ability).toEqual({
+				name: written,
+				known: abilityName("thick-fat"),
+				key: "thick-fat",
+				label: "Thick Fat",
+				written: true,
+				illegal: false,
+			});
+			// Counted on defence: Thick Fat halves Fire and Ice.
+			expect(defence(team, 4, "fire")).toBe(0.5);
+			expect(defence(team, 4, "ice")).toBe(0.5);
+		}
+		// Levitate's Ground immunity, written the way the game prints it.
+		expect(defence([withAbility("gengar", "Levitate")], 3, "ground")).toBe(0);
+		// Legality by its PokeAPI name too: Gengar has Levitate in Gen 3, not Gen 7.
+		expect(analyse([withAbility("gengar", "LEVITATE")], 3).members[0]?.ability?.illegal).toBe(false);
+		expect(analyse([withAbility("gengar", "LEVITATE")], 7).members[0]?.ability?.illegal).toBe(true);
+	});
+
+	it("keeps today's reading of an ability the table doesn't know", () => {
+		const ability = analyse([withAbility("snorlax", "thick-fatt")], 4).members[0]?.ability;
+		expect(ability).toEqual({ name: "thick-fatt", known: null, key: "thick-fatt", label: "Thick Fatt", written: true, illegal: true });
+		expect(defence([withAbility("snorlax", "thick-fatt")], 4, "fire")).toBe(1);
 	});
 
 	it("ignores an ability on a Gen 1-2 team, which had none", () => {
@@ -621,7 +651,7 @@ describe("analyseTeam: abilities on defence", () => {
 
 	it("doesn't flag an ability before the member's row has loaded", () => {
 		const view = analyse([withAbility("gengar", "levitate")], 7, []);
-		expect(view.members[0]?.ability).toEqual({ name: "levitate", written: true, illegal: false });
+		expect(view.members[0]?.ability?.illegal).toBe(false);
 	});
 });
 

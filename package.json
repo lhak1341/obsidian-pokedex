@@ -21,7 +21,7 @@
 		"verify:release": "bun run scripts/verify-release.mjs",
 		"generate:pokemon-names": "bun scripts/generate-pokemon-names.ts",
 		"generate:holdable-items": "bun scripts/generate-holdable-items.ts",
-		"generate:move-names": "bun scripts/generate-move-names.ts"
+		"generate:move-ability-names": "bun scripts/generate-move-ability-names.ts"
 	},
 	"devDependencies": {
 		"@types/node": "^26.2.0",

@@ -1,5 +1,6 @@
 import type { TypeName } from "../data/constants";
 import { knownGeneration, POKEMON_NAMES } from "../data/pokemonNames";
+import { type AbilityName, findAbility } from "../data/abilityNames";
 import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbilities";
 import { findHoldableItem, HELD_ITEMS_FROM_GEN, type HoldableItem } from "../data/holdableItems";
 import { closestMove, findMove, moveKey, type MoveName } from "../data/moveNames";
@@ -69,8 +70,19 @@ export interface MemberMove {
 // The ability a member is judged with on defence, as its card's chip shows
 // it.
 export interface MemberAbility {
-	// A PokeAPI ability name.
+	// As read from the note (readTeamNote's slug), or the species' one
+	// ability's PokeAPI name when none is written.
 	name: string;
+	// Its record in the ability names table, matched by any spelling of a
+	// real ability ("Thick-Fat", "ThickFat"), or null for one the table
+	// doesn't know.
+	known: AbilityName | null;
+	// What legality, the defence effect and the picker's chosen option are
+	// keyed by: the matched PokeAPI name, else the name as read.
+	key: string;
+	// What its chip, title and warnings show: the English name, else the name
+	// as read, in words.
+	label: string;
 	// Written in the note; else the species' one ability at the team's
 	// generation, which leaves nothing to pick (Gengar's Levitate in Gen 3).
 	written: boolean;
@@ -203,7 +215,7 @@ export interface TeamView {
 function defendingMultiplier(era: TypeChartEra, attacking: TypeName, member: TeamMemberState, generation: number): number | null {
 	if (!member.types) return null;
 	const product = member.types.reduce((p, type) => p * typeMultiplier(era, attacking, type as TypeName), 1);
-	return member.ability ? applyDefenceEffects(product, attacking, defenceAbilityEffects(member.ability.name, generation)) : product;
+	return member.ability ? applyDefenceEffects(product, attacking, defenceAbilityEffects(member.ability.key, generation)) : product;
 }
 
 // The best a member's attacking types hit a single defending type.
@@ -291,11 +303,18 @@ function memberAbility(member: RosterMember, generation: number | null): Pick<Te
 	const abilityOptions = member.row ? resolveDatedAbilities(member.row.abilitiesAllGens, generation) : [];
 	const names = [...new Set(abilityOptions.map((a) => a.name))];
 	if (member.abilityName !== null) {
-		const illegal = member.row !== null && !names.includes(member.abilityName);
-		return { ability: { name: member.abilityName, written: true, illegal }, abilityOptions };
+		const ability = abilityAsRead(member.abilityName);
+		const illegal = member.row !== null && !names.includes(ability.key);
+		return { ability: { ...ability, written: true, illegal }, abilityOptions };
 	}
 	const only = names.length === 1 ? names[0] : undefined;
-	return { ability: only === undefined ? null : { name: only, written: false, illegal: false }, abilityOptions };
+	return { ability: only === undefined ? null : { ...abilityAsRead(only), written: false, illegal: false }, abilityOptions };
+}
+
+// An ability as read, matched against the ability names table.
+function abilityAsRead(name: string): Pick<MemberAbility, "name" | "known" | "key" | "label"> {
+	const known = findAbility(name);
+	return { name, known, key: known?.name ?? name, label: known?.label ?? formatItemName(name) };
 }
 
 // Needs no row: the items table answers offline.

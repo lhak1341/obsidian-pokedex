@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { abilityName } from "../../data/abilityNames";
 	import type { AbilityEntry } from "../../data/types";
 	import { formatItemName } from "../../utils/pokemonDisplay";
 	import { createInfoDescription } from "../infoDescription.svelte";
@@ -14,8 +15,9 @@
 		memberLabel: string;
 		generation: number;
 		options: readonly AbilityEntry[];
-		// The ability written in the note, or null: offered as Remove, and its
-		// option (if any) shown as chosen.
+		// The ability written in the note, by its matched PokeAPI name
+		// (MemberAbility.key), or null: offered as Remove, and its option (if
+		// any) shown as chosen.
 		current: string | null;
 		getDescription: (name: string) => Promise<string | null>;
 		onPick: (ability: string) => void;
@@ -24,6 +26,9 @@
 	} = $props();
 
 	const popover = createInfoDescription((name) => getDescription(name));
+
+	// An option's English name ("Thick Fat"), as the member's chip shows it.
+	const optionText = (name: string) => abilityName(name)?.label ?? formatItemName(name);
 </script>
 
 <div class="ability-picker" role="group" aria-label={`${memberLabel}'s ability`}>
@@ -40,10 +45,10 @@
 						aria-pressed={option.name === current}
 						onclick={() => onPick(option.name)}
 					>
-						<span class="ability-name">{formatItemName(option.name)}</span>
+						<span class="ability-name">{optionText(option.name)}</span>
 						{#if option.isHidden}<span class="hidden-tag">Hidden</span>{/if}
 					</button>
-					<span class="pkdx-info-target ability-info" aria-label={`About ${formatItemName(option.name)}`} {...popover.target(option.name)}
+					<span class="pkdx-info-target ability-info" aria-label={`About ${optionText(option.name)}`} {...popover.target(option.name)}
 						><Icon name="info" size={14} strokeWidth={2} /></span
 					>
 				</li>

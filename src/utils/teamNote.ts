@@ -122,7 +122,7 @@ function readName(raw: unknown): string | null {
 // it: PokeAPI names have no spaces and no punctuation but hyphens, and one
 // with either never loads, and is never found in a learnset or ability list.
 // Names PokeAPI spells differently (Vise Grip is vice-grip) still miss here:
-// a move is matched by the move names table (isMove, teamAnalysis).
+// a move or ability is matched by its names table (isMove, teamAnalysis).
 function readSlug(raw: unknown): string | null {
 	const name = readName(raw)?.replace(/[^\p{L}\p{N}\s-]/gu, "").trim();
 	return name ? name.replace(/\s+/g, "-") : null;

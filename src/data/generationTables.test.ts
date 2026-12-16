@@ -14,7 +14,9 @@ import {
 	VERSION_TO_GENERATION,
 } from "./constants";
 import { findHoldableItem, HELD_ITEMS_FROM_GEN, HOLDABLE_ITEMS, holdableItemsIn, itemKey } from "./holdableItems";
+import { ABILITY_NAMES, findAbility } from "./abilityNames";
 import { findMove, MOVE_NAMES } from "./moveNames";
+import { SHARED_ABILITY_KEYS } from "./nameTable";
 import { POKEMON_NAMES } from "./pokemonNames";
 import { TYPE_CHART_ERAS, typeChartEra, typeMultiplier } from "./typeChart";
 
@@ -288,5 +290,43 @@ describe("move names table", () => {
 		expect([findMove("kings-shield")?.label, findMove("Hi Jump Kick")?.label]).toEqual(["King’s Shield", "High Jump Kick"]);
 		// A Z-move copy, a generic Z-move's name and a shadow move: none is a move a member can have.
 		expect(["breakneck-blitz--physical", "Breakneck Blitz", "shadow-rush", "Thunderbolx"].map(found)).toEqual([null, null, null, null]);
+	});
+});
+
+describe("ability names table", () => {
+	const entries = Object.entries(ABILITY_NAMES);
+
+	it("gives every ability one English name", () => {
+		// 315 as of 2026-12-16: a big drop means a bad regeneration.
+		expect(entries.length).toBeGreaterThan(300);
+		for (const [name, entry] of entries) {
+			expect(Array.isArray(entry) && entry.length === 1, name).toBe(true);
+			for (const text of entry) expect(typeof text === "string" && text.trim() !== "", `${name}: ${String(text)}`).toBe(true);
+		}
+	});
+
+	it("keys by PokeAPI names of main-series abilities only", () => {
+		for (const [name] of entries) expect(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name), name).toBe(true);
+		// Embody Aspect is kept however few species list it, so a real ability
+		// never reads as a typo.
+		expect(["embody-aspect", "thick-fat", "as-one-glastrier", "as-one-spectrier"].every((name) => name in ABILITY_NAMES)).toBe(true);
+	});
+
+	it("gives no two abilities one key but As One's", () => {
+		const owners = new Map<string, string[]>();
+		for (const [name, written] of entries) {
+			for (const key of new Set([name, ...written].map(itemKey))) owners.set(key, [...(owners.get(key) ?? []), name]);
+		}
+		const shared = Object.fromEntries([...owners].filter(([, names]) => names.length > 1));
+		expect(shared).toEqual(SHARED_ABILITY_KEYS);
+	});
+
+	it("finds an ability by its PokeAPI name or its English name in any spelling, never a bare As One", () => {
+		const found = (written: string) => findAbility(written)?.name ?? null;
+		expect(["Thick-Fat", "Thick Fat", "thickfat", "thick-fat", "Compoundeyes", "as-one-glastrier", "As One Spectrier"].map(found)).toEqual([
+			"thick-fat", "thick-fat", "thick-fat", "thick-fat", "compound-eyes", "as-one-glastrier", "as-one-spectrier",
+		]);
+		expect(findAbility("Thick-Fat")?.label).toBe("Thick Fat");
+		expect(["As One", "as-one", "asone", "Statik"].map(found)).toEqual([null, null, null, null]);
 	});
 });
