@@ -302,6 +302,32 @@ function slotEntry(frontmatter: Record<string, unknown>, slot: number, expected:
 	return { entries, index };
 }
 
+// A member taken out of the note: its entry as written (a bare name or a map,
+// unknown keys included) and where it stood, so an Undo puts back exactly what
+// was there.
+export interface RemovedMember {
+	index: number;
+	entry: unknown;
+}
+
+// Takes the member in `slot` out of `members`, every other entry staying as
+// written and in order. Returns what restoreTeamMember needs to undo it.
+// Throws, changing nothing, when the slot no longer holds `expected`.
+export function removeTeamMember(frontmatter: Record<string, unknown>, slot: number, expected: string): RemovedMember {
+	const { entries, index } = slotEntry(frontmatter, slot, expected);
+	frontmatter.members = entries.filter((_, i) => i !== index);
+	return { index, entry: entries[index] };
+}
+
+// Puts a removed member back where it stood, or at the end when the list has
+// since got shorter. Never replaces anything, so it can't undo a later change.
+export function restoreTeamMember(frontmatter: Record<string, unknown>, removed: RemovedMember): void {
+	const current = frontmatter.members ?? [];
+	if (!Array.isArray(current)) throw new Error(describeTeamWarning({ kind: "members-not-a-list" }));
+	const entries = current as unknown[];
+	frontmatter.members = [...entries.slice(0, removed.index), removed.entry, ...entries.slice(removed.index)];
+}
+
 const isSet = (value: unknown) => value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0);
 
 const MEMBER_KEYS: ReadonlySet<string> = new Set(["ability", "item", "moves"]);
@@ -417,6 +443,23 @@ export function newTeamPath(folderSetting: string, exists: (path: string) => boo
 	let n = 0;
 	while (exists(pathFor(n))) n++;
 	return pathFor(n);
+}
+
+// What Obsidian refuses in a note's name, or what breaks a [[link]] to it.
+const FORBIDDEN_IN_NAME = /[\\/:*?"<>|#^[\]]/;
+
+// Where a team's note goes when the team is renamed: same folder, new name.
+// `path` itself when the name didn't change. Throws with a message for the
+// user on a name a note can't have, or one that folder already uses.
+export function renamedTeamPath(path: string, name: string, exists: (path: string) => boolean): string {
+	const next = name.trim();
+	if (next === "") throw new Error("a team needs a name");
+	const forbidden = FORBIDDEN_IN_NAME.exec(next);
+	if (forbidden) throw new Error(`a note's name can't contain ${forbidden[0]}`);
+	if (next.startsWith(".")) throw new Error("a note's name can't start with a dot");
+	const to = `${path.slice(0, path.lastIndexOf("/") + 1)}${next}.md`;
+	if (to !== path && exists(to)) throw new Error(`${next} already exists in that folder`);
+	return to;
 }
 
 // A new team's frontmatter, for processFrontMatter on the just-created note:

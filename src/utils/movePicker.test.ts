@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MoveDetail, MoveEntry } from "../data/types";
-import { resolveMovePicker, type MovePickerRow } from "./movePicker";
+import { resolveMovePicker, type MovePickerRow, splitMovePickerRows } from "./movePicker";
 
 // A Team member's move picker (#65): the detail screen's move table for the
 // team's game, with a search across every learn-method tab and a type filter.
@@ -138,5 +138,38 @@ describe("resolveMovePicker", () => {
 		expect(pick({}, [], "emerald", 3).showCategory).toBe(false);
 		expect(pick().columnCount).toBe(7);
 		expect(pick({ method: "egg" }).columnCount).toBe(6);
+	});
+});
+
+describe("splitMovePickerRows", () => {
+	const move = (name: string): MovePickerRow => ({
+		kind: "move",
+		move: { name, learnMethod: "machine", levelLearnedAt: 0, versionGroup: "platinum" },
+		moveIndex: 0,
+		shown: null,
+		taken: false,
+	});
+	const heading = (key: string): MovePickerRow => ({ kind: "method", key, label: key });
+	const read = (tables: MovePickerRow[][]) => tables.map((rows) => rows.map((r) => (r.kind === "move" ? r.move.name : `[${r.kind === "method" ? r.key : ""}]`)));
+
+	it("halves the rows in order, the odd one in the first", () => {
+		expect(read(splitMovePickerRows(["a", "b", "c", "d", "e"].map(move)))).toEqual([["a", "b", "c"], ["d", "e"]]);
+	});
+
+	it("heads a tab's matches again when the split cuts them", () => {
+		expect(read(splitMovePickerRows([heading("machine"), move("a"), move("b"), move("c")]))).toEqual([["[machine]", "a"], ["[machine]", "b", "c"]]);
+	});
+
+	it("never leaves a heading at the foot of the first", () => {
+		expect(read(splitMovePickerRows([heading("level-up"), move("a"), heading("machine"), move("b"), move("c")]))).toEqual([
+			["[level-up]", "a"],
+			["[machine]", "b", "c"],
+		]);
+	});
+
+	it("stays one table when there is nothing to split", () => {
+		expect(read(splitMovePickerRows([]))).toEqual([[]]);
+		expect(read(splitMovePickerRows([move("a")]))).toEqual([["a"]]);
+		expect(read(splitMovePickerRows([heading("machine"), move("a")]))).toEqual([["[machine]", "a"]]);
 	});
 });

@@ -245,6 +245,12 @@
 		onNavigate({ screen: "team", teamPath: path });
 	}
 
+	// The Team screen's "New team": empty, at the Active Gen, which the team
+	// then keeps (CONTEXT.md "Team").
+	function createTeam(): Promise<string> {
+		return teams.createTeam(settings.teamFolder, settings.activeGen, null);
+	}
+
 	function backToTeams() {
 		onNavigate(navState.backToTeams());
 	}
@@ -373,6 +379,7 @@
 				loadMoveDetail={(name) => repository.getMoveDetails(name)}
 				loadAbilityDescription={(name) => repository.getAbilityDescription(name)}
 				loadItemImage={(name) => repository.getItemImage(name)}
+				imagePathOf={(uri) => repository.imagePathOf(uri)}
 				loadMoveDetails={(names, onResult) => repository.getMoveDetailsForMoves(names, onResult)}
 				enabledGenerations={settings.enabledGenerations}
 				loading={view.progress.loaded < view.progress.total}
@@ -384,6 +391,7 @@
 				phone={pane.band === "phone"}
 				openPath={screen === "team" ? teamPath : null}
 				onOpenTeam={openTeam}
+				onCreateTeam={createTeam}
 				onBackToTeams={backToTeams}
 				onBackToTable={backToTable}
 			/>

@@ -8,7 +8,10 @@ import {
 	labelTeams,
 	readTeamNote,
 	addTeamMemberMove,
+	removeTeamMember,
 	removeTeamMemberMove,
+	renamedTeamPath,
+	restoreTeamMember,
 	replaceTeamMember,
 	replaceTeamMemberMove,
 	setTeamMemberAbility,
@@ -279,6 +282,80 @@ describe("replaceTeamMember", () => {
 		const notAList: Record<string, unknown> = { members: "pikachu" };
 		expect(() => replaceTeamMember(notAList, 0, "pikachu", "raichu")).toThrow("members isn't a list");
 		expect(notAList.members).toBe("pikachu");
+	});
+});
+
+describe("removeTeamMember", () => {
+	it("takes out that slot's entry only, order kept", () => {
+		const fm: Record<string, unknown> = { pokedex: "team", generation: 1, members: ["pikachu", "eevee", "pikachu"] };
+		removeTeamMember(fm, 2, "pikachu");
+		expect(fm).toEqual({ pokedex: "team", generation: 1, members: ["pikachu", "eevee"] });
+	});
+
+	it("counts slots as the team reads them: a skipped entry takes none and stays", () => {
+		const fm: Record<string, unknown> = { members: [null, "pikachu", 42, "eevee"] };
+		removeTeamMember(fm, 1, "eevee");
+		expect(fm.members).toEqual([null, "pikachu", 42]);
+	});
+
+	it("leaves an empty list when the last member goes, so the note is still a team", () => {
+		const fm: Record<string, unknown> = { pokedex: "team", generation: 1, members: ["pikachu"] };
+		removeTeamMember(fm, 0, "pikachu");
+		expect(fm.members).toEqual([]);
+		expect(names(read(fm))).toEqual([]);
+	});
+
+	it("refuses when the slot no longer holds the member the card showed", () => {
+		const fm: Record<string, unknown> = { members: ["eevee", "pikachu"] };
+		expect(() => removeTeamMember(fm, 0, "pikachu")).toThrow("slot 1 has changed since it was shown");
+		expect(fm.members).toEqual(["eevee", "pikachu"]);
+	});
+});
+
+describe("restoreTeamMember", () => {
+	it("undoes a removal exactly: same place, every key as written", () => {
+		const members = ["eevee", { name: " Pikachu ", nickname: "Sparky", moves: ["surf"] }, "snorlax"];
+		const fm: Record<string, unknown> = { members };
+		const removed = removeTeamMember(fm, 1, "pikachu");
+		expect(fm.members).toEqual(["eevee", "snorlax"]);
+		restoreTeamMember(fm, removed);
+		expect(fm.members).toEqual(members);
+	});
+
+	it("goes at the end when the list got shorter meanwhile, or is gone", () => {
+		const fm: Record<string, unknown> = { members: ["eevee"] };
+		restoreTeamMember(fm, { index: 4, entry: "pikachu" });
+		expect(fm.members).toEqual(["eevee", "pikachu"]);
+		const empty: Record<string, unknown> = { members: null };
+		restoreTeamMember(empty, { index: 2, entry: "pikachu" });
+		expect(empty.members).toEqual(["pikachu"]);
+	});
+
+	it("never replaces a value that isn't a list", () => {
+		const fm: Record<string, unknown> = { members: "eevee" };
+		expect(() => restoreTeamMember(fm, { index: 0, entry: "pikachu" })).toThrow("members isn't a list");
+		expect(fm.members).toBe("eevee");
+	});
+});
+
+describe("renamedTeamPath", () => {
+	const free = () => false;
+	it("keeps the folder and trims the name", () => {
+		expect(renamedTeamPath("Pokédex teams/New team.md", "  Sinnoh run ", free)).toBe("Pokédex teams/Sinnoh run.md");
+		expect(renamedTeamPath("New team.md", "Rain", free)).toBe("Rain.md");
+	});
+
+	it("is the same path for an unchanged name, though that note exists", () => {
+		expect(renamedTeamPath("Teams/Rain.md", "Rain", () => true)).toBe("Teams/Rain.md");
+	});
+
+	it("refuses a name a note can't have, or one already taken", () => {
+		expect(() => renamedTeamPath("Teams/Rain.md", "  ", free)).toThrow("needs a name");
+		for (const bad of ["a/b", "a\\b", "a:b", "a?b", "a#b", "a[b", "a]b", "a^b", "a|b"]) {
+			expect(() => renamedTeamPath("Teams/Rain.md", bad, free)).toThrow("can't contain");
+		}
+		expect(() => renamedTeamPath("Teams/Rain.md", ".rain", free)).toThrow("start with a dot");
+		expect(() => renamedTeamPath("Teams/Rain.md", "Sun", (p) => p === "Teams/Sun.md")).toThrow("Sun already exists");
 	});
 });
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { MoveDetail, MoveEntry } from "../../data/types";
-	import { resolveMovePicker } from "../../utils/movePicker";
+	import { resolveMovePicker, splitMovePickerRows } from "../../utils/movePicker";
 	import { formatItemName } from "../../utils/pokemonDisplay";
 	import { getScroller, watchSize } from "../viewportWatch";
 	import MoveTable from "./MoveTable.svelte";
@@ -46,6 +46,19 @@
 		learnset ? resolveMovePicker(learnset, game, generation, { method, query, type }, moveDetails, taken) : null,
 	);
 
+	// Two tables side by side from here: each half then holds MoveTable's narrow
+	// form. Its own width, not the leaf's, since the Team list sits beside it.
+	const TWO_TABLES_MIN_WIDTH = 620;
+	let pickerEl = $state<HTMLElement>();
+	let width = $state(0);
+	$effect(() => {
+		const el = pickerEl;
+		if (!el) return;
+		return watchSize(el, () => el.clientWidth, (w) => (width = w));
+	});
+	const wide = $derived(!sheet && width >= TWO_TABLES_MIN_WIDTH);
+	const tables = $derived(view === null ? [] : wide ? splitMovePickerRows(view.rows) : [view.rows]);
+
 	const describe = (name: string) => moveDetails.get(name)?.description;
 
 	// A PokeAPI slug as text no CSS capitalizes (an option, a heading).
@@ -66,7 +79,8 @@
 	});
 </script>
 
-<section class="move-picker" class:sheet aria-label="Move picker">
+<section class="move-picker" class:sheet class:wide bind:this={pickerEl} aria-label="Move picker">
+	<div class="picker-bar">
 	<header class="picker-header">
 		<div class="picker-title">
 			<h3>{replacing ? `Replace ${slugText(replacing)}` : "Add a move"}</h3>
@@ -88,6 +102,7 @@
 			{/each}
 		</select>
 	</div>
+	</div>
 	{#if learnset === undefined}
 		<p class="text-muted">Loading moves...</p>
 	{:else if view === null}
@@ -102,16 +117,20 @@
 		{#if view.rows.length === 0}
 			<p class="text-muted">No moves match.</p>
 		{:else}
-			<MoveTable
-				rows={view.rows}
-				showLevel={view.showLevel}
-				showCategory={view.showCategory}
-				columnCount={view.columnCount}
-				{useTypeIcons}
-				{useCategoryIcons}
-				{describe}
-				onPick={(move) => onPick(move.name)}
-			/>
+			<div class="picker-tables">
+				{#each tables as rows, i (i)}
+					<MoveTable
+						{rows}
+						showLevel={view.showLevel}
+						showCategory={view.showCategory}
+						columnCount={view.columnCount}
+						{useTypeIcons}
+						{useCategoryIcons}
+						{describe}
+						onPick={(move) => onPick(move.name)}
+					/>
+				{/each}
+			</div>
 		{/if}
 		{#if view.untyped > 0}
 			<p class="text-muted untyped">
@@ -178,6 +197,33 @@
 	.picker-search {
 		flex: 1 1 180px;
 		min-width: 0;
+	}
+	/* The sheet's sticky header needs the picker, not this, to stick within. */
+	.move-picker.sheet .picker-bar {
+		display: contents;
+	}
+	/* Wide: title, search, type and Done on one row. */
+	.move-picker.wide .picker-bar {
+		display: flex;
+		align-items: center;
+		gap: var(--lk-space-3);
+		margin-bottom: var(--lk-space-2);
+	}
+	.move-picker.wide .picker-header {
+		display: contents;
+	}
+	.move-picker.wide .picker-controls {
+		flex: 1;
+		margin-bottom: 0;
+	}
+	.move-picker.wide .picker-header > .lk-button {
+		order: 1;
+	}
+	.move-picker.wide .picker-tables {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		align-items: start;
+		gap: var(--lk-space-5);
 	}
 	.picker-list {
 		min-height: var(--pkdx-moves-room, 0);

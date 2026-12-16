@@ -16,6 +16,23 @@ export type MovePickerRow =
 	| { kind: "move"; move: MoveEntry; moveIndex: number; shown: MoveForGame | null; taken: boolean }
 	| { kind: "method"; key: string; label: string };
 
+// A wide picker draws its rows as two tables side by side, read down the
+// first and then the second: half the height, and no gap between a name and
+// its numbers. Split at the middle move. A tab's matches cut in two are headed
+// again in the second table, and a heading never ends the first.
+export function splitMovePickerRows(rows: readonly MovePickerRow[]): MovePickerRow[][] {
+	let at = Math.ceil(rows.length / 2);
+	if (at > 0 && rows[at - 1].kind === "method") at--;
+	const first = rows.slice(0, at);
+	const second = rows.slice(at);
+	if (first.length === 0 || second.length === 0) return [[...rows]];
+	if (second[0].kind === "move") {
+		const headings = first.filter((row) => row.kind === "method");
+		second.unshift(...headings.slice(-1));
+	}
+	return [first, second];
+}
+
 export interface MovePickerView {
 	// The tabs the team's game teaches this member anything by.
 	methodTabs: MoveTab[];

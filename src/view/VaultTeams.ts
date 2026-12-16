@@ -5,9 +5,13 @@ import {
 	appendTeamMember,
 	newTeamPath,
 	readTeamNote,
+	type RemovedMember,
+	removeTeamMember,
 	removeTeamMemberMove,
+	renamedTeamPath,
 	replaceTeamMember,
 	replaceTeamMemberMove,
+	restoreTeamMember,
 	setTeamGame,
 	setTeamMemberAbility,
 	setTeamMemberItem,
@@ -54,13 +58,26 @@ export interface TeamSource {
 	// Rewrites the member in `slot` to a canonical PokeAPI name in place,
 	// rejecting when that slot no longer holds `expected` (replaceTeamMember).
 	replaceMember(path: string, slot: number, expected: string, pokemonName: string): Promise<void>;
+	// Takes the member in `slot` off the team, rejecting when that slot no
+	// longer holds `expected` (removeTeamMember). Resolves what restoreMember
+	// needs to undo it.
+	removeMember(path: string, slot: number, expected: string): Promise<RemovedMember>;
+	// Undoes removeMember (restoreTeamMember).
+	restoreMember(path: string, removed: RemovedMember): Promise<void>;
+	// Renames the note, so the team, in its folder, links to it following.
+	// Rejects with a message for the user on a name a note can't have or a taken
+	// one (renamedTeamPath).
+	renameTeam(path: string, name: string): Promise<void>;
 	// Creates "New team" (numbered on a collision) in the Team folder setting's
 	// folder, made if missing, at `generation` with `pokemonName` as its one
-	// member. Resolves the new note's path.
-	createTeam(folderSetting: string, generation: number, pokemonName: string): Promise<string>;
+	// member, or none (null). Resolves the new note's path once list() has it.
+	createTeam(folderSetting: string, generation: number, pokemonName: string | null): Promise<string>;
 }
 
 const CHANGE_DEBOUNCE_MS = 300;
+// How long createTeam waits for Obsidian to index the new note. Past it the
+// path is handed back anyway: the screen's own re-read then catches up.
+const INDEX_TIMEOUT_MS = 2000;
 
 export class VaultTeams implements TeamSource {
 	constructor(private app: App) {}
@@ -136,7 +153,23 @@ export class VaultTeams implements TeamSource {
 		await this.change(path, (frontmatter) => replaceTeamMember(frontmatter, slot, expected, pokemonName));
 	}
 
-	async createTeam(folderSetting: string, generation: number, pokemonName: string): Promise<string> {
+	async removeMember(path: string, slot: number, expected: string): Promise<RemovedMember> {
+		return this.change(path, (frontmatter) => removeTeamMember(frontmatter, slot, expected));
+	}
+
+	async restoreMember(path: string, removed: RemovedMember): Promise<void> {
+		await this.change(path, (frontmatter) => restoreTeamMember(frontmatter, removed));
+	}
+
+	async renameTeam(path: string, name: string): Promise<void> {
+		const { vault, fileManager } = this.app;
+		const file = vault.getFileByPath(path);
+		if (!file) throw new Error(`No team note at ${path}`);
+		const to = renamedTeamPath(path, name, (p) => vault.getAbstractFileByPath(p) !== null);
+		if (to !== path) await fileManager.renameFile(file, to);
+	}
+
+	async createTeam(folderSetting: string, generation: number, pokemonName: string | null): Promise<string> {
 		const { vault, fileManager } = this.app;
 		const folder = teamFolderPath(folderSetting);
 		if (folder !== "" && !vault.getAbstractFileByPath(folder)) await vault.createFolder(folder);
@@ -144,7 +177,7 @@ export class VaultTeams implements TeamSource {
 		try {
 			await fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
 				startTeam(frontmatter, generation);
-				appendTeamMember(frontmatter, pokemonName);
+				if (pokemonName !== null) appendTeamMember(frontmatter, pokemonName);
 			});
 		} catch (error) {
 			// An empty note that isn't a team would only take the name "New team"
@@ -153,14 +186,38 @@ export class VaultTeams implements TeamSource {
 			await fileManager.trashFile(file);
 			throw error;
 		}
+		await this.indexed(file);
 		return file.path;
+	}
+
+	// Resolves once metadataCache reads `file` as a team. Until then a screen
+	// opened on it would say "no longer a team".
+	private indexed(file: TFile): Promise<void> {
+		if (this.read(file)) return Promise.resolve();
+		const { metadataCache } = this.app;
+		return new Promise((resolve) => {
+			const done = () => {
+				metadataCache.offref(ref);
+				window.clearTimeout(timer);
+				resolve();
+			};
+			const ref = metadataCache.on("changed", (changed) => {
+				if (changed.path === file.path && this.read(file)) done();
+			});
+			const timer = window.setTimeout(done, INDEX_TIMEOUT_MS);
+		});
 	}
 
 	// Every write goes through processFrontMatter, which hands over the note's
 	// frontmatter to change in place: the note body is never touched.
-	private async change(path: string, apply: (frontmatter: Record<string, unknown>) => void): Promise<void> {
+	// Resolves what `apply` returned.
+	private async change<T>(path: string, apply: (frontmatter: Record<string, unknown>) => T): Promise<T> {
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) throw new Error(`No team note at ${path}`);
-		await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => apply(frontmatter));
+		const results: T[] = [];
+		await this.app.fileManager.processFrontMatter(file, (frontmatter: Record<string, unknown>) => {
+			results.push(apply(frontmatter));
+		});
+		return results[results.length - 1];
 	}
 }

@@ -21,6 +21,11 @@
 	let query = $state("");
 	let inputEl: HTMLInputElement | undefined;
 
+	// An empty place on the roster, or Enter in a new team's name, leads here.
+	export function focus(): void {
+		inputEl?.focus();
+	}
+
 	const quickJump = createQuickJumpDropdown({
 		rows: () => rows,
 		query: () => query,
@@ -71,7 +76,6 @@
 	.team-quick-add {
 		position: relative;
 		width: 100%;
-		max-width: 320px;
 	}
 	.team-quick-add-input {
 		width: 100%;

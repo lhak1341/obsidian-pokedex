@@ -1,25 +1,29 @@
 <script lang="ts">
 	import { Menu, Notice } from "obsidian";
-	import { onMount, untrack } from "svelte";
+	import { onMount, tick, untrack } from "svelte";
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
-	import { GENERATIONS, TYPE_COLORS } from "../../data/constants";
+	import { FIRST_CATEGORY_GEN, GENERATIONS } from "../../data/constants";
 	import { HELD_ITEMS_FROM_GEN } from "../../data/holdableItems";
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
 	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
-	import { ABILITIES_FROM_GEN, describeTeamWarning, labelTeams, MOVE_SLOTS, type TeamNote, teamGames } from "../../utils/teamNote";
+	import { ABILITIES_FROM_GEN, describeTeamWarning, labelTeams, MOVE_SLOTS, type RemovedMember, type TeamNote, teamGames } from "../../utils/teamNote";
 	import { analyseTeam, formatMultiplier, type MemberItem, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
 	import { indexRowsByPokemonName } from "../../utils/teamRoster";
 	import { teamScreenOutcome } from "../DetailNavigationState";
 	import { provideScreenRoot } from "../domPosition";
 	import type { TeamSource } from "../VaultTeams";
 	import { getScroller } from "../viewportWatch";
+	import CategoryBadge from "./CategoryBadge.svelte";
+	import Icon from "./Icon.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
 	import TeamAbilityPicker from "./TeamAbilityPicker.svelte";
 	import ItemImage from "./ItemImage.svelte";
 	import TeamItemPicker from "./TeamItemPicker.svelte";
+	import TeamMemberWell from "./TeamMemberWell.svelte";
 	import TeamMovePicker from "./TeamMovePicker.svelte";
 	import TeamQuickAdd from "./TeamQuickAdd.svelte";
+	import TeamTitle from "./TeamTitle.svelte";
 
 	// The Team list and one open Team (CONTEXT.md). Each is a View history
 	// entry (PokedexApp turns the callbacks into records). A wide pane shows the
@@ -27,9 +31,9 @@
 	// Nothing here reads Active Gen: a team's typing and type chart are its own
 	// generation's (utils/teamAnalysis.ts).
 	let {
-		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, loadAbilityDescription, loadItemImage, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons,
+		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, loadAbilityDescription, loadItemImage, imagePathOf, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons,
 		useCategoryIcons, phone, openPath,
-		onOpenTeam, onBackToTeams, onBackToTable,
+		onOpenTeam, onCreateTeam, onBackToTeams, onBackToTable,
 	}: {
 		teams: TeamSource;
 		// The loaded browse rows, unscoped: each member's row is found by its
@@ -53,6 +57,9 @@
 		// A held item's image, by its PokeAPI name, for the item chip and picker
 		// (the repository's getItemImage); rejects when it can't load.
 		loadItemImage: (name: string) => Promise<string>;
+		// A sprite URL's cache path (the repository's imagePathOf), what its
+		// measured box is remembered by.
+		imagePathOf: (uri: string) => string | null;
 		enabledGenerations: readonly number[];
 		// The browse load is still streaming rows in: a member with no row yet
 		// is loading, not failed.
@@ -68,6 +75,9 @@
 		// The team record's path, or null on the team-list record.
 		openPath: string | null;
 		onOpenTeam: (path: string) => void;
+		// Makes an empty team and resolves its note's path (PokedexApp, which
+		// knows the Active Gen it starts at).
+		onCreateTeam: () => Promise<string>;
 		onBackToTeams: () => void;
 		onBackToTable: () => void;
 	} = $props();
@@ -165,6 +175,82 @@
 		}
 	}
 
+	// "New team": an empty team, opened with its name selected. Re-read at once:
+	// the list's own re-read is debounced, and the screen would be blank until it.
+	let creating = $state(false);
+	// The team just made, until its name field is first left.
+	let naming = $state<string | null>(null);
+	function newTeam() {
+		if (creating) return;
+		creating = true;
+		onCreateTeam()
+			.then(
+				(path) => {
+					teamNotes = teams.list();
+					naming = path;
+					onOpenTeam(path);
+				},
+				(error: unknown) => {
+					new Notice(`Couldn't create a team: ${error instanceof Error ? error.message : String(error)}`);
+				},
+			)
+			.finally(() => (creating = false));
+	}
+
+	async function renameTeam(team: TeamNote, name: string) {
+		naming = null;
+		await teams.renameTeam(team.path, name);
+		teamNotes = teams.list();
+	}
+
+	let quickAdd = $state<{ focus: () => void }>();
+	// After a tick: a rename has just remounted what is on screen.
+	function focusQuickAdd() {
+		naming = null;
+		void tick().then(() => quickAdd?.focus());
+	}
+
+	// The note as it was drawn when a member was taken off it. Until the re-read
+	// hands a fresh one, every card's slot is stale and Remove is off: a second
+	// tap would otherwise take the same Pokémon's next copy too.
+	let removingFrom = $state.raw<TeamNote | null>(null);
+	function removeMember(team: TeamNote, member: TeamMemberState) {
+		removingFrom = team;
+		picker = null;
+		itemPicker = null;
+		abilityPicker = null;
+		const name = memberText(member);
+		teams.removeMember(team.path, member.slot, member.name).then(
+			(removed) => noticeRemoved(team, name, removed),
+			(error: unknown) => {
+				removingFrom = null;
+				new Notice(`Couldn't remove ${name}: ${error instanceof Error ? error.message : String(error)}`);
+			},
+		);
+	}
+
+	// Removing is one tap and takes the member's moves, ability and item with
+	// it, so it is undone rather than confirmed.
+	const UNDO_NOTICE_MS = 8000;
+	function noticeRemoved(team: TeamNote, name: string, removed: RemovedMember) {
+		const content = createFragment((fragment) => {
+			fragment.createSpan({ text: `Removed ${name} from ${team.name}. ` });
+			fragment.createEl("button", { text: "Undo" }, (button) => {
+				button.addEventListener("click", () => {
+					teams.restoreMember(team.path, removed).catch((error: unknown) => {
+						new Notice(`Couldn't put ${name} back: ${error instanceof Error ? error.message : String(error)}`);
+					});
+				}, { once: true });
+			});
+		});
+		new Notice(content, UNDO_NOTICE_MS);
+	}
+
+	// A party is six: the places still free, drawn after the members. On a
+	// phone, in one column, only the one to tap.
+	const TEAM_PLACES = 6;
+	const freePlaces = $derived(phone ? Math.min(1, TEAM_PLACES - roster.length) : TEAM_PLACES - roster.length);
+
 	const genLabel = (generation: number) => `Gen ${generation}`;
 
 	// The pill offers the enabled generations, plus the team's own if it is
@@ -203,16 +289,25 @@
 	// name is hand-written, so formatItemName skips empty words.
 	const moveText = formatItemName;
 
-	// "+" for each slot past the member's moves, up to four.
-	function emptySlots(member: TeamMemberState): number[] {
+	// "+" for each slot past the member's moves, up to four; none where moves
+	// can't be picked (Gens 1-2, or before the member's row loads).
+	function emptySlots(team: TeamNote, member: TeamMemberState): number[] {
+		if (!canPickMoves(team, member)) return [];
 		return Array.from({ length: Math.max(0, MOVE_SLOTS - member.moves.length) }, (_, i) => i);
+	}
+
+	// A move has a category of its own from Gen 4; before, its type decided it
+	// (CONTEXT.md "Move category"), so no badge, as in the move table.
+	function showsCategory(team: TeamNote): boolean {
+		return team.generation !== null && team.generation >= FIRST_CATEGORY_GEN;
 	}
 
 	function moveTitle(move: MemberMove, member: TeamMemberState, team: TeamNote): string {
 		const name = moveText(move.name);
 		if (move.status === "failed") return `${name} · couldn't load, not counted`;
 		if (move.status === "loading") return `${name} · loading`;
-		const type = move.shown ? ` · ${move.shown.type}${move.shown.category === "status" ? ", status" : ""}` : "";
+		const category = move.shown && (showsCategory(team) || move.shown.category === "status") ? `, ${move.shown.category}` : "";
+		const type = move.shown ? ` · ${move.shown.type}${category}` : "";
 		return move.illegal ? `${name}${type} · ${memberText(member)} can't learn it in ${gameLabel(team, teamView?.game ?? null)}` : `${name}${type}`;
 	}
 
@@ -515,25 +610,41 @@
 		return member.row ? formatPokemonDisplayName(member.row) : member.name;
 	}
 
+	// The list row's sprites, one per place, null for a free place or a sprite
+	// not there.
 	function sprites(team: TeamNote): (string | null)[] {
-		return team.members.map((member) => rowsByName.get(member.name)?.spriteDataUri ?? null);
+		const drawn = team.members.map((member) => rowsByName.get(member.name)?.spriteDataUri ?? null);
+		return [...drawn, ...Array.from({ length: Math.max(0, TEAM_PLACES - drawn.length) }, () => null)];
 	}
 </script>
+
+{#snippet newTeamButton(primary: boolean)}
+	<button type="button" class="lk-button new-team" class:lk-button--primary={primary} disabled={creating} onclick={newTeam}>
+		<Icon name="plus" size={14} strokeWidth={2.25} />New team
+	</button>
+{/snippet}
+
+{#snippet noTeams()}
+	<div class="lk-empty-state">
+		<p class="lk-empty-state__title">No teams yet</p>
+		<p class="lk-empty-state__description">
+			Start one here, or from a Pokémon's menu in the list. Each team is saved as a note in your vault.
+		</p>
+		<div class="lk-empty-state__action">{@render newTeamButton(true)}</div>
+	</div>
+{/snippet}
 
 {#snippet teamList()}
 	<nav class="team-list" aria-label="Teams">
 		<div class="team-list-header">
 			<button type="button" class="back-button" onclick={onBackToTable}>&larr; Back to list</button>
-			<h2 class="team-list-title">Teams</h2>
+			<div class="team-list-title">
+				<h2>Teams</h2>
+				{#if listed.length > 0}{@render newTeamButton(false)}{/if}
+			</div>
 		</div>
 		{#if listed.length === 0}
-			<div class="lk-empty-state">
-				<p class="lk-empty-state__title">No teams yet</p>
-				<p class="lk-empty-state__description">
-					A note with <code>pokedex: team</code> in its properties is a team: add <code>generation</code> and a
-					<code>members</code> list of Pokémon names.
-				</p>
-			</div>
+			{#if phone}{@render noTeams()}{/if}
 		{:else}
 			<ul>
 				{#each listed as { team, label } (team.path)}
@@ -553,7 +664,7 @@
 									{#if uri}
 										<img src={uri} alt="" class="mini-sprite" />
 									{:else}
-										<span class="mini-sprite empty"></span>
+										<span class="mini-sprite empty"><i></i></span>
 									{/if}
 								{/each}
 							</span>
@@ -571,7 +682,15 @@
 			<button type="button" class="back-button" onclick={onBackToTeams}>&larr; Teams</button>
 		{/if}
 		<header class="team-title">
-			<h2>{label}</h2>
+			{#key team.path}
+				<TeamTitle
+					name={team.name}
+					naming={naming === team.path}
+					onRename={(name) => renameTeam(team, name)}
+					onEnter={focusQuickAdd}
+				/>
+			{/key}
+			{#if label !== team.name}<span class="team-folder">in {team.folder}</span>{/if}
 			<!-- Missing or invalid: the same dropdown as a warning, "Set
 			generation", offering only the enabled generations. -->
 			<select
@@ -604,6 +723,9 @@
 					{/each}
 				</select>
 			{/if}
+			<div class="team-add">
+				<TeamQuickAdd bind:this={quickAdd} {rows} generation={team.generation} onAdd={(row) => addMember(team, row)} />
+			</div>
 		</header>
 		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || illegalMoves.length > 0 || illegalAbilities.length > 0 || illegalItems.length > 0}
 			<ul class="team-warnings">
@@ -640,10 +762,6 @@
 				{/if}
 			</ul>
 		{/if}
-		<TeamQuickAdd {rows} generation={team.generation} onAdd={(row) => addMember(team, row)} />
-		{#if roster.length === 0}
-			<p class="team-empty">No members yet: add one above, or from a Pokémon's menu in the list.</p>
-		{:else}
 			<ol class="roster">
 				{#each roster as member (member.slot)}
 					<li
@@ -651,97 +769,39 @@
 						class:uncounted={member.uncounted !== null && member.uncounted !== "unknown"}
 						class:unknown={member.uncounted === "unknown"}
 					>
-						{#if member.row?.spriteDataUri}
-							<img src={member.row.spriteDataUri} alt="" class="member-sprite" />
-						{:else}
-							<span class="member-sprite empty"></span>
-						{/if}
-						<span class="member-name">{memberLabel(member)}</span>
-						{#if member.types}
-							<span class="member-types">
-								{#each member.types as type (type)}
-									<TypeBadge {type} useIcon={useTypeIcons} compact />
-								{/each}
-							</span>
-						{/if}
-						<div class="member-set">
-						{#if showsAbility(team)}
-							<!-- Written, or the species' only ability (muted); "Ability"
-							when there is a choice and none is written. A picker needs
-							the member's row, so before it loads only a written one
-							opens it (to remove). -->
-							{#if member.row || member.ability?.written}
-								<button
-									type="button"
-									class="ability-chip"
-									class:implied={member.ability !== null && !member.ability.written}
-									class:empty={member.ability === null}
-									class:illegal={member.ability?.illegal ?? false}
-									aria-expanded={abilityPicker?.path === team.path && abilityPicker.slot === member.slot}
-									title={abilityTitle(member, team)}
-									aria-label={`Ability: ${abilityTitle(member, team)}`}
-									onclick={() => toggleAbilityPicker(team, member)}
-								>{member.ability ? formatItemName(member.ability.name) : "Ability"}</button>
-							{/if}
-						{/if}
-						{#if showsItem(team)}
-							<!-- Needs no row: the items table answers offline. -->
+						<div class="member-head">
+							<TeamMemberWell
+								uri={member.row?.spriteDataUri ?? null}
+								cachePath={member.row?.spriteDataUri ? imagePathOf(member.row.spriteDataUri) : null}
+								types={member.types}
+							/>
+							<div class="member-id">
+								<span class="member-name">{memberLabel(member)}</span>
+								{#if member.types}
+									<span class="member-types">
+										{#each member.types as type (type)}
+											<TypeBadge {type} useIcon={useTypeIcons} compact />
+										{/each}
+									</span>
+								{/if}
+								{#if member.row}
+									{@const strip = stripOf(member, team)}
+									{#if strip}
+										{@render evolutionStripView(team, member, strip)}
+									{/if}
+								{/if}
+							</div>
 							<button
 								type="button"
-								class="item-chip"
-								class:empty={member.item === null}
-								class:illegal={member.item?.illegal != null}
-								aria-expanded={itemPicker?.path === team.path && itemPicker.slot === member.slot}
-								title={itemTitle(member, team)}
-								aria-label={`Held item: ${itemTitle(member, team)}`}
-								onclick={() => openItemPicker(team, member)}
-							>{#if member.item?.known}<ItemImage
-										name={member.item.known.name}
-										size={16}
-										reserve={false}
-										load={loadItemImage}
-									/>{/if}<span class="item-label">{member.item ? itemText(member.item) : "Item"}</span></button>
-						{/if}
-						<div class="move-slots" role="group" aria-label="Moves">
-							{#each member.moves as move, i (i)}
-								<button
-									type="button"
-									class="move-chip"
-									class:pending={move.status !== "loaded"}
-									class:illegal={move.illegal}
-									style:--pkdx-move-colour={move.shown ? (TYPE_COLORS[move.shown.type] ?? null) : null}
-									title={moveTitle(move, member, team)}
-									aria-label={moveTitle(move, member, team)}
-									onclick={(e) => openMoveMenu(e.currentTarget, team, member, move)}
-								>{moveText(move.name)}</button>
-							{/each}
-							{#each emptySlots(member) as i (i)}
-								{#if canPickMoves(team, member)}
-									<button
-										type="button"
-										class="move-chip empty"
-										title="Add a move"
-										aria-label={`Add a move to ${memberText(member)}`}
-										onclick={() => openPicker(team, member, null)}
-									>+</button>
-								{:else}
-									<span class="move-chip empty" title="Empty move slot">+</span>
-								{/if}
-							{/each}
+								class="member-remove"
+								title="Remove from team"
+								aria-label={`Remove ${memberText(member)} from the team`}
+								disabled={removingFrom === team}
+								onclick={() => removeMember(team, member)}
+							>
+								<Icon name="x" size={14} strokeWidth={2.25} />
+							</button>
 						</div>
-						</div>
-						{#if abilityPicker && abilityPicker.path === team.path && abilityPicker.slot === member.slot && team.generation !== null}
-							<TeamAbilityPicker
-								memberLabel={memberText(member)}
-								generation={team.generation}
-								options={member.abilityOptions}
-								current={member.ability?.written ? member.ability.name : null}
-								getDescription={loadAbilityDescription}
-								onPick={(ability) => writeAbility(team, member, ability)}
-								onRemove={() => writeAbility(team, member, null)}
-								onClose={() => (abilityPicker = null)}
-							/>
-						{/if}
 						{#if member.uncounted === "later-generation" && team.generation !== null}
 							<span class="lk-chip lk-chip--warning">not in Gen {team.generation}</span>
 						{:else if member.uncounted === "unknown"}
@@ -759,16 +819,102 @@
 						{:else if member.uncounted === "not-loaded"}
 							<span class="lk-chip" class:lk-chip--warning={!loading}>{loading ? "Loading..." : "Couldn't load"}</span>
 						{/if}
-						{#if member.row}
-							{@const strip = stripOf(member, team)}
-							{#if strip}
-								{@render evolutionStripView(team, member, strip)}
+						<div class="member-set-box">
+						<div class="member-set">
+						{#if showsAbility(team)}
+							<!-- Written, or the species' only ability (muted); "Choose"
+							when there is a choice and none is written. A picker needs
+							the member's row, so before it loads only a written one
+							opens it (to remove). -->
+							{#if member.row || member.ability?.written}
+								<button
+									type="button"
+									class="set-cell ability-cell"
+									class:implied={member.ability !== null && !member.ability.written}
+									class:empty={member.ability === null}
+									class:illegal={member.ability?.illegal ?? false}
+									aria-expanded={abilityPicker?.path === team.path && abilityPicker.slot === member.slot}
+									title={abilityTitle(member, team)}
+									aria-label={`Ability: ${abilityTitle(member, team)}`}
+									onclick={() => toggleAbilityPicker(team, member)}
+								><span class="cell-label">Ability</span><span class="cell-value">{member.ability ? formatItemName(member.ability.name) : "Choose"}</span></button>
 							{/if}
+						{/if}
+						{#if showsItem(team) && (member.item || member.uncounted !== "unknown")}
+							<!-- Needs no row: the items table answers offline. A misspelt
+							name is fixed first, so it is offered nothing to hold. -->
+							<button
+								type="button"
+								class="set-cell item-cell"
+								class:empty={member.item === null}
+								class:illegal={member.item?.illegal != null}
+								aria-expanded={itemPicker?.path === team.path && itemPicker.slot === member.slot}
+								title={itemTitle(member, team)}
+								aria-label={`Held item: ${itemTitle(member, team)}`}
+								onclick={() => openItemPicker(team, member)}
+							><span class="cell-label">Item</span>{#if member.item?.known}<ItemImage
+										name={member.item.known.name}
+										size={16}
+										reserve={false}
+										load={loadItemImage}
+									/>{/if}<span class="cell-value">{member.item ? itemText(member.item) : "Choose"}</span></button>
+						{/if}
+						<div class="move-slots" role="group" aria-label="Moves">
+							{#each member.moves as move, i (i)}
+								<button
+									type="button"
+									class="set-cell move-cell"
+									class:pending={move.status !== "loaded"}
+									class:illegal={move.illegal}
+									title={moveTitle(move, member, team)}
+									aria-label={moveTitle(move, member, team)}
+									onclick={(e) => openMoveMenu(e.currentTarget, team, member, move)}
+								><!-- One line: the type in its own solid colour (as a tint of
+									the button, Electric, Rock and Ground read as one olive),
+									the name, the category. Both are icons whatever the
+									settings say, since text badges leave no room for the
+									name; the button's title spells them out. -->
+									{#if move.shown}<TypeBadge type={move.shown.type} useIcon compact />{/if}
+									<span class="cell-value">{moveText(move.name)}</span>
+									{#if move.shown && showsCategory(team)}<CategoryBadge category={move.shown.category} useIcon compact />{/if}
+								</button>
+							{/each}
+							{#each emptySlots(team, member) as i (i)}
+								<button
+									type="button"
+									class="set-cell move-cell empty"
+									title="Add a move"
+									aria-label={`Add a move to ${memberText(member)}`}
+									onclick={() => openPicker(team, member, null)}
+								><Icon name="plus" size={12} strokeWidth={2.25} /></button>
+							{/each}
+						</div>
+						</div>
+						</div>
+						{#if abilityPicker && abilityPicker.path === team.path && abilityPicker.slot === member.slot && team.generation !== null}
+							<TeamAbilityPicker
+								memberLabel={memberText(member)}
+								generation={team.generation}
+								options={member.abilityOptions}
+								current={member.ability?.written ? member.ability.name : null}
+								getDescription={loadAbilityDescription}
+								onPick={(ability) => writeAbility(team, member, ability)}
+								onRemove={() => writeAbility(team, member, null)}
+								onClose={() => (abilityPicker = null)}
+							/>
+						{/if}
+					</li>
+				{/each}
+				{#each Array.from({ length: Math.max(0, freePlaces) }, (_, i) => i) as i (i)}
+					<li class="free-place">
+						{#if i === 0}
+							<button type="button" class="free-place-add" onclick={focusQuickAdd}>
+								<Icon name="plus" size={16} strokeWidth={2} />Add a Pokémon
+							</button>
 						{/if}
 					</li>
 				{/each}
 			</ol>
-		{/if}
 		{#if !phone}
 			{@render movePicker(team)}
 			{@render heldItemPicker(team)}
@@ -794,9 +940,11 @@
 		{/if}
 	{:else}
 		{@render teamList()}
-		{#if openPath === null}
+		{#if openPath === null && listed.length === 0}
+			{@render noTeams()}
+		{:else if openPath === null}
 			<div class="lk-empty-state">
-				<p class="lk-empty-state__description">Choose a team.</p>
+				<p class="lk-empty-state__description">Choose a team, or start a new one.</p>
 			</div>
 		{:else if open}
 			{@render openTeam(open.team, open.label)}
@@ -905,8 +1053,10 @@ sideways (#51): 3-letter type badges and small sprites. -->
 				<li>{line}</li>
 			{/each}
 		</ul>
+		<div class="matchup-panels">
+		<section class="panel defence-panel">
+		<h3 class="section-heading">Defence</h3>
 		<table class="matchups defence">
-			<caption>Defence</caption>
 			<thead>
 				<tr>
 					<th scope="col"><span class="visually-hidden">Attacking type</span></th>
@@ -932,6 +1082,7 @@ sideways (#51): 3-letter type badges and small sprites. -->
 							<td
 								class="mult"
 								class:weak={value !== null && value > 1}
+								class:very-weak={value !== null && value >= 4}
 								class:resist={value !== null && value < 1}
 								class:uncounted={(roster[slot]?.uncounted ?? null) !== null}
 							>{formatMultiplier(value, true)}</td>
@@ -947,11 +1098,13 @@ sideways (#51): 3-letter type badges and small sprites. -->
 			<span class="legend-mark shared"></span>Shared weakness
 			<span class="legend-mark unresisted"></span>Unresisted
 		</p>
+		</section>
 		{#if result.coverage.length > 0}
 		<!-- Damaging moves' types where a member has moves, its own types
 		(STAB) where not. -->
+		<section class="panel coverage-panel">
+		<h3 class="section-heading">Coverage</h3>
 		<table class="matchups coverage">
-			<caption>Coverage</caption>
 			<thead>
 				<tr>
 					<th scope="col"><span class="visually-hidden">Defending type</span></th>
@@ -982,7 +1135,9 @@ sideways (#51): 3-letter type badges and small sprites. -->
 			<span class="legend-mark no-hit"></span>No super-effective hit
 			<span class="legend-mark walled"></span>Walled
 		</p>
+		</section>
 		{/if}
+		</div>
 		<p class="footnote">{result.footnote}</p>
 	</section>
 {/snippet}
@@ -1012,9 +1167,13 @@ here: its record already moved to the new path (TeamRenames). -->
 		/* The Info popovers' positioning root (provideScreenRoot). */
 		position: relative;
 		display: grid;
-		grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
-		gap: var(--lk-space-5);
+		/* A list this narrow still shows six sprites; the cards need the rest.
+		The page cap below is the detail screen's. */
+		grid-template-columns: 208px minmax(0, 1fr);
+		gap: var(--lk-space-6);
 		align-items: start;
+		max-width: 1160px;
+		margin: 0 auto;
 	}
 	.team-screen.phone {
 		grid-template-columns: minmax(0, 1fr);
@@ -1028,11 +1187,31 @@ here: its record already moved to the new path (TeamRenames). -->
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
+		gap: var(--lk-space-3);
+		margin-bottom: var(--lk-space-2);
+	}
+	.team-list-title {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
 		gap: var(--lk-space-2);
-		margin-bottom: var(--lk-space-3);
+		width: 100%;
+	}
+	/* button.new-team: Obsidian's button rules otherwise win the kit button's
+	rest state (root CLAUDE.md, Styles). */
+	button.new-team {
+		gap: 6px;
+		height: auto;
+		padding: 4px 10px;
+		font-size: 0.85em;
+	}
+	button.new-team.lk-button--primary {
+		background: var(--lk-accent);
+		color: var(--lk-text-on-accent);
 	}
 	.team-list ul,
 	.roster,
+	.headlines,
 	.team-warnings {
 		list-style: none;
 		margin: 0;
@@ -1041,7 +1220,7 @@ here: its record already moved to the new path (TeamRenames). -->
 	.team-list ul {
 		display: flex;
 		flex-direction: column;
-		gap: var(--lk-space-1);
+		gap: var(--lk-space-2);
 	}
 	/* button.team-row: Obsidian's button rules otherwise win the rest state
 	(root CLAUDE.md, Styles). */
@@ -1049,10 +1228,11 @@ here: its record already moved to the new path (TeamRenames). -->
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		grid-template-areas: "name gen" "sprites sprites";
-		gap: 2px var(--lk-space-2);
+		align-items: baseline;
+		gap: var(--lk-space-1) var(--lk-space-2);
 		width: 100%;
 		height: auto;
-		padding: var(--lk-space-2);
+		padding: var(--lk-space-2) var(--lk-space-3);
 		border: 1px solid var(--lk-border);
 		border-radius: var(--lk-radius-m);
 		background: transparent;
@@ -1065,8 +1245,8 @@ here: its record already moved to the new path (TeamRenames). -->
 		background: var(--lk-surface-hover);
 	}
 	button.team-row[aria-current="page"] {
-		border-color: var(--lk-border-strong);
-		background: color-mix(in srgb, var(--lk-text) 8%, transparent);
+		border-color: color-mix(in srgb, var(--lk-accent) 60%, var(--lk-border));
+		background: var(--lk-accent-soft);
 	}
 	.team-row-name {
 		grid-area: name;
@@ -1078,16 +1258,22 @@ here: its record already moved to the new path (TeamRenames). -->
 	.team-row-gen {
 		grid-area: gen;
 		color: var(--lk-text-muted);
-		font-size: 0.85em;
+		font-size: 0.8em;
 	}
 	.team-row-gen.missing {
 		color: var(--lk-warning);
 	}
+	/* One column per place, so a team's size reads at a glance; a seventh
+	member wraps. */
 	.team-row-sprites {
 		grid-area: sprites;
-		display: flex;
-		flex-wrap: wrap;
-		min-height: 32px;
+		display: grid;
+		grid-template-columns: repeat(6, minmax(0, 1fr));
+		justify-items: center;
+		align-items: center;
+	}
+	.phone .team-row-sprites {
+		max-width: 240px;
 	}
 	.mini-sprite {
 		width: 32px;
@@ -1095,7 +1281,14 @@ here: its record already moved to the new path (TeamRenames). -->
 		image-rendering: pixelated;
 	}
 	.mini-sprite.empty {
-		display: inline-block;
+		display: grid;
+		place-items: center;
+	}
+	.mini-sprite.empty i {
+		width: 5px;
+		height: 5px;
+		border-radius: 50%;
+		background: var(--lk-border-strong);
 	}
 	.team {
 		display: flex;
@@ -1109,11 +1302,24 @@ here: its record already moved to the new path (TeamRenames). -->
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--lk-space-2);
+		width: 100%;
+	}
+	.team-folder {
+		color: var(--lk-text-muted);
+		font-size: 0.85em;
+	}
+	/* At the row's right end, where the detail screen has Quick check. */
+	.team-add {
+		flex: 0 1 240px;
+		margin-left: auto;
+	}
+	.phone .team-add {
+		flex: 1 1 100%;
 	}
 	/* Obsidian's .dropdown, shaped as a pill. The unset one is the warning:
 	the team has no generation the plugin can use. */
 	.generation-pill {
-		border-radius: 999px;
+		border-radius: var(--lk-radius-pill);
 	}
 	.generation-pill.unset {
 		border: 1px solid var(--lk-warning);
@@ -1130,51 +1336,125 @@ here: its record already moved to the new path (TeamRenames). -->
 	on a phone rather than push the pane sideways. */
 	.team-warnings .lk-chip {
 		height: auto;
+		font-size: 0.85em;
 		white-space: normal;
 	}
-	.team-empty {
-		margin: 0;
-		color: var(--lk-text-muted);
-	}
+	/* Three across when wide, so a full team is two rows of three and never
+	leaves one over (the 30% floor stops a fourth column); two in a narrower
+	pane, one on a phone. */
 	.roster {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+		grid-template-columns: repeat(auto-fill, minmax(max(210px, 30%), 1fr));
 		gap: var(--lk-space-2);
 		width: 100%;
 	}
+	/* The detail screen's panel. */
+	.member-card,
+	.panel {
+		border: 1px solid var(--lk-border);
+		border-radius: var(--lk-radius-m);
+		background: var(--lk-surface-chrome);
+	}
+	/* Never a positioning root: the ability picker's Info popover is placed
+	against the screen from inside here. */
 	.member-card {
 		display: flex;
 		flex-direction: column;
-		align-items: center;
-		gap: var(--lk-space-1);
-		padding: var(--lk-space-2);
-		border: 1px solid var(--lk-border-strong);
-		border-radius: var(--lk-radius-m);
+		align-items: flex-start;
+		gap: var(--lk-space-2);
+		min-width: 0;
+		padding: 10px;
 	}
-	.member-sprite {
-		width: 72px;
-		height: 72px;
-		image-rendering: pixelated;
+	.member-head {
+		position: relative;
+		display: flex;
+		gap: 10px;
+		width: 100%;
 	}
-	.member-sprite.empty {
-		display: block;
+	.member-id {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 3px;
+		min-width: 0;
 	}
-	/* PokeAPI names are lower-case; the table capitalizes them the same way. */
+	/* PokeAPI names are lower-case; the table capitalizes them the same way.
+	The right padding keeps a long name clear of the Remove button. */
 	.member-name {
+		max-width: 100%;
+		padding-right: 20px;
+		overflow-wrap: anywhere;
 		font-weight: 600;
+		line-height: 1.25;
 		text-transform: capitalize;
-		text-align: center;
 	}
 	.member-types {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 4px;
+	}
+	/* button.member-remove: Obsidian's button rules otherwise win the rest
+	state (root CLAUDE.md, Styles). Always drawn, since touch has no hover. */
+	button.member-remove {
+		position: absolute;
+		top: -6px;
+		right: -6px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		padding: 0;
+		border: none;
+		border-radius: var(--lk-radius-s);
+		background: transparent;
+		box-shadow: none;
+		color: var(--lk-text-faint);
+		cursor: pointer;
+		transition: color var(--lk-duration-fast) ease-out, background-color var(--lk-duration-fast) ease-out;
+	}
+	button.member-remove:hover:not(:disabled),
+	button.member-remove:focus-visible {
+		background: var(--lk-danger-soft);
+		color: var(--lk-danger);
+	}
+	.phone button.member-remove {
+		width: 36px;
+		height: 36px;
+	}
+	/* A free place. Only the first is a control; the rest show how many the
+	team still has. */
+	.free-place {
+		display: flex;
+		min-height: 94px;
+		border: 1px dashed var(--lk-border-strong);
+		border-radius: var(--lk-radius-m);
+	}
+	.phone .free-place {
+		min-height: 56px;
+	}
+	button.free-place-add {
+		flex: 1;
+		gap: 6px;
+		height: auto;
+		border: none;
+		border-radius: inherit;
+		background: transparent;
+		box-shadow: none;
+		color: var(--lk-text-muted);
+		cursor: pointer;
+	}
+	button.free-place-add:hover {
+		background: var(--lk-surface-hover);
+		color: var(--lk-text);
 	}
 	.evo-strip {
 		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
 		align-items: center;
-		gap: 2px;
+		gap: 1px;
+		margin-top: auto;
+		margin-left: -3px;
 	}
 	/* button.evo-stage: Obsidian's button rules otherwise win the rest state
 	(root CLAUDE.md, Styles). */
@@ -1184,7 +1464,7 @@ here: its record already moved to the new path (TeamRenames). -->
 		min-height: 0;
 		padding: 0;
 		border: 1px solid transparent;
-		border-radius: 999px;
+		border-radius: var(--lk-radius-s);
 		background: transparent;
 		box-shadow: none;
 		color: var(--lk-text);
@@ -1195,8 +1475,7 @@ here: its record already moved to the new path (TeamRenames). -->
 		background: var(--lk-surface-hover);
 	}
 	button.evo-stage.current {
-		border-color: var(--lk-accent);
-		box-shadow: 0 0 0 1px var(--lk-accent);
+		background: color-mix(in srgb, var(--lk-text) 12%, transparent);
 		cursor: default;
 	}
 	button.evo-stage.later {
@@ -1209,13 +1488,13 @@ here: its record already moved to the new path (TeamRenames). -->
 	}
 	.evo-sprite {
 		display: block;
-		width: 32px;
-		height: 32px;
+		width: 26px;
+		height: 26px;
 		image-rendering: pixelated;
 	}
 	.evo-sprite.empty {
 		font-size: 0.7em;
-		line-height: 32px;
+		line-height: 26px;
 		text-align: center;
 		text-transform: capitalize;
 		color: var(--lk-text-muted);
@@ -1226,13 +1505,20 @@ here: its record already moved to the new path (TeamRenames). -->
 		font-size: 0.75em;
 	}
 	button.evo-more {
-		padding: 0 var(--lk-space-2);
-		border-color: var(--lk-border-strong);
+		padding: 0 6px;
+		color: var(--lk-text-muted);
 		font-size: 0.8em;
 		line-height: 24px;
 	}
+	/* Faded but for Remove and the chip that says why: both are there to be
+	used. */
 	.member-card.uncounted {
 		border-style: dashed;
+		background: transparent;
+	}
+	.member-card.uncounted .member-id,
+	.member-card.uncounted .member-set,
+	.member-card.uncounted :global(.member-well) {
 		opacity: 0.55;
 	}
 	/* Not faded like the uncounted: the card is there to be fixed. */
@@ -1244,6 +1530,9 @@ here: its record already moved to the new path (TeamRenames). -->
 	it reads as the slug it failed to match. */
 	.member-card.unknown .member-name {
 		text-transform: none;
+	}
+	.member-card > .lk-chip {
+		font-size: 0.8em;
 	}
 	.unknown-label {
 		color: var(--lk-danger);
@@ -1264,142 +1553,135 @@ here: its record already moved to the new path (TeamRenames). -->
 		color: var(--lk-text);
 		cursor: pointer;
 	}
-	/* The ability chip and the move slots: one row under the name, wrapping
-	on a narrow card (a phone's). */
+	/* What the member carries: ability and item as full rows, then its moves two
+	by two, as a battle's move menu lays them out. One grid, so every card's
+	cells line up with its neighbours'. On a phone, where the cards stack,
+	ability and item share a row to keep each short. */
+	.member-set-box {
+		container: member / inline-size;
+		width: 100%;
+	}
 	.member-set {
-		display: flex;
-		flex-wrap: wrap;
-		justify-content: center;
-		align-items: center;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 4px;
 		width: 100%;
 	}
-	/* button.ability-chip: Obsidian's button rules otherwise win the rest
-	state (root CLAUDE.md, Styles). Shaped like a move chip, in the accent. */
-	button.ability-chip {
-		height: auto;
-		min-height: 0;
-		padding: 1px var(--lk-space-2);
-		border: 1px solid var(--lk-accent);
-		border-radius: 999px;
-		background: color-mix(in srgb, var(--lk-accent) 15%, transparent);
-		box-shadow: none;
-		color: var(--lk-text);
-		font-size: 0.8em;
-		line-height: 1.5;
-		cursor: pointer;
+	.move-slots {
+		display: contents;
 	}
-	/* The species' only ability, not written: counted, but not a choice. */
-	button.ability-chip.implied {
-		border-style: dashed;
-		background: transparent;
-		color: var(--lk-text-muted);
-	}
-	button.ability-chip.empty {
-		border: 1px dashed var(--lk-border-strong);
-		background: transparent;
-		color: var(--lk-text-muted);
-	}
-	/* The species can't have it in the team's generation: kept and counted,
-	flagged as an illegal move is. */
-	button.ability-chip.illegal {
-		outline: 2px solid var(--lk-warning);
-		outline-offset: 1px;
-	}
-	/* button.item-chip: as the ability chip, in the text colour rather than
-	the accent, since an item isn't analysed. */
-	/* Flex, for the item's image (ItemImage) before its name. */
-	button.item-chip {
-		display: inline-flex;
+	/* button.set-cell: Obsidian's button rules otherwise win the rest state
+	(root CLAUDE.md, Styles). */
+	button.set-cell {
+		display: flex;
 		align-items: center;
-		max-width: 100%;
-		height: auto;
-		min-height: 0;
-		padding: 1px var(--lk-space-2);
-		border: 1px solid var(--lk-border-strong);
-		border-radius: 999px;
-		background: color-mix(in srgb, var(--lk-text) 8%, transparent);
+		justify-content: flex-start;
+		gap: 4px;
+		min-width: 0;
+		height: 26px;
+		padding: 0 8px;
+		border: 1px solid transparent;
+		border-radius: var(--lk-radius-s);
+		background: color-mix(in srgb, var(--lk-text) 6%, transparent);
 		box-shadow: none;
 		color: var(--lk-text);
 		font-size: 0.8em;
-		line-height: 1.5;
+		font-weight: 400;
+		text-align: left;
 		cursor: pointer;
 	}
-	/* The image fills the space the left padding would: "Heavy-Duty Boots"
-	overflowed a 390px leaf's 138px card column by 2px with the full padding.
-	Only once the image shows: one that can't load (offline) leaves the chip
-	as a text-only one, its zero-size probe taking no room. */
-	button.item-chip:has(:global(.item-image)) {
-		padding-left: var(--lk-space-1);
+	button.set-cell:hover {
+		background: color-mix(in srgb, var(--lk-text) 12%, transparent);
 	}
-	button.item-chip :global(.item-image) {
-		margin-right: 3px;
+	.phone button.set-cell {
+		height: 32px;
 	}
-	/* A name longer than every item's today still never widens its card. */
-	.item-label {
+	button.ability-cell,
+	button.item-cell {
+		grid-column: 1 / -1;
+	}
+	.phone button.ability-cell,
+	.phone button.item-cell {
+		grid-column: auto;
+	}
+	.cell-label {
+		flex: none;
+		width: 4em;
+		color: var(--lk-text-muted);
+	}
+	.cell-value {
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	button.item-chip.empty {
-		border-style: dashed;
+	/* Half a row has no room for both: the value, or the label while empty. */
+	.phone .set-cell:not(.empty) .cell-label,
+	.phone .set-cell.empty .cell-label + .cell-value {
+		display: none;
+	}
+	/* The species' only ability, not written: counted, but not a choice. */
+	button.ability-cell.implied .cell-value,
+	button.set-cell.empty .cell-value {
+		color: var(--lk-text-muted);
+	}
+	button.ability-cell.implied .cell-value {
+		font-style: italic;
+	}
+	button.set-cell.empty {
+		border: 1px dashed var(--lk-border);
 		background: transparent;
 		color: var(--lk-text-muted);
 	}
-	/* Not a held item, or not yet in the team's generation: kept, flagged. */
-	button.item-chip.illegal {
-		outline: 2px solid var(--lk-warning);
-		outline-offset: 1px;
+	button.set-cell.empty:hover {
+		background: var(--lk-surface-hover);
 	}
-	/* A member's four move slots, wrapping onto a second line on a narrow
-	card (a phone's). */
-	.move-slots {
-		display: flex;
-		flex-wrap: wrap;
+	/* Can't be had in the team's generation or game: kept and counted, flagged.
+	Inset, so neighbouring cells' outlines never touch. */
+	button.set-cell.illegal {
+		border-color: var(--lk-warning);
+		box-shadow: inset 0 0 0 1px var(--lk-warning);
+	}
+	/* Tighter than the other cells: two icons share its line with the name. */
+	button.move-cell {
+		gap: 5px;
+		padding: 0 5px;
+	}
+	button.move-cell :global(.badge-icon) {
+		flex: none;
+	}
+	.move-cell .cell-value {
+		flex: 1;
+	}
+	button.move-cell.empty {
 		justify-content: center;
-		gap: 4px;
 	}
-	/* button.move-chip: Obsidian's button rules otherwise win the rest state
-	(root CLAUDE.md, Styles). The chip takes its move's type colour in the
-	team's game. */
-	button.move-chip,
-	.move-chip.empty {
-		height: auto;
-		min-height: 0;
-		min-width: 2.5em;
-		padding: 1px var(--lk-space-2);
-		border: 1px solid var(--pkdx-move-colour, var(--lk-border-strong));
-		border-radius: 999px;
-		background: color-mix(in srgb, var(--pkdx-move-colour, transparent) 22%, transparent);
-		box-shadow: none;
-		color: var(--lk-text);
-		font-size: 0.8em;
-		line-height: 1.5;
-		text-align: center;
-		cursor: pointer;
+	/* Three cards across a ~1100px leaf leave half a card ~117px, and "Thunder
+	Punch" between two icons needs all of it. */
+	@container member (width < 260px) {
+		button.move-cell {
+			gap: 3px;
+			padding: 0 3px;
+			font-size: 0.74em;
+		}
+		button.move-cell :global(.badge-icon) {
+			width: 14px;
+			height: 14px;
+		}
 	}
-	button.move-chip:hover {
-		background: color-mix(in srgb, var(--pkdx-move-colour, var(--lk-text)) 35%, transparent);
+	/* Less than that (two cards across an ~800px leaf): a move a row. */
+	@container member (width < 230px) {
+		button.move-cell {
+			grid-column: 1 / -1;
+			gap: 5px;
+			padding: 0 5px;
+			font-size: 0.8em;
+		}
 	}
 	/* Loading or couldn't load: not counted. */
-	button.move-chip.pending {
-		border-style: dashed;
+	button.move-cell.pending {
+		border: 1px dashed var(--lk-border-strong);
 		opacity: 0.55;
-	}
-	/* Can't be learnt in the team's game: kept and counted, flagged. */
-	button.move-chip.illegal {
-		outline: 2px solid var(--lk-warning);
-		outline-offset: 1px;
-	}
-	.move-chip.empty {
-		border-style: dashed;
-		color: var(--lk-text-muted);
-		cursor: default;
-	}
-	/* "+" opens the move picker where moves can be picked. */
-	button.move-chip.empty {
-		cursor: pointer;
 	}
 	.picker-slot {
 		width: 100%;
@@ -1409,95 +1691,157 @@ here: its record already moved to the new path (TeamRenames). -->
 		flex-direction: column;
 		gap: var(--lk-space-3);
 		width: 100%;
+		margin-top: var(--lk-space-2);
 	}
 	.headlines {
-		margin: 0;
-		padding-left: 1.2em;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
 		font-weight: 600;
 	}
-	/* Obsidian's table rules stretch a table to the full width. */
+	/* Defence needs a column per member, Coverage only two, so 3:2. They stack
+	where both no longer fit. */
+	.matchup-panels {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		gap: var(--lk-space-2);
+	}
+	.defence-panel {
+		flex: 3 1 300px;
+	}
+	.coverage-panel {
+		flex: 2 1 220px;
+	}
+	.panel {
+		min-width: 0;
+		padding: 14px 16px;
+	}
+	/* The phone's Defence table with seven members needs all but ~20px of a
+	366px leaf. */
+	.phone .panel {
+		padding: 12px 8px;
+	}
+	/* The detail screen's section heading, in the accent: a team has no one
+	type colour. */
+	.section-heading {
+		margin: 0 0 10px;
+		padding-left: 9px;
+		border-left: 3px solid var(--lk-accent);
+		font-family: var(--lk-font-code);
+		font-size: 0.7rem;
+		font-weight: 600;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--lk-text-muted);
+		line-height: 1.3;
+	}
+	/* Separate borders: each tinted multiplier is a cell of its own. */
 	table.matchups {
-		width: auto;
-		border-collapse: collapse;
+		width: 100%;
+		margin: 0;
+		border-collapse: separate;
+		border-spacing: 2px;
 		font-size: 0.85em;
 		font-variant-numeric: tabular-nums;
 	}
-	.matchups caption {
-		text-align: left;
-		font-weight: 600;
-		padding-bottom: var(--lk-space-1);
+	/* A column per member, no wider for a small team, narrower on a phone: auto
+	layout shrinks these widths to fit the panel. */
+	table.defence {
+		width: auto;
+		max-width: 100%;
 	}
-	.matchups th,
-	.matchups td {
-		padding: 1px 2px;
+	table.defence .member-col {
+		width: 46px;
+		min-width: 0;
+	}
+	table.matchups th,
+	table.matchups td {
+		height: 24px;
+		padding: 0;
+		border: none;
+		background: transparent;
 		text-align: center;
-		border-bottom: 1px solid var(--lk-border);
+		line-height: 1;
 	}
-	.matchups th[scope="row"] {
+	table.matchups th:first-child {
+		width: 46px;
 		text-align: left;
-		padding-right: var(--lk-space-1);
 	}
-	.member-col,
-	.mult {
-		width: 28px;
-		min-width: 28px;
-	}
-	.count-col,
-	.count {
-		width: 20px;
+	table.matchups .count-col,
+	table.matchups .count {
+		width: 22px;
 		color: var(--lk-text-muted);
+		font-weight: 400;
 	}
-	.weak-count {
-		border-left: 1px solid var(--lk-border-strong);
+	.phone table.matchups .count-col {
+		width: 18px;
 	}
+	/* No taller than a row, so Defence and Coverage, side by side, keep one
+	type on one line. */
 	.table-sprite {
 		display: inline-block;
-		width: 26px;
-		height: 26px;
+		width: 24px;
+		height: 24px;
 		image-rendering: pixelated;
 		vertical-align: middle;
 	}
 	.table-sprite.empty {
 		font-size: 0.75em;
-		line-height: 26px;
+		line-height: 24px;
 		color: var(--lk-text-muted);
 	}
-	.mult.weak {
-		color: var(--lk-danger);
+	table.matchups td {
+		border-radius: var(--lk-radius-s);
+	}
+	table.matchups .mult.weak {
+		background: var(--lk-danger-soft);
 		font-weight: 600;
 	}
-	.mult.resist {
-		color: var(--lk-success);
+	table.matchups .mult.very-weak {
+		background: color-mix(in srgb, var(--lk-danger) 45%, transparent);
+	}
+	table.matchups .mult.resist {
+		background: var(--lk-success-soft);
+	}
+	/* On offence a big multiplier is the good news. */
+	table.coverage .mult.weak {
+		background: var(--lk-success-soft);
+	}
+	table.coverage td.mult {
+		width: 44px;
+	}
+	table.coverage td.hitters,
+	table.coverage th:last-child {
+		padding-left: var(--lk-space-2);
+		text-align: left;
 	}
 	.matchups .uncounted {
 		opacity: 0.4;
 	}
-	tr.shared .weak-count,
+	table.matchups tr.shared .weak-count,
 	.legend-mark.shared {
-		background: var(--lk-danger-soft);
-		color: var(--lk-danger);
-		font-weight: 600;
+		background: var(--lk-danger);
+		color: var(--lk-surface);
+		font-weight: 700;
 	}
-	tr.unresisted .resist-count,
+	table.matchups tr.unresisted .resist-count,
 	.legend-mark.unresisted,
-	tr.no-hit .mult,
+	table.matchups tr.no-hit .mult,
 	.legend-mark.no-hit {
 		background: var(--lk-warning-soft);
 		box-shadow: inset 0 0 0 1px var(--lk-warning);
 	}
-	tr.walled .mult,
+	table.matchups tr.walled .mult,
 	.legend-mark.walled {
 		background: var(--lk-danger-soft);
-	}
-	.hitters {
-		text-align: left;
 	}
 	.legend {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--lk-space-1) var(--lk-space-2);
-		margin: 0;
+		margin: 10px 0 0;
 		color: var(--lk-text-muted);
 		font-size: 0.8em;
 	}

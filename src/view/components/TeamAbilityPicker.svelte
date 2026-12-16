@@ -129,6 +129,11 @@
 		color: var(--lk-text-muted);
 		font-size: 0.85em;
 	}
+	.ability-actions .lk-button {
+		height: auto;
+		padding: 4px 10px;
+		font-size: 0.8em;
+	}
 	.ability-actions {
 		display: flex;
 		justify-content: flex-end;
