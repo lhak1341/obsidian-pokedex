@@ -4,7 +4,7 @@
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import { FIRST_CATEGORY_GEN, GENERATIONS } from "../../data/constants";
 	import { HELD_ITEMS_FROM_GEN } from "../../data/holdableItems";
-	import { moveKey, moveName } from "../../data/moveNames";
+	import { moveKey, moveName, type MoveName } from "../../data/moveNames";
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
 	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
@@ -140,8 +140,9 @@
 
 	// Untracked, so the effect follows the roster only.
 	$effect(() => {
-		// By the matched PokeAPI name, so "Thunder Bolt" loads as thunderbolt.
-		const wanted = roster.flatMap((m) => m.moves.map((move) => move.key));
+		// By the matched PokeAPI name, so "Thunder Bolt" loads as thunderbolt. An
+		// unknown move is never asked for, so it never fails or joins Retry.
+		const wanted = roster.flatMap((m) => m.moves.flatMap((move) => (move.status === "unknown" ? [] : [move.key])));
 		const withMoves = roster.flatMap((m) => (m.row && m.moveNames.length > 0 ? [m.row] : []));
 		untrack(() => {
 			for (const name of wanted) {
@@ -158,6 +159,14 @@
 	const failedMembers = $derived(loading ? 0 : roster.filter((m) => m.uncounted === "not-loaded").length);
 	const failedMoveNames = $derived([...new Set((teamView?.failedMoves ?? []).map((f) => f.move))]);
 	const failedCount = $derived(failedMembers + failedMoveNames.length);
+	// Hand-written moves the table doesn't know: kept, not counted, each named
+	// in the warnings row with its "Did you mean" fix when one is close.
+	const unknownMoves = $derived(
+		(teamView?.unknownMoves ?? []).flatMap((unknown) => {
+			const member = roster[unknown.slot];
+			return member ? [{ member, ...unknown }] : [];
+		}),
+	);
 	// Hand-written moves the member can't learn in the team's game: kept,
 	// counted, and each named in the warnings row (a title has no hover on a
 	// phone).
@@ -305,6 +314,7 @@
 
 	function moveTitle(move: MemberMove, member: TeamMemberState, team: TeamNote): string {
 		const name = move.label;
+		if (move.status === "unknown") return `${unknownMoveText(member, move.label)} · not counted`;
 		if (move.status === "failed") return `${name} · couldn't load, not counted`;
 		if (move.status === "loading") return `${name} · loading`;
 		const category = move.shown && (showsCategory(team) || move.shown.category === "status") ? `, ${move.shown.category}` : "";
@@ -595,6 +605,18 @@
 		menu.showAtPosition({ x: rect.left, y: rect.bottom }, anchor.ownerDocument);
 	}
 
+	function unknownMoveText(member: TeamMemberState, label: string): string {
+		return `${memberText(member)}'s move ${label} isn't a move`;
+	}
+
+	// "Did you mean Thunderbolt?": the move menu's Replace, writing the PokeAPI
+	// name into that one entry.
+	function acceptMoveSuggestion(team: TeamNote, member: TeamMemberState, unknown: { move: string; label: string }, suggestion: MoveName) {
+		teams.replaceMove(team.path, member.slot, member.name, unknown.move, suggestion.name).catch((error: unknown) => {
+			new Notice(`Couldn't change ${unknown.label}: ${error instanceof Error ? error.message : String(error)}`);
+		});
+	}
+
 	// "Did you mean pikachu?": rewrites that `members` entry in place.
 	function acceptSuggestion(team: TeamNote, member: TeamMemberState, suggestion: string) {
 		teams.replaceMember(team.path, member.slot, member.name, suggestion).catch((error: unknown) => {
@@ -728,13 +750,26 @@
 				<TeamQuickAdd bind:this={quickAdd} {rows} generation={team.generation} onAdd={(row) => addMember(team, row)} />
 			</div>
 		</header>
-		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || illegalMoves.length > 0 || illegalAbilities.length > 0 || illegalItems.length > 0}
+		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || unknownMoves.length > 0 || illegalMoves.length > 0 || illegalAbilities.length > 0 || illegalItems.length > 0}
 			<ul class="team-warnings">
 				{#each team.warnings as warning, i (i)}
 					<li class="lk-chip lk-chip--warning">{describeTeamWarning(warning)}</li>
 				{/each}
 				{#each teamView?.warnings ?? [] as warning (warning)}
 					<li class="lk-chip lk-chip--warning">{warning}</li>
+				{/each}
+				<!-- Each kind's unknown lines just before its can't-learn lines;
+				couldn't-load lines and Retry last. -->
+				{#each unknownMoves as unknown, i (i)}
+					{@const { member, suggestion } = unknown}
+					<li class="lk-chip lk-chip--warning">
+						{unknownMoveText(member, unknown.label)}
+						{#if suggestion}
+							<button type="button" class="lk-button suggestion" onclick={() => acceptMoveSuggestion(team, member, unknown, suggestion)}>
+								Did you mean {suggestion.label}?
+							</button>
+						{/if}
+					</li>
 				{/each}
 				{#each illegalMoves as { member, move }, i (i)}
 					<li class="lk-chip lk-chip--warning">
@@ -865,8 +900,8 @@
 								<button
 									type="button"
 									class="set-cell move-cell"
-									class:pending={move.status !== "loaded"}
-									class:illegal={move.illegal}
+									class:pending={move.status === "loading" || move.status === "failed"}
+									class:illegal={move.illegal || move.status === "unknown"}
 									title={moveTitle(move, member, team)}
 									aria-label={moveTitle(move, member, team)}
 									onclick={(e) => openMoveMenu(e.currentTarget, team, member, move)}
@@ -1679,7 +1714,8 @@ here: its record already moved to the new path (TeamRenames). -->
 			font-size: 0.8em;
 		}
 	}
-	/* Loading or couldn't load: not counted. */
+	/* Loading or couldn't load: not counted. An unknown move is not counted
+	either, but is styled as illegal: the user's to fix, not the network's. */
 	button.move-cell.pending {
 		border: 1px dashed var(--lk-border-strong);
 		opacity: 0.55;

@@ -39,3 +39,21 @@ export function typoAllowance(query: string): number {
 	if (TYPE_NAMES.some((type) => type === word)) return 0;
 	return word.length < 8 ? 1 : 2;
 }
+
+// The candidate whose text is closest to a misspelt name, by Typo tolerance's
+// own distance and allowance, so a suggestion follows the search's rules:
+// none for a short or numeric name, and none further off than a search would
+// match. Ties go to the text nearest in length (a typo, not a completion),
+// then to the earlier candidate. Each text is expected lower-cased; its value
+// is what the caller suggests (a member's name, a move's record).
+export function closestName<T>(written: string, candidates: Iterable<readonly [text: string, value: T]>): T | null {
+	const allowance = typoAllowance(written);
+	let best: { value: T; typos: number; lengthGap: number } | null = null;
+	for (const [text, value] of candidates) {
+		const typos = typoDistance(written, text);
+		if (typos > allowance) continue;
+		const lengthGap = Math.abs(text.length - written.length);
+		if (!best || typos < best.typos || (typos === best.typos && lengthGap < best.lengthGap)) best = { value, typos, lengthGap };
+	}
+	return best ? best.value : null;
+}

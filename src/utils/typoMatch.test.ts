@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { typoDistance, typoAllowance } from "./typoMatch";
+import { closestName, typoDistance, typoAllowance } from "./typoMatch";
 
 describe("typoDistance", () => {
 	it("is 0 when the query is inside the name", () => {
@@ -34,5 +34,29 @@ describe("typoAllowance", () => {
 
 	it("allows none for a query with a digit (a dex number search)", () => {
 		expect(typoAllowance("12345")).toBe(0);
+	});
+});
+
+describe("closestName", () => {
+	const names = (...list: string[]) => list.map((n): [string, string] => [n, n]);
+
+	it("gives the name fewest typos away, within the allowance", () => {
+		expect(closestName("gyrados", names("gyarados", "golduck"))).toBe("gyarados");
+		// Two typos in a seven-letter name: past its one.
+		expect(closestName("gyradoz", names("gyarados"))).toBeNull();
+	});
+
+	it("prefers the name nearest in length, a typo rather than a completion", () => {
+		expect(closestName("meoth", names("venomoth", "meowth"))).toBe("meowth");
+		expect(closestName("pidgeo", names("pidgeotto", "pidgeot"))).toBe("pidgeot");
+	});
+
+	it("breaks a remaining tie by the candidates' order", () => {
+		expect(closestName("abcdx", names("abcde", "abcdf"))).toBe("abcde");
+		expect(closestName("abcdx", names("abcdf", "abcde"))).toBe("abcdf");
+	});
+
+	it("returns the value a matching text stands for", () => {
+		expect(closestName("thunderbolx", [["thunderbolt", 85] as const, ["thunder", 87] as const])).toBe(85);
 	});
 });

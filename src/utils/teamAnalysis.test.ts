@@ -184,7 +184,7 @@ describe("analyseTeam: who counts", () => {
 	});
 
 	it("draws no analysis with no member counted, but still says so", () => {
-		expect(analyse([], 9)).toEqual({ members: [], warnings: [], game: "scarlet-violet", failedMoves: [], analysis: null });
+		expect(analyse([], 9)).toEqual({ members: [], warnings: [], game: "scarlet-violet", failedMoves: [], unknownMoves: [], analysis: null });
 		const view = analyse(["rattata-alola"], 1);
 		expect(view.warnings).toEqual(["0 of 1 members counted"]);
 		expect(view.analysis).toBe(null);
@@ -469,6 +469,54 @@ describe("analyseTeam: moves", () => {
 		// Run together as hand-written, so neither the key nor the label is the name as read.
 		const view = withMoves([member("charizard", ["hydropump"])]);
 		expect(view.failedMoves).toEqual([{ slot: 0, move: "hydro-pump", label: "Hydro Pump" }]);
+	});
+
+	it("reads a move the table doesn't know as unknown: never loaded, never failed, not counted", () => {
+		// Even with details somehow held under its name, it is never looked up.
+		const moveDetails = new Map([...MOVES, ["thunderbolx", moveDetail("electric")]]);
+		const learnsets = new Map([["charizard", learnset([["surf", "scarlet-violet"]])]]);
+		const view = withMoves(["alakazam", member("charizard", ["thunderbolx", "surf"])], 9, { moveDetails, learnsets });
+		const moves = view.members[1]?.moves ?? [];
+		expect(moves.map((m) => [m.name, m.known, m.label, m.status, m.shown, m.illegal])).toEqual([
+			["thunderbolx", null, "Thunderbolx", "unknown", null, false],
+			["surf", { name: "surf", label: "Surf" }, "Surf", "loaded", moves[1]?.shown, false],
+		]);
+		expect(view.failedMoves).toEqual([]);
+		expect(view.unknownMoves).toEqual([{ slot: 1, move: "thunderbolx", label: "Thunderbolx", suggestion: { name: "thunderbolt", label: "Thunderbolt" } }]);
+		// Surf still counts on offence.
+		expect(coverageOf(view, "fire")).toEqual({ best: 2, slots: [1] });
+		expect(view.warnings).toEqual([]);
+	});
+
+	it("leaves out of offence a member whose moves are all unknown or failed, never falling back to STAB", () => {
+		const view = withMoves(["alakazam", member("charizard", ["thunderbolx", "hydro-pump"])]);
+		expect(view.members[1]?.offenceUncounted).toBe(true);
+		// Charizard's Fire would hit Grass 2x.
+		expect(coverageOf(view, "grass")).toEqual({ best: 1, slots: [0] });
+		expect(view.warnings).toEqual(["1 of 2 members counted on offence"]);
+		// Only the failed one is Retry's.
+		expect(view.failedMoves.map((f) => f.move)).toEqual(["hydro-pump"]);
+		const allUnknown = withMoves(["alakazam", member("charizard", ["thunderbolx", "flamethrowr"])]);
+		expect(allUnknown.members[1]?.offenceUncounted).toBe(true);
+		expect(allUnknown.warnings).toEqual(["1 of 2 members counted on offence"]);
+	});
+
+	it("offers no suggestion the member already has, which the fix could never write", () => {
+		const view = withMoves([member("charizard", ["thunderbolx", "thunder-bolt"]), member("alakazam", ["thunderbolx"])]);
+		expect(view.unknownMoves.map((u) => [u.slot, u.suggestion?.name ?? null])).toEqual([
+			[0, null],
+			[1, "thunderbolt"],
+		]);
+	});
+
+	it("lists each unknown move by slot with its suggestion, and none for a name under five letters", () => {
+		const view = withMoves([member("charizard", ["cutt"]), member("alakazam", ["flamethrowr", "thun"])]);
+		expect(view.unknownMoves).toEqual([
+			{ slot: 0, move: "cutt", label: "Cutt", suggestion: null },
+			{ slot: 1, move: "flamethrowr", label: "Flamethrowr", suggestion: { name: "flamethrower", label: "Flamethrower" } },
+			{ slot: 1, move: "thun", label: "Thun", suggestion: null },
+		]);
+		expect(view.members[1]?.moves.map((m) => m.suggestion?.name ?? null)).toEqual(["flamethrower", null]);
 	});
 
 	it("draws no coverage when no member counts on offence", () => {

@@ -2,7 +2,7 @@ import type { TypeName } from "../data/constants";
 import { knownGeneration, POKEMON_NAMES } from "../data/pokemonNames";
 import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbilities";
 import { findHoldableItem, HELD_ITEMS_FROM_GEN, type HoldableItem } from "../data/holdableItems";
-import { findMove, moveKey, type MoveName } from "../data/moveNames";
+import { closestMove, findMove, moveKey, type MoveName } from "../data/moveNames";
 import type { AbilityEntry, MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
 import { resolveDatedAbilities } from "./abilities";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
@@ -11,7 +11,7 @@ import { type MoveForGame, resolveMoveForGame } from "./moveForGame";
 import { formatItemName } from "./pokemonDisplay";
 import { ABILITIES_FROM_GEN, isTeamGame, teamGame, type TeamNote } from "./teamNote";
 import { type RosterMember, type RowsByPokemonName, teamRoster } from "./teamRoster";
-import { typoAllowance, typoDistance } from "./typoMatch";
+import { closestName } from "./typoMatch";
 
 // The Team analysis (CONTEXT.md): what the Team screen draws below the
 // roster. Judged on the team's own generation, its typing and its type chart,
@@ -49,13 +49,20 @@ export interface MemberMove {
 	// as read, in words.
 	label: string;
 	// "loading" until its details arrive, "failed" when they couldn't load
-	// (offline and not cached): either way it is left out of offence.
-	status: "loaded" | "loading" | "failed";
+	// (offline and not cached), "unknown" when the table doesn't know it
+	// (misspelt, or newer than the table): never loaded, so never failed or
+	// retried. Any of the three is left out of offence.
+	status: "loaded" | "loading" | "failed" | "unknown";
+	// For "unknown": the closest move in the table ("Did you mean
+	// Thunderbolt?"), or null when none is close or the member already has
+	// it. null otherwise.
+	suggestion: MoveName | null;
 	// Its values in the team's game, null unless loaded.
 	shown: MoveForGame | null;
 	// The member's learnset is loaded and doesn't teach it in the team's
 	// game. Kept, flagged and still counted: never removed. Never on a Gen 1-2
-	// team, whose games the cached learnsets don't hold.
+	// team, whose games the cached learnsets don't hold, nor for an unknown
+	// move, which no learnset could name.
 	illegal: boolean;
 }
 
@@ -185,6 +192,9 @@ export interface TeamView {
 	// under the screen's one Retry.
 	// `move` is the details' key (MemberMove.key), `label` its chip's text.
 	failedMoves: { slot: number; move: string; label: string }[];
+	// Every move the table doesn't know, by slot: `move` as read (what a
+	// "Did you mean" fix replaces), `label` its chip's text.
+	unknownMoves: { slot: number; move: string; label: string; suggestion: MoveName | null }[];
 	analysis: TeamAnalysis | null;
 }
 
@@ -238,42 +248,40 @@ export function isLaterGeneration(row: Pick<PokedexTableRow, "generationId">, ge
 	return generation !== null && row.generationId > generation;
 }
 
+// The names table's names, lowest id first: the order closestName breaks a
+// last tie by. The table isn't in id order (regional forms sit by name).
+let namesById: [string, string][] | null = null;
+
 // The name in the Pokémon names table closest to a misspelt member, by Typo
-// tolerance's own distance and allowance (CONTEXT.md), so the suggestion
-// follows the search's rules: none for a short or numeric name, and none
-// further off than a search would match. Ties go to the name nearest in
-// length (a typo, not a completion), then the lower id.
+// tolerance's rule (closestName, CONTEXT.md); a last tie goes to the lower id.
 export function closestPokemonName(written: string): string | null {
-	const allowance = typoAllowance(written);
-	let best: { name: string; typos: number; lengthGap: number; id: number } | null = null;
-	for (const [name, [id]] of Object.entries(POKEMON_NAMES)) {
-		const typos = typoDistance(written, name);
-		if (typos > allowance) continue;
-		const candidate = { name, typos, lengthGap: Math.abs(name.length - written.length), id };
-		if (
-			!best ||
-			candidate.typos < best.typos ||
-			(candidate.typos === best.typos &&
-				(candidate.lengthGap < best.lengthGap || (candidate.lengthGap === best.lengthGap && candidate.id < best.id)))
-		) {
-			best = candidate;
-		}
-	}
-	return best?.name ?? null;
+	namesById ??= Object.entries(POKEMON_NAMES)
+		.sort(([, [a]], [, [b]]) => a - b)
+		.map(([name]): [string, string] => [name, name]);
+	return closestName(written, namesById);
 }
 
 function memberMoves(member: RosterMember, generation: number | null, game: string | null, data: TeamData): MemberMove[] {
 	// A learnset can only answer for a game the cache keeps: a pickable one.
 	const checkable = generation !== null && isTeamGame(generation, game);
 	const learnset = checkable ? data.learnsets.get(member.name) : undefined;
+	// A suggestion the member already has is dropped: the fix's Replace would
+	// refuse it as a second copy.
+	const held = new Set(member.moveNames.map(moveKey));
 	return member.moveNames.map((name) => {
 		const known = findMove(name);
 		const key = moveKey(name);
+		const label = known?.label ?? formatItemName(name);
+		if (!known) {
+			const closest = closestMove(name);
+			const suggestion = closest && !held.has(closest.name) ? closest : null;
+			return { name, known, key, label, status: "unknown", suggestion, shown: null, illegal: false };
+		}
 		const detail = data.moveDetails.get(key);
 		const status = detail === undefined ? "loading" : detail === null ? "failed" : "loaded";
 		const shown = detail && game !== null ? resolveMoveForGame(key, detail, game) : null;
 		const illegal = !!learnset && game !== null && !learnset.some((m) => m.name === key && m.versionGroup === game);
-		return { name, known, key, label: known?.label ?? formatItemName(name), status, shown, illegal };
+		return { name, known, key, label, status, suggestion: null, shown, illegal };
 	});
 }
 
@@ -338,15 +346,18 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "gam
 	const game = teamGame(team);
 	const members = teamRoster(team, data.rows).map((m) => memberState(m, team.generation, game, data));
 	const failedMoves = members.flatMap((m) => m.moves.flatMap((move) => (move.status === "failed" ? [{ slot: m.slot, move: move.key, label: move.label }] : [])));
+	const unknownMoves = members.flatMap((m) =>
+		m.moves.flatMap((move) => (move.status === "unknown" ? [{ slot: m.slot, move: move.name, label: move.label, suggestion: move.suggestion }] : [])),
+	);
 	const era = team.generation === null ? undefined : typeChartEra(team.generation);
-	if (!era) return { members, warnings: [], game, failedMoves, analysis: null };
+	if (!era) return { members, warnings: [], game, failedMoves, unknownMoves, analysis: null };
 
 	const counted = members.filter((m) => m.uncounted === null).length;
 	const offenceCounted = members.filter((m) => m.uncounted === null && !m.offenceUncounted).length;
 	const warnings = counted < members.length ? [`${counted} of ${members.length} members counted`] : [];
 	if (offenceCounted < counted) warnings.push(`${offenceCounted} of ${members.length} members counted on offence`);
 	// Nothing to judge: every count would be 0 and every type a finding.
-	if (counted === 0) return { members, warnings, game, failedMoves, analysis: null };
+	if (counted === 0) return { members, warnings, game, failedMoves, unknownMoves, analysis: null };
 
 	const generation = team.generation;
 	const defence = era.types.map((type): DefenceRow => {
@@ -389,6 +400,7 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "gam
 		warnings,
 		game,
 		failedMoves,
+		unknownMoves,
 		analysis: { headlines: headlinesOf(defence, coverage), defence, coverage, footnote: TEAM_ANALYSIS_FOOTNOTE },
 	};
 }
