@@ -5,6 +5,7 @@ import {
 	gigantamaxFormPath,
 	imagePath,
 	type ImageSuffix,
+	itemImagePath,
 	megaFormPath,
 	pokemonFormPath,
 	pokemonPath,
@@ -74,6 +75,9 @@ const FETCH_CONCURRENCY = 10;
 // concurrency, and a hit resolves near-instantly (pure local file I/O) and
 // frees its slot immediately.
 const DISK_READ_CONCURRENCY = 50;
+
+// Where PokeAPI keeps every item's image, by item name (getItemImage).
+const ITEM_IMAGE_BASE = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/";
 
 // How a run of the detail-open plan (loadEntry) treats images: "hold" makes
 // blob URLs through ImageMemory for a screen to show, "store" writes bytes to
@@ -233,7 +237,7 @@ export class PokedexRepository {
 	// Same dedup, separate map: getOrFetchImage isn't built on getOrFetch (see
 	// its own comment), so it needs its own in-flight tracking keyed by
 	// relPath instead of cachePath.
-	private imageInFlight = new Map<string, Promise<string | null>>();
+	private imageInFlight = new Map<string, Promise<string>>();
 	// The two ImageModes: held images are blob URLs through ImageMemory
 	// (getOrFetchImage), stored ones bytes written with no URL (storeImage).
 	private readonly heldImages: ImageMode = {
@@ -438,14 +442,28 @@ export class PokedexRepository {
 	// (ADR-0028), so a view still showing it keeps loading it.
 	private async getOrFetchImage(url: string | null, key: number | string, suffix: ImageSuffix): Promise<string | null> {
 		if (!url) return null;
-		const relPath = imagePath(key, suffix);
-		const budgeted = suffix !== "sprite";
+		return this.holdImage(url, imagePath(key, suffix), suffix !== "sprite");
+	}
+
+	// A held item's image (CONTEXT.md "Team member"), by its PokeAPI item
+	// name: PokeAPI's `sprites.default` on /item/{name} is this URL, so no item
+	// record is fetched first. Resident, as sprites are: a picker row or chip
+	// keeps its URL while it is drawn, and every image together is under 1 MB
+	// (388 measured 2026-12-15). Rejects when it can't load (offline on a cold
+	// cache); nothing remembers the failure, so the next ask tries again.
+	getItemImage(name: string): Promise<string> {
+		return this.holdImage(`${ITEM_IMAGE_BASE}${name}.png`, itemImagePath(name), false);
+	}
+
+	// The held ImageMode's one image: memory, then the store, then the
+	// network, written through to both.
+	private async holdImage(url: string, relPath: string, budgeted: boolean): Promise<string> {
 		const mem = this.imageMemCache.get(relPath);
 		if (mem) return mem;
 		const pending = this.imageInFlight.get(relPath);
 		if (pending) return pending;
 
-		const load = (async (): Promise<string | null> => {
+		const load = (async (): Promise<string> => {
 			const cached = await this.cache.readBinary(relPath);
 			if (cached) return this.imageMemCache.put(relPath, cached, budgeted);
 			const buffer = await this.client.fetchImageBinary(url);

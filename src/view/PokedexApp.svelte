@@ -372,6 +372,7 @@
 				loadLearnset={(id) => repository.getLearnset(id)}
 				loadMoveDetail={(name) => repository.getMoveDetails(name)}
 				loadAbilityDescription={(name) => repository.getAbilityDescription(name)}
+				loadItemImage={(name) => repository.getItemImage(name)}
 				loadMoveDetails={(names, onResult) => repository.getMoveDetailsForMoves(names, onResult)}
 				enabledGenerations={settings.enabledGenerations}
 				loading={view.progress.loaded < view.progress.total}

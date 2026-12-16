@@ -16,6 +16,7 @@
 	import { getScroller } from "../viewportWatch";
 	import TypeBadge from "./TypeBadge.svelte";
 	import TeamAbilityPicker from "./TeamAbilityPicker.svelte";
+	import ItemImage from "./ItemImage.svelte";
 	import TeamItemPicker from "./TeamItemPicker.svelte";
 	import TeamMovePicker from "./TeamMovePicker.svelte";
 	import TeamQuickAdd from "./TeamQuickAdd.svelte";
@@ -26,7 +27,7 @@
 	// Nothing here reads Active Gen: a team's typing and type chart are its own
 	// generation's (utils/teamAnalysis.ts).
 	let {
-		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, loadAbilityDescription, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons,
+		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, loadAbilityDescription, loadItemImage, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons,
 		useCategoryIcons, phone, openPath,
 		onOpenTeam, onBackToTeams, onBackToTable,
 	}: {
@@ -49,6 +50,9 @@
 		// An ability's description for the ability picker's Info popovers (the
 		// repository's getAbilityDescription).
 		loadAbilityDescription: (name: string) => Promise<string | null>;
+		// A held item's image, by its PokeAPI name, for the item chip and picker
+		// (the repository's getItemImage); rejects when it can't load.
+		loadItemImage: (name: string) => Promise<string>;
 		enabledGenerations: readonly number[];
 		// The browse load is still streaming rows in: a member with no row yet
 		// is loading, not failed.
@@ -691,7 +695,12 @@
 								title={itemTitle(member, team)}
 								aria-label={`Held item: ${itemTitle(member, team)}`}
 								onclick={() => openItemPicker(team, member)}
-							>{member.item ? itemText(member.item) : "Item"}</button>
+							>{#if member.item?.known}<ItemImage
+										name={member.item.known.name}
+										size={16}
+										reserve={false}
+										load={loadItemImage}
+									/>{/if}<span class="item-label">{member.item ? itemText(member.item) : "Item"}</span></button>
 						{/if}
 						<div class="move-slots" role="group" aria-label="Moves">
 							{#each member.moves as move, i (i)}
@@ -836,6 +845,7 @@ fresh. -->
 					generation={team.generation}
 					current={member.item?.known?.name ?? member.item?.name ?? null}
 					sheet={phone}
+					{loadItemImage}
 					onPick={(item) => writeItem(team, member, item)}
 					onRemove={() => writeItem(team, member, null)}
 					onClose={() => (itemPicker = null)}
@@ -1298,7 +1308,11 @@ here: its record already moved to the new path (TeamRenames). -->
 	}
 	/* button.item-chip: as the ability chip, in the text colour rather than
 	the accent, since an item isn't analysed. */
+	/* Flex, for the item's image (ItemImage) before its name. */
 	button.item-chip {
+		display: inline-flex;
+		align-items: center;
+		max-width: 100%;
 		height: auto;
 		min-height: 0;
 		padding: 1px var(--lk-space-2);
@@ -1310,6 +1324,23 @@ here: its record already moved to the new path (TeamRenames). -->
 		font-size: 0.8em;
 		line-height: 1.5;
 		cursor: pointer;
+	}
+	/* The image fills the space the left padding would: "Heavy-Duty Boots"
+	overflowed a 390px leaf's 138px card column by 2px with the full padding.
+	Only once the image shows: one that can't load (offline) leaves the chip
+	as a text-only one, its zero-size probe taking no room. */
+	button.item-chip:has(:global(.item-image)) {
+		padding-left: var(--lk-space-1);
+	}
+	button.item-chip :global(.item-image) {
+		margin-right: 3px;
+	}
+	/* A name longer than every item's today still never widens its card. */
+	.item-label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	button.item-chip.empty {
 		border-style: dashed;

@@ -5,6 +5,7 @@
 	import { createInfoDescription } from "../infoDescription.svelte";
 	import { getScroller, watchSize } from "../viewportWatch";
 	import Icon from "./Icon.svelte";
+	import ItemImage from "./ItemImage.svelte";
 	import InfoPopoverBox from "./InfoPopoverBox.svelte";
 
 	// A Team member's held-item picker (CONTEXT.md "Team member"): every item
@@ -13,7 +14,7 @@
 	// table (offline). A tap picks; the Team screen writes it and closes the
 	// picker. At phone width the Team screen shows it alone, as a full-screen
 	// sheet, as it does the move picker.
-	let { memberLabel, generation, current, sheet, onPick, onRemove, onClose }: {
+	let { memberLabel, generation, current, sheet, loadItemImage, onPick, onRemove, onClose }: {
 		memberLabel: string;
 		generation: number;
 		// The item written in the note, or null: offered as Remove, and its row
@@ -21,6 +22,9 @@
 		current: string | null;
 		// Drawn as the whole screen (the phone band): its header sticks.
 		sheet: boolean;
+		// Each row's image (the repository's getItemImage), asked for once the
+		// row nears the viewport (ItemImage).
+		loadItemImage: (name: string) => Promise<string>;
 		onPick: (item: string) => void;
 		onRemove: () => void;
 		onClose: () => void;
@@ -74,7 +78,7 @@
 							class:current={item.name === current}
 							aria-pressed={item.name === current}
 							onclick={() => onPick(item.name)}
-						>{item.label}</button>
+						><ItemImage name={item.name} size={24} reserve={true} load={loadItemImage} />{item.label}</button>
 						<span class="pkdx-info-target item-info" aria-label={`About ${item.label}`} {...popover.target(item.name)}
 							><Icon name="info" size={14} strokeWidth={2} /></span
 						>
@@ -169,7 +173,9 @@
 	button.item-pick {
 		flex: 1;
 		display: flex;
+		align-items: center;
 		justify-content: flex-start;
+		gap: var(--lk-space-2);
 		min-width: 0;
 		height: auto;
 		min-height: 0;

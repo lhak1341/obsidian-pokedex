@@ -37,3 +37,10 @@ export function pokemonFormPath(formName: string): string {
 export function gigantamaxFormPath(varietyKey: string): string {
 	return `gigantamax-forms/${varietyKey}.json`;
 }
+
+// A held item's image, by its PokeAPI item name (getItemImage). Beside the
+// item's description (`items/{name}.json`): shared across species, so only
+// clearAll removes it.
+export function itemImagePath(name: string): string {
+	return `items/${name}.png`;
+}

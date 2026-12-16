@@ -1611,3 +1611,79 @@ describe("PokedexRepository image memory", () => {
 		expect(repository.imagePathOf(artworkDataUri ?? "")).toBeNull();
 	});
 });
+
+// A held item's image (#68): one per item name, shared by every member and
+// species, so it is held like a sprite and only the global clear removes it.
+describe("item images", () => {
+	const scarfUrl = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/choice-scarf.png";
+
+	it("fetches an item's image from its PokeAPI name and keeps it under items/", async () => {
+		const { cache, client, repository } = makeRepository();
+
+		const url = await repository.getItemImage("choice-scarf");
+
+		expect(client.fetchImageBinary).toHaveBeenCalledWith(scarfUrl);
+		expect(await cache.exists("items/choice-scarf.png")).toBe(true);
+		expect(repository.imagePathOf(url)).toBe("items/choice-scarf.png");
+	});
+
+	it("reads an item's image from the store before the network", async () => {
+		const { cache, client, repository } = makeRepository();
+		await repository.getItemImage("choice-scarf");
+		client.fetchImageBinary.mockClear();
+
+		const fresh = new PokedexRepository(client, cache, { objectUrls: new RecordingObjectUrls() });
+		const url = await fresh.getItemImage("choice-scarf");
+
+		expect(client.fetchImageBinary).not.toHaveBeenCalled();
+		expect(fresh.imagePathOf(url)).toBe("items/choice-scarf.png");
+	});
+
+	it("never evicts an item's image to make room", async () => {
+		const { client, objectUrls, repository } = makeRepository(300);
+		client.imageSize = 100;
+		const url = await repository.getItemImage("choice-scarf");
+
+		for (const id of [2, 3, 4]) await extrasOf(repository, id, "official-artwork");
+
+		expect(objectUrls.live.has(url)).toBe(true);
+		expect(repository.imagePathOf(url)).toBe("items/choice-scarf.png");
+	});
+
+	it("clearAll forgets an item's image without revoking it, and the next ask fetches it again", async () => {
+		const { cache, client, objectUrls, repository } = makeRepository();
+		const url = await repository.getItemImage("choice-scarf");
+		client.fetchImageBinary.mockClear();
+
+		await repository.clearAll();
+
+		expect(await cache.exists("items/choice-scarf.png")).toBe(false);
+		expect(objectUrls.live.has(url)).toBe(true);
+		const again = await repository.getItemImage("choice-scarf");
+		expect(client.fetchImageBinary).toHaveBeenCalledWith(scarfUrl);
+		expect(again).not.toBe(url);
+	});
+
+	it("clearRange leaves item images: they are shared across species", async () => {
+		const { cache, client, repository } = makeRepository();
+		await repository.getTableRows({ start: 1, end: 2 });
+		const url = await repository.getItemImage("choice-scarf");
+		client.fetchImageBinary.mockClear();
+
+		await repository.clearRange({ id: 1, name: "Test Gen", start: 1, end: 2 });
+
+		expect(await cache.exists("items/choice-scarf.png")).toBe(true);
+		expect(await repository.getItemImage("choice-scarf")).toBe(url);
+		expect(client.fetchImageBinary).not.toHaveBeenCalled();
+	});
+
+	it("rejects an item's image that can't load, and tries again on the next ask", async () => {
+		const { client, repository } = makeRepository();
+		client.failImage = true;
+
+		await expect(repository.getItemImage("choice-scarf")).rejects.toThrow();
+
+		client.failImage = false;
+		expect(repository.imagePathOf(await repository.getItemImage("choice-scarf"))).toBe("items/choice-scarf.png");
+	});
+});
