@@ -153,13 +153,12 @@
 			for (const row of withMoves) requestLearnset(row);
 		});
 	});
-	// Members whose fetch failed, and moves whose details failed: one Retry
-	// for all of them in the warnings row, like browse's banner, not one per
-	// card. It retries every missing browse row, these members among them,
-	// and asks again for every failed move.
+	// Members whose fetch failed, moves whose details failed and evolution
+	// lines that failed: one Retry for all of them in the warnings row, like
+	// browse's banner, not one per card. It retries every missing browse row,
+	// these members among them, and asks again for every failed move and line.
 	const failedMembers = $derived(loading ? 0 : roster.filter((m) => m.uncounted === "not-loaded").length);
 	const failedMoveNames = $derived([...new Set((teamView?.failedMoves ?? []).map((f) => f.move))]);
-	const failedCount = $derived(failedMembers + failedMoveNames.length);
 	// Hand-written moves the table doesn't know: kept, not counted, each named
 	// in the warnings row with its "Did you mean" fix when one is close.
 	const unknownMoves = $derived(
@@ -193,6 +192,7 @@
 			moveDetails.delete(name);
 			requestMove(name);
 		}
+		for (const { id } of failedLines) requestChain(id);
 	}
 
 	// "New team": an empty team, opened with its name selected. Re-read at once:
@@ -562,17 +562,36 @@
 	}
 
 	// Each member's scoped evolution chain by its row's id, asked for once per id
-	// while the screen is open: null while loading and when there is none,
-	// both drawn as no strip. Untracked, so the effect follows the roster only.
+	// while the screen is open (again from Retry): null while loading and when
+	// it failed, both drawn as no strip. A Pokémon with no line still has a
+	// chain, so the loader's null is always a failure. Untracked, so the effect
+	// follows the roster only.
 	const chains = new SvelteMap<number, EvolutionNode | null>();
+	const failedChains = new SvelteSet<number>();
+	function requestChain(id: number) {
+		failedChains.delete(id);
+		chains.set(id, null);
+		void loadEvolutionChain(id).then((chain) => {
+			chains.set(id, chain);
+			if (chain === null) failedChains.add(id);
+		});
+	}
+	// One "couldn't load" line per failed line, named by its first member on
+	// the roster (a duplicate shares its chain).
+	const failedLines = $derived(
+		[...failedChains].flatMap((id) => {
+			const member = roster.find((m) => m.row?.id === id);
+			return member ? [{ id, member }] : [];
+		}),
+	);
+	// What Retry asks for again (see failedMembers).
+	const failedCount = $derived(failedMembers + failedMoveNames.length + failedLines.length);
 	const rowsById = $derived(new Map(rows.map((row) => [row.id, row])));
 	$effect(() => {
 		const ids = roster.flatMap((member) => (member.row ? [member.row.id] : []));
 		untrack(() => {
 			for (const id of ids) {
-				if (chains.has(id)) continue;
-				chains.set(id, null);
-				void loadEvolutionChain(id).then((chain) => chains.set(id, chain));
+				if (!chains.has(id)) requestChain(id);
 			}
 		});
 	});
@@ -813,6 +832,9 @@
 					<li class="lk-chip lk-chip--warning">
 						{failed.label} ({roster[failed.slot] ? memberText(roster[failed.slot]) : failed.label}) not counted: couldn't load
 					</li>
+				{/each}
+				{#each failedLines as { id, member } (id)}
+					<li class="lk-chip lk-chip--warning">{memberText(member)}'s evolution line couldn't load</li>
 				{/each}
 				{#if failedCount > 0}
 					<li>
