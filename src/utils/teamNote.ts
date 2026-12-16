@@ -1,6 +1,7 @@
 import { GENERATIONS, MOVE_VERSION_TABS_BY_GEN } from "../data/constants";
 import { HELD_ITEMS_FROM_GEN } from "../data/holdableItems";
 import { moveKey } from "../data/moveNames";
+import { writtenSlug } from "../data/nameTable";
 
 // A Team (CONTEXT.md) as its note's frontmatter says it, read the way
 // metadataCache hands frontmatter over: lenient on read (`pokedex: Team`,
@@ -124,8 +125,9 @@ function readName(raw: unknown): string | null {
 // Names PokeAPI spells differently (Vise Grip is vice-grip) still miss here:
 // a move or ability is matched by its names table (isMove, teamAnalysis).
 function readSlug(raw: unknown): string | null {
-	const name = readName(raw)?.replace(/[^\p{L}\p{N}\s-]/gu, "").trim();
-	return name ? name.replace(/\s+/g, "-") : null;
+	const name = readName(raw);
+	const slug = name === null ? "" : writtenSlug(name);
+	return slug === "" ? null : slug;
 }
 
 // The rest of a member, past its name: a bare name sets nothing.

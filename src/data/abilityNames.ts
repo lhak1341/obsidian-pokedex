@@ -28,3 +28,7 @@ export const abilityName: (name: string) => AbilityName | null = lookup.named;
 // main-series, newer than the table, or a bare "As One", which names two
 // (SHARED_ABILITY_KEYS).
 export const findAbility: (written: string) => AbilityName | null = lookup.find;
+
+// The ability a misspelt one most likely meant ("Did you mean Static?"), by
+// the shared rule (NameLookup.closest): none for a bare "As One".
+export const closestAbility: (written: string) => AbilityName | null = lookup.closest;

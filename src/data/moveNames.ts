@@ -1,5 +1,3 @@
-import { closestName } from "../utils/typoMatch";
-import { itemKey } from "./holdableItems";
 import movesData from "./moveNames.json";
 import { type NamedRecord, nameLookup, type NameTable } from "./nameTable";
 
@@ -37,20 +35,6 @@ export function moveKey(written: string): string {
 	return findMove(written)?.name ?? written;
 }
 
-let suggestible: [text: string, name: string][] | null = null;
-
-
-// The move a misspelt one most likely meant ("Did you mean Thunderbolt?"):
-// the closest PokeAPI or English name in the whole table, by the members'
-// rule (closestName), so it needs no learnset and works offline. None for a
-// name under five letters and digits: the allowance gives such a name no
-// typo, but a completion is still 0 typos away ("thun" is inside Thunder).
-export function closestMove(written: string): MoveName | null {
-	if (itemKey(written).length < 5) return null;
-	suggestible ??= Object.entries(MOVE_NAMES).flatMap(([name, [label]]): [string, string][] => [
-		[name, name],
-		[label.toLowerCase(), name],
-	]);
-	const name = closestName(written, suggestible);
-	return name === null ? null : moveName(name);
-}
+// The move a misspelt one most likely meant ("Did you mean Thunderbolt?"), by
+// the shared rule (NameLookup.closest).
+export const closestMove: (written: string) => MoveName | null = lookup.closest;

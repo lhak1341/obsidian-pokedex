@@ -185,7 +185,7 @@ describe("analyseTeam: who counts", () => {
 	});
 
 	it("draws no analysis with no member counted, but still says so", () => {
-		expect(analyse([], 9)).toEqual({ members: [], warnings: [], game: "scarlet-violet", failedMoves: [], unknownMoves: [], analysis: null });
+		expect(analyse([], 9)).toEqual({ members: [], warnings: [], game: "scarlet-violet", failedMoves: [], unknownMoves: [], unknownAbilities: [], analysis: null });
 		const view = analyse(["rattata-alola"], 1);
 		expect(view.warnings).toEqual(["0 of 1 members counted"]);
 		expect(view.analysis).toBe(null);
@@ -556,8 +556,8 @@ describe("analyseTeam: abilities on defence", () => {
 		expect(defence(["gengar"], 6, "ground")).toBe(0);
 		expect(defence(["gengar"], 7, "ground")).toBe(2);
 		const at = (generation: number) => analyse(["gengar"], generation).members[0]?.ability;
-		expect(at(3)).toEqual({ name: "levitate", known: abilityName("levitate"), key: "levitate", label: "Levitate", written: false, illegal: false });
-		expect(at(7)).toEqual({ name: "cursed-body", known: abilityName("cursed-body"), key: "cursed-body", label: "Cursed Body", written: false, illegal: false });
+		expect(at(3)).toEqual({ name: "levitate", known: abilityName("levitate"), key: "levitate", label: "Levitate", written: false, illegal: false, unknown: false, suggestion: null });
+		expect(at(7)).toEqual({ name: "cursed-body", known: abilityName("cursed-body"), key: "cursed-body", label: "Cursed Body", written: false, illegal: false, unknown: false, suggestion: null });
 	});
 
 	it("assumes nothing for a species with a choice of abilities", () => {
@@ -594,7 +594,7 @@ describe("analyseTeam: abilities on defence", () => {
 
 	it("keeps, flags and still counts an ability the species can't have", () => {
 		const team = [withAbility("gengar", "levitate")];
-		expect(analyse(team, 7).members[0]?.ability).toEqual({ name: "levitate", known: abilityName("levitate"), key: "levitate", label: "Levitate", written: true, illegal: true });
+		expect(analyse(team, 7).members[0]?.ability).toEqual({ name: "levitate", known: abilityName("levitate"), key: "levitate", label: "Levitate", written: true, illegal: true, unknown: false, suggestion: null });
 		expect(defence(team, 7, "ground")).toBe(0);
 		expect(analyse(team, 3).members[0]?.ability?.illegal).toBe(false);
 	});
@@ -610,6 +610,8 @@ describe("analyseTeam: abilities on defence", () => {
 				label: "Thick Fat",
 				written: true,
 				illegal: false,
+				unknown: false,
+				suggestion: null,
 			});
 			// Counted on defence: Thick Fat halves Fire and Ice.
 			expect(defence(team, 4, "fire")).toBe(0.5);
@@ -622,10 +624,50 @@ describe("analyseTeam: abilities on defence", () => {
 		expect(analyse([withAbility("gengar", "LEVITATE")], 7).members[0]?.ability?.illegal).toBe(true);
 	});
 
-	it("keeps today's reading of an ability the table doesn't know", () => {
-		const ability = analyse([withAbility("snorlax", "thick-fatt")], 4).members[0]?.ability;
-		expect(ability).toEqual({ name: "thick-fatt", known: null, key: "thick-fatt", label: "Thick Fatt", written: true, illegal: true });
+	it("reads an ability the table doesn't know as unknown, not illegal, with the closest ability", () => {
+		// As readTeamNote reads "Statik".
+		const view = analyse(["alakazam", withAbility("raichu", "statik")], 4);
+		const static_ = { name: "static", label: "Static" };
+		expect(view.members[1]?.ability).toEqual({
+			name: "statik",
+			known: null,
+			key: "statik",
+			label: "Statik",
+			written: true,
+			illegal: false,
+			unknown: true,
+			suggestion: static_,
+		});
+		expect(view.unknownAbilities).toEqual([{ slot: 1, ability: "statik", label: "Statik", suggestion: static_ }]);
+		// The member still counts: only its ability doesn't.
+		expect(view.warnings).toEqual([]);
+	});
+
+	it("judges a member with an unknown ability as having none, never its species' only one", () => {
+		// Gengar's only Gen 3 ability is Levitate, which would make Ground 0.
+		const team = [withAbility("gengar", "levitat")];
+		expect(defence(team, 3, "ground")).toBe(2);
+		expect(analyse(team, 3).unknownAbilities.map((u) => u.suggestion?.name ?? null)).toEqual(["levitate"]);
 		expect(defence([withAbility("snorlax", "thick-fatt")], 4, "fire")).toBe(1);
+	});
+
+	it("tells an unknown ability apart offline, before the member's row loads", () => {
+		const ability = analyse([withAbility("gengar", "levitat")], 7, []).members[0]?.ability;
+		expect([ability?.unknown, ability?.illegal]).toEqual([true, false]);
+	});
+
+	it("offers no suggestion for a short name or a bare As One", () => {
+		const view = analyse([withAbility("snorlax", "damq"), withAbility("gengar", "as-one")], 9);
+		expect(view.unknownAbilities).toEqual([
+			{ slot: 0, ability: "damq", label: "Damq", suggestion: null },
+			{ slot: 1, ability: "as-one", label: "As One", suggestion: null },
+		]);
+	});
+
+	it("reads a real ability no species lists as one it can't have, not unknown", () => {
+		const ability = analyse([withAbility("snorlax", "embody-aspect")], 9).members[0]?.ability;
+		expect([ability?.unknown, ability?.illegal, ability?.suggestion]).toEqual([false, true, null]);
+		expect(analyse([withAbility("snorlax", "embody-aspect")], 9).unknownAbilities).toEqual([]);
 	});
 
 	it("ignores an ability on a Gen 1-2 team, which had none", () => {

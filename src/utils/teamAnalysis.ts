@@ -1,6 +1,6 @@
 import type { TypeName } from "../data/constants";
 import { knownGeneration, POKEMON_NAMES } from "../data/pokemonNames";
-import { type AbilityName, findAbility } from "../data/abilityNames";
+import { type AbilityName, closestAbility, findAbility } from "../data/abilityNames";
 import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbilities";
 import { findHoldableItem, HELD_ITEMS_FROM_GEN, type HoldableItem } from "../data/holdableItems";
 import { closestMove, findMove, moveKey, type MoveName } from "../data/moveNames";
@@ -87,8 +87,16 @@ export interface MemberAbility {
 	// generation, which leaves nothing to pick (Gengar's Levitate in Gen 3).
 	written: boolean;
 	// Written, the member's row is loaded, and the species has no such ability
-	// at the team's generation. Kept, flagged and still counted.
+	// at the team's generation. Kept, flagged and still counted. Never for an
+	// unknown ability, which no species could list.
 	illegal: boolean;
+	// Written and the table doesn't know it (misspelt, newer than the table, or
+	// a bare "As One"): told apart offline, judged on defence as no ability
+	// (its key names no effect), with no fallback to the species' only one.
+	unknown: boolean;
+	// For an unknown one: the closest ability in the table ("Did you mean
+	// Static?"), or null when none is close. null otherwise.
+	suggestion: AbilityName | null;
 }
 
 // A member's held item, as its card's chip shows it. Shown and checked, never
@@ -207,6 +215,9 @@ export interface TeamView {
 	// Every move the table doesn't know, by slot: `move` as read (what a
 	// "Did you mean" fix replaces), `label` its chip's text.
 	unknownMoves: { slot: number; move: string; label: string; suggestion: MoveName | null }[];
+	// Every written ability the table doesn't know, by slot: `ability` as
+	// read, `label` its chip's text.
+	unknownAbilities: { slot: number; ability: string; label: string; suggestion: AbilityName | null }[];
 	analysis: TeamAnalysis | null;
 }
 
@@ -304,11 +315,17 @@ function memberAbility(member: RosterMember, generation: number | null): Pick<Te
 	const names = [...new Set(abilityOptions.map((a) => a.name))];
 	if (member.abilityName !== null) {
 		const ability = abilityAsRead(member.abilityName);
+		if (!ability.known) {
+			const unknown = { ...ability, written: true, illegal: false, unknown: true, suggestion: closestAbility(member.abilityName) };
+			return { ability: unknown, abilityOptions };
+		}
 		const illegal = member.row !== null && !names.includes(ability.key);
-		return { ability: { ...ability, written: true, illegal }, abilityOptions };
+		return { ability: { ...ability, written: true, illegal, unknown: false, suggestion: null }, abilityOptions };
 	}
+	// Only when none is written: an unknown one is never swapped for this.
 	const only = names.length === 1 ? names[0] : undefined;
-	return { ability: only === undefined ? null : { ...abilityAsRead(only), written: false, illegal: false }, abilityOptions };
+	const implied = only === undefined ? null : { ...abilityAsRead(only), written: false, illegal: false, unknown: false, suggestion: null };
+	return { ability: implied, abilityOptions };
 }
 
 // An ability as read, matched against the ability names table.
@@ -368,15 +385,18 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "gam
 	const unknownMoves = members.flatMap((m) =>
 		m.moves.flatMap((move) => (move.status === "unknown" ? [{ slot: m.slot, move: move.name, label: move.label, suggestion: move.suggestion }] : [])),
 	);
+	const unknownAbilities = members.flatMap((m) =>
+		m.ability?.unknown ? [{ slot: m.slot, ability: m.ability.name, label: m.ability.label, suggestion: m.ability.suggestion }] : [],
+	);
 	const era = team.generation === null ? undefined : typeChartEra(team.generation);
-	if (!era) return { members, warnings: [], game, failedMoves, unknownMoves, analysis: null };
+	if (!era) return { members, warnings: [], game, failedMoves, unknownMoves, unknownAbilities, analysis: null };
 
 	const counted = members.filter((m) => m.uncounted === null).length;
 	const offenceCounted = members.filter((m) => m.uncounted === null && !m.offenceUncounted).length;
 	const warnings = counted < members.length ? [`${counted} of ${members.length} members counted`] : [];
 	if (offenceCounted < counted) warnings.push(`${offenceCounted} of ${members.length} members counted on offence`);
 	// Nothing to judge: every count would be 0 and every type a finding.
-	if (counted === 0) return { members, warnings, game, failedMoves, unknownMoves, analysis: null };
+	if (counted === 0) return { members, warnings, game, failedMoves, unknownMoves, unknownAbilities, analysis: null };
 
 	const generation = team.generation;
 	const defence = era.types.map((type): DefenceRow => {
@@ -420,6 +440,7 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "gam
 		game,
 		failedMoves,
 		unknownMoves,
+		unknownAbilities,
 		analysis: { headlines: headlinesOf(defence, coverage), defence, coverage, footnote: TEAM_ANALYSIS_FOOTNOTE },
 	};
 }

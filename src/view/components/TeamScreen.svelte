@@ -172,6 +172,14 @@
 	// counted, and each named in the warnings row (a title has no hover on a
 	// phone).
 	const illegalMoves = $derived(roster.flatMap((m) => m.moves.filter((move) => move.illegal).map((move) => ({ member: m, move }))));
+	// Hand-written abilities the table doesn't know: kept, not counted, each
+	// named in the warnings row with its "Did you mean" fix when one is close.
+	const unknownAbilities = $derived(
+		(teamView?.unknownAbilities ?? []).flatMap((unknown) => {
+			const member = roster[unknown.slot];
+			return member ? [{ member, ...unknown }] : [];
+		}),
+	);
 	// Hand-written abilities the species can't have in the team's generation:
 	// kept, counted, and named in the warnings row the same way.
 	const illegalAbilities = $derived(roster.flatMap((m) => (m.ability?.illegal ? [{ member: m, ability: m.ability.label }] : [])));
@@ -358,6 +366,7 @@
 		const ability = member.ability;
 		if (!ability) return "Choose an ability";
 		const name = ability.label;
+		if (ability.unknown) return `${unknownAbilityText(member, name)} · not counted`;
 		if (ability.illegal) return `${name} · ${memberText(member)} can't have it in Gen ${team.generation ?? ""}`;
 		return ability.written ? name : `${name} · its only ability in Gen ${team.generation ?? ""}`;
 	}
@@ -618,6 +627,10 @@
 		});
 	}
 
+	function unknownAbilityText(member: TeamMemberState, label: string): string {
+		return `${memberText(member)}'s ability ${label} isn't an ability`;
+	}
+
 	// "Did you mean pikachu?": rewrites that `members` entry in place.
 	function acceptSuggestion(team: TeamNote, member: TeamMemberState, suggestion: string) {
 		teams.replaceMember(team.path, member.slot, member.name, suggestion).catch((error: unknown) => {
@@ -751,7 +764,7 @@
 				<TeamQuickAdd bind:this={quickAdd} {rows} generation={team.generation} onAdd={(row) => addMember(team, row)} />
 			</div>
 		</header>
-		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || unknownMoves.length > 0 || illegalMoves.length > 0 || illegalAbilities.length > 0 || illegalItems.length > 0}
+		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || unknownMoves.length > 0 || illegalMoves.length > 0 || unknownAbilities.length > 0 || illegalAbilities.length > 0 || illegalItems.length > 0}
 			<ul class="team-warnings">
 				{#each team.warnings as warning, i (i)}
 					<li class="lk-chip lk-chip--warning">{describeTeamWarning(warning)}</li>
@@ -775,6 +788,17 @@
 				{#each illegalMoves as { member, move }, i (i)}
 					<li class="lk-chip lk-chip--warning">
 						{memberText(member)} can't learn {move.label} in {gameLabel(team, teamView?.game ?? null)}
+					</li>
+				{/each}
+				{#each unknownAbilities as unknown, i (i)}
+					{@const { member, suggestion } = unknown}
+					<li class="lk-chip lk-chip--warning">
+						{unknownAbilityText(member, unknown.label)}
+						{#if suggestion}
+							<button type="button" class="lk-button suggestion" onclick={() => writeAbility(team, member, suggestion.name)}>
+								Did you mean {suggestion.label}?
+							</button>
+						{/if}
 					</li>
 				{/each}
 				{#each illegalAbilities as { member, ability }, i (i)}
@@ -869,7 +893,7 @@
 									class="set-cell ability-cell"
 									class:implied={member.ability !== null && !member.ability.written}
 									class:empty={member.ability === null}
-									class:illegal={member.ability?.illegal ?? false}
+									class:illegal={(member.ability?.illegal ?? false) || (member.ability?.unknown ?? false)}
 									aria-expanded={abilityPicker?.path === team.path && abilityPicker.slot === member.slot}
 									title={abilityTitle(member, team)}
 									aria-label={`Ability: ${abilityTitle(member, team)}`}
