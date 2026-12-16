@@ -572,6 +572,41 @@ describe("replaceTeamMemberMove", () => {
 	});
 });
 
+describe("a hand-written move the call names by its PokeAPI name", () => {
+	it("refuses to add a move the note already has in another spelling", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "pikachu", moves: ["Thunder Bolt"] }] };
+		expect(() => addTeamMemberMove(fm, 0, "pikachu", "thunderbolt")).toThrow("pikachu already has thunderbolt");
+		expect(fm.members).toEqual([{ name: "pikachu", moves: ["Thunder Bolt"] }]);
+	});
+
+	it("replaces that entry only, the other hand-written moves staying as written", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "pikachu", moves: ["Hi Jump Kick", "Thunder Bolt", "Vise Grip"] }] };
+		replaceTeamMemberMove(fm, 0, "pikachu", "thunderbolt", "surf");
+		expect(fm.members).toEqual([{ name: "pikachu", moves: ["Hi Jump Kick", "surf", "Vise Grip"] }]);
+	});
+
+	it("refuses a replace whose new move the note already has in another spelling", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "pikachu", moves: ["Thunder Bolt", "surf"] }] };
+		expect(() => replaceTeamMemberMove(fm, 0, "pikachu", "surf", "thunderbolt")).toThrow("pikachu already has thunderbolt");
+		expect(fm.members).toEqual([{ name: "pikachu", moves: ["Thunder Bolt", "surf"] }]);
+	});
+
+	it("removes that entry only", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "pikachu", moves: ["Hi Jump Kick", "Thunder Bolt", "Vise Grip"] }] };
+		removeTeamMemberMove(fm, 0, "pikachu", "thunderbolt");
+		expect(fm.members).toEqual([{ name: "pikachu", moves: ["Hi Jump Kick", "Vise Grip"] }]);
+	});
+
+	it("still finds an entry that matches no move by its slug (a Did you mean fix)", () => {
+		const fm: Record<string, unknown> = { members: [{ name: "pikachu", moves: ["Thunderbolx", "Vise Grip"] }] };
+		replaceTeamMemberMove(fm, 0, "pikachu", "thunderbolx", "thunderbolt");
+		expect(fm.members).toEqual([{ name: "pikachu", moves: ["thunderbolt", "Vise Grip"] }]);
+		const unknown: Record<string, unknown> = { members: [{ name: "pikachu", moves: ["Thunderbolx", "Vise Grip"] }] };
+		removeTeamMemberMove(unknown, 0, "pikachu", "thunderbolx");
+		expect(unknown.members).toEqual([{ name: "pikachu", moves: ["Vise Grip"] }]);
+	});
+});
+
 describe("setTeamMemberAbility", () => {
 	it("turns a bare name into a map, keeping every other entry and key as written", () => {
 		const fm: Record<string, unknown> = { pokedex: "team", tags: ["x"], members: [" Gengar ", "eevee"] };

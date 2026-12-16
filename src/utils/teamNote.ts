@@ -1,5 +1,6 @@
 import { GENERATIONS, MOVE_VERSION_TABS_BY_GEN } from "../data/constants";
 import { HELD_ITEMS_FROM_GEN } from "../data/holdableItems";
+import { moveKey } from "../data/moveNames";
 
 // A Team (CONTEXT.md) as its note's frontmatter says it, read the way
 // metadataCache hands frontmatter over: lenient on read (`pokedex: Team`,
@@ -120,7 +121,8 @@ function readName(raw: unknown): string | null {
 // the game prints it ("Thunder Punch", "King's Shield") or as PokeAPI names
 // it: PokeAPI names have no spaces and no punctuation but hyphens, and one
 // with either never loads, and is never found in a learnset or ability list.
-// Names PokeAPI spells differently (Vise Grip is vice-grip) still miss.
+// Names PokeAPI spells differently (Vise Grip is vice-grip) still miss here:
+// a move is matched by the move names table (isMove, teamAnalysis).
 function readSlug(raw: unknown): string | null {
 	const name = readName(raw)?.replace(/[^\p{L}\p{N}\s-]/gu, "").trim();
 	return name ? name.replace(/\s+/g, "-") : null;
@@ -341,14 +343,14 @@ function canonicalEntry(map: Record<string, unknown>): unknown {
 	return Object.keys(kept).length === 1 ? kept.name : kept;
 }
 
-// Removes one copy of `move` (as read: trimmed, any case, spaces as hyphens) from the member in
+// Removes one copy of `move` (found as isMove finds it) from the member in
 // `slot`, every other entry, move and key staying as written. Throws, changing
 // nothing, when the slot no longer holds `expected` or that move.
 export function removeTeamMemberMove(frontmatter: Record<string, unknown>, slot: number, expected: string, move: string): void {
 	const { entries, index } = slotEntry(frontmatter, slot, expected);
 	const entry = entries[index];
 	const moves = isRecord(entry) && Array.isArray(entry.moves) ? (entry.moves as unknown[]) : [];
-	const at = moves.findIndex((raw) => readSlug(raw) === move);
+	const at = moves.findIndex((raw) => isMove(raw, move));
 	if (!isRecord(entry) || at === -1) throw new Error(`${expected} no longer has ${move}`);
 	const next = canonicalEntry({ ...entry, moves: moves.filter((_, i) => i !== at) });
 	frontmatter.members = entries.map((e, i) => (i === index ? next : e));
@@ -391,8 +393,18 @@ function withMoves(entry: unknown, moves: unknown[]): Record<string, unknown> {
 	return isRecord(entry) ? { ...entry, moves } : { name: entry, moves };
 }
 
+// Whether an entry as written is `move` (a PokeAPI name, or a move as read):
+// both sides compared by their match in the move names table, so "Thunder
+// Bolt" is `thunderbolt`; an entry matching no move compares by its slug as
+// read (trimmed, any case, spaces as hyphens), so an unknown one can still be
+// replaced or removed.
+function isMove(raw: unknown, move: string): boolean {
+	const slug = readSlug(raw);
+	return slug !== null && moveKey(slug) === moveKey(move);
+}
+
 function hasMove(moves: readonly unknown[], move: string): boolean {
-	return moves.some((raw) => readSlug(raw) === move);
+	return moves.some((raw) => isMove(raw, move));
 }
 
 // Adds `move` (a canonical PokeAPI move name) at the end of the member in
@@ -411,7 +423,7 @@ export function addTeamMemberMove(frontmatter: Record<string, unknown>, slot: nu
 }
 
 // Puts `to` (a canonical PokeAPI move name) in place of one copy of `from`
-// (as read: trimmed, any case, spaces as hyphens) in the member in `slot`, every other move and
+// (found as isMove finds it) in the member in `slot`, every other move and
 // key staying as written; no cap, so a hand-written fifth move can be
 // replaced too. Throws, changing nothing, when the slot no longer holds
 // `expected` or `from`, or already has `to`.
@@ -419,7 +431,7 @@ export function replaceTeamMemberMove(frontmatter: Record<string, unknown>, slot
 	const { entries, index } = slotEntry(frontmatter, slot, expected);
 	const entry = entries[index];
 	const moves = writtenMoves(entry, index);
-	const at = moves.findIndex((raw) => readSlug(raw) === from);
+	const at = moves.findIndex((raw) => isMove(raw, from));
 	if (at === -1) throw new Error(`${expected} no longer has ${from}`);
 	if (hasMove(moves, to)) throw new Error(`${expected} already has ${to}`);
 	frontmatter.members = entries.map((e, i) => (i === index ? withMoves(entry, moves.map((m, j) => (j === at ? to : m))) : e));

@@ -45,3 +45,9 @@ export function findMove(written: string): MoveName | null {
 	const name = byKey.get(itemKey(written));
 	return name === undefined ? null : moveName(name);
 }
+
+// What two spellings of one move are compared by: the matched PokeAPI name,
+// else the move as given (a slug the table doesn't know, compared as written).
+export function moveKey(written: string): string {
+	return findMove(written)?.name ?? written;
+}

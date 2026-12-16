@@ -4,7 +4,7 @@
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import { FIRST_CATEGORY_GEN, GENERATIONS } from "../../data/constants";
 	import { HELD_ITEMS_FROM_GEN } from "../../data/holdableItems";
-	import { moveName } from "../../data/moveNames";
+	import { moveKey, moveName } from "../../data/moveNames";
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
 	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
@@ -968,7 +968,7 @@ phone width. Keyed by what it picks for, so a new target opens fresh. -->
 					generation={team.generation}
 					learnset={pickerLearnset}
 					{moveDetails}
-					taken={[...pickerMember.moveNames, ...writingMoves]}
+					taken={[...pickerMember.moveNames.map(moveKey), ...writingMoves]}
 					replacing={picker.replacing}
 					{useTypeIcons}
 					{useCategoryIcons}

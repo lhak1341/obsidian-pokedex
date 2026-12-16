@@ -2,7 +2,7 @@ import type { TypeName } from "../data/constants";
 import { knownGeneration, POKEMON_NAMES } from "../data/pokemonNames";
 import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbilities";
 import { findHoldableItem, HELD_ITEMS_FROM_GEN, type HoldableItem } from "../data/holdableItems";
-import { findMove, type MoveName } from "../data/moveNames";
+import { findMove, moveKey, type MoveName } from "../data/moveNames";
 import type { AbilityEntry, MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
 import { resolveDatedAbilities } from "./abilities";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
@@ -268,7 +268,7 @@ function memberMoves(member: RosterMember, generation: number | null, game: stri
 	const learnset = checkable ? data.learnsets.get(member.name) : undefined;
 	return member.moveNames.map((name) => {
 		const known = findMove(name);
-		const key = known?.name ?? name;
+		const key = moveKey(name);
 		const detail = data.moveDetails.get(key);
 		const status = detail === undefined ? "loading" : detail === null ? "failed" : "loaded";
 		const shown = detail && game !== null ? resolveMoveForGame(key, detail, game) : null;
