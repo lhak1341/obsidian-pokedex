@@ -40,7 +40,7 @@ The Svelte components, view-state classes, and table/detail-screen UI. CONTEXT.m
 
 ## Testing
 
-- Vitest has no Svelte plugin or jsdom (ADR-0003), so a `.svelte.ts` rune module can't be tested. Put the branching in `utils/` (`infoPopoverPin.ts`, `pressHold.ts`), and give a DOM-bound module its DOM piece as a parameter so a test passes a fake: `resolvePortraitScale(…, measure)`, `settleEvolutionLayout(…, read, apply)`, `keepTopRow` (`fakeScrollList`), the `watch*` functions, and the press bindings' `PressWatch` and `openMenu` (fakes in `view/__fixtures__/`; they stay two bindings, ADR-0013).
+- Vitest has no Svelte plugin or jsdom (ADR-0003), so a `.svelte.ts` rune module can't be tested. Put the branching in `utils/` (`pressHold.ts`), and give a DOM-bound module its DOM piece as a parameter so a test passes a fake (`settleEvolutionLayout(…, read, apply)`, `keepTopRow`; fakes in `view/__fixtures__/`; the press bindings stay two, ADR-0013).
 - Tests stub `ResizeObserver` with `vi.stubGlobal`, and a global `requestAnimationFrame` that throws, since frames come from the element's own window.
 - An async settle loop that an event starts takes a run counter so a newer event stops the older run, and a superseded unsettled run's target carries to the newer one (two Card size loops once scrolled toward their own anchors in turn, 55px off).
 
@@ -52,11 +52,8 @@ The Svelte components, view-state classes, and table/detail-screen UI. CONTEXT.m
 ## Table layout
 
 - Two grid items in one area, or spanning the same tracks, never make room for each other, so they overlap only for data that narrows those tracks (StatBars' "Total"/"318" on Bulbasaur). Give each item its own track, and live-check the narrowest data.
-- A percentage column width with a minimum floor needs `table-layout: auto`, a plain `width: N%` on `<col>` and a real `min-width` on the `<th>` (`TableGrid.svelte`). `fixed` silently ignores `min-width`/`max-width` and `max()`/`calc()` on `<col>`. `text-overflow: ellipsis` collapses the min-content width that holds the floor (`overflow: hidden` alone does not); a second line can still ellipsize with `display: block; width: 0; min-width: 100%` (`.form-line`).
 - Adding or removing an element in any cell lays out the whole auto table again (65–90 ms at 4× for one 5px dot). Draw per-row markers on every row and show them by class with `visibility` (`markedName`, ADR-0017).
 - Under `border-collapse` a row's height takes half of each border it shares, so the first and last rows differ. Measure row height as the distance between two interior rows' tops, and give a spacer the rows' own border (`tableRowMetrics`, ADR-0019).
-- A `<tr>`/`<td>` can take `height: 0` (with `position: relative; overflow: visible` on the `td`) and still show absolutely positioned content: `MoveTable`'s evolution-level divider.
-- `stroke-dasharray` with a dash shorter than `stroke-width` plus `stroke-linecap: round` (EvolutionTree's connector) renders pill-shaped blobs, not circles. CSS gradients and dashed borders cannot reproduce it: reuse a real inline `<svg><line>`.
 
 ## Live verification
 

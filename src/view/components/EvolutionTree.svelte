@@ -168,6 +168,9 @@
 		overflow: visible;
 		pointer-events: none;
 	}
+	/* A dash shorter than the stroke width with round caps draws pill-shaped
+	dots, not circles: neither a CSS gradient nor a dashed border reproduces
+	it, so a connector elsewhere that should match reuses an <svg><line>. */
 	.evo-lines line {
 		stroke: var(--lk-text-muted);
 		stroke-width: 3;
