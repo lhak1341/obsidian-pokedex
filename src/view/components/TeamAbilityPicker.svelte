@@ -19,6 +19,8 @@
 		// (MemberAbility.key), or null: offered as Remove, and its option (if
 		// any) shown as chosen.
 		current: string | null;
+		// Asked for an option's name only, never `current`: a written ability the
+		// table doesn't know must make no request (#69).
 		getDescription: (name: string) => Promise<string | null>;
 		onPick: (ability: string) => void;
 		onRemove: () => void;

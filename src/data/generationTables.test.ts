@@ -270,6 +270,9 @@ describe("move names table", () => {
 	it("keys by PokeAPI move names, never a Z-move copy or a shadow move", () => {
 		for (const [name] of entries) expect(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name), name).toBe(true);
 		expect(entries.filter(([name]) => name.startsWith("shadow-")).map(([name]) => name)).toEqual(["shadow-ball", "shadow-bone", "shadow-claw", "shadow-force", "shadow-punch", "shadow-sneak"]);
+		// Kept however few Pokémon learn them (none, for Struggle and the Max and
+		// signature Z-moves), so a real move reads as "can't learn", never a typo.
+		expect(["struggle", "max-flare", "catastropika", "10-000-000-volt-thunderbolt"].filter((name) => !(name in MOVE_NAMES))).toEqual([]);
 	});
 
 	it("gives no two moves one key, so a move written any way finds one move", () => {
