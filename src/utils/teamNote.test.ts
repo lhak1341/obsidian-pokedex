@@ -614,6 +614,20 @@ describe("a member's moves and item as read", () => {
 		expect(team?.members[0]?.item).toBe("choice-band");
 	});
 
+	// Matched values (CONTEXT.md "Team member") are kept as written: reading
+	// a note never rewrites it, which would edit the file and risk a Sync
+	// conflict.
+	it("leaves the frontmatter exactly as written", () => {
+		const written = () => ({
+			pokedex: "team",
+			generation: 4,
+			members: ["pikachu", { name: "Pikachu", ability: "Static", item: "Light Ball", moves: ["Thunder Bolt", "Vise Grip", "Hi Jump Kick", "Thunderbolx", 7] }],
+		});
+		const fm = written();
+		read(fm);
+		expect(fm).toEqual(written());
+	});
+
 	it("finds a move written the way the game prints it to remove or replace", () => {
 		const fm: Record<string, unknown> = { members: [{ name: "electabuzz", moves: ["Thunder Punch", "Ice Punch"] }] };
 		removeTeamMemberMove(fm, 0, "electabuzz", "thunder-punch");

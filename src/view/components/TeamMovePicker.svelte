@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { findMove } from "../../data/moveNames";
 	import type { MoveDetail, MoveEntry } from "../../data/types";
 	import { resolveMovePicker, splitMovePickerRows } from "../../utils/movePicker";
 	import { formatItemName } from "../../utils/pokemonDisplay";
@@ -83,7 +84,7 @@
 	<div class="picker-bar">
 	<header class="picker-header">
 		<div class="picker-title">
-			<h3>{replacing ? `Replace ${slugText(replacing)}` : "Add a move"}</h3>
+			<h3>{replacing ? `Replace ${findMove(replacing)?.label ?? slugText(replacing)}` : "Add a move"}</h3>
 			<span class="picker-subtitle">{memberLabel} · {gameLabel}</span>
 		</div>
 		<button type="button" class="lk-button" onclick={onClose}>Done</button>

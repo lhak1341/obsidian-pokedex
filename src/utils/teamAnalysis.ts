@@ -2,11 +2,13 @@ import type { TypeName } from "../data/constants";
 import { knownGeneration, POKEMON_NAMES } from "../data/pokemonNames";
 import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbilities";
 import { findHoldableItem, HELD_ITEMS_FROM_GEN, type HoldableItem } from "../data/holdableItems";
+import { findMove, type MoveName } from "../data/moveNames";
 import type { AbilityEntry, MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
 import { resolveDatedAbilities } from "./abilities";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
 import { matchesGenerations } from "./filterPokemon";
 import { type MoveForGame, resolveMoveForGame } from "./moveForGame";
+import { formatItemName } from "./pokemonDisplay";
 import { ABILITIES_FROM_GEN, isTeamGame, teamGame, type TeamNote } from "./teamNote";
 import { type RosterMember, type RowsByPokemonName, teamRoster } from "./teamRoster";
 import { typoAllowance, typoDistance } from "./typoMatch";
@@ -33,7 +35,19 @@ export type Uncounted = "later-generation" | "unknown" | "generation-off" | "not
 
 // One of a member's moves, as its slot on the card draws it.
 export interface MemberMove {
+	// As read from the note (readTeamNote's slug): what the move menu's writes
+	// find the entry by.
 	name: string;
+	// Its record in the move names table, matched by any spelling of a real
+	// move ("Thunder Bolt", "Hi Jump Kick"), or null for one the table doesn't
+	// know.
+	known: MoveName | null;
+	// What its details and the learnset are looked up by: the matched PokeAPI
+	// name, else the name as read.
+	key: string;
+	// What its chip, title and warnings show: the English name, else the name
+	// as read, in words.
+	label: string;
 	// "loading" until its details arrive, "failed" when they couldn't load
 	// (offline and not cached): either way it is left out of offence.
 	status: "loaded" | "loading" | "failed";
@@ -169,7 +183,8 @@ export interface TeamView {
 	game: string | null;
 	// Every move whose details couldn't load, by slot: named as uncounted
 	// under the screen's one Retry.
-	failedMoves: { slot: number; move: string }[];
+	// `move` is the details' key (MemberMove.key), `label` its chip's text.
+	failedMoves: { slot: number; move: string; label: string }[];
 	analysis: TeamAnalysis | null;
 }
 
@@ -252,11 +267,13 @@ function memberMoves(member: RosterMember, generation: number | null, game: stri
 	const checkable = generation !== null && isTeamGame(generation, game);
 	const learnset = checkable ? data.learnsets.get(member.name) : undefined;
 	return member.moveNames.map((name) => {
-		const detail = data.moveDetails.get(name);
+		const known = findMove(name);
+		const key = known?.name ?? name;
+		const detail = data.moveDetails.get(key);
 		const status = detail === undefined ? "loading" : detail === null ? "failed" : "loaded";
-		const shown = detail && game !== null ? resolveMoveForGame(name, detail, game) : null;
-		const illegal = !!learnset && game !== null && !learnset.some((m) => m.name === name && m.versionGroup === game);
-		return { name, status, shown, illegal };
+		const shown = detail && game !== null ? resolveMoveForGame(key, detail, game) : null;
+		const illegal = !!learnset && game !== null && !learnset.some((m) => m.name === key && m.versionGroup === game);
+		return { name, known, key, label: known?.label ?? formatItemName(name), status, shown, illegal };
 	});
 }
 
@@ -320,7 +337,7 @@ function attackingTypes(era: TypeChartEra, member: TeamMemberState): TypeName[] 
 export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "game">, data: TeamData): TeamView {
 	const game = teamGame(team);
 	const members = teamRoster(team, data.rows).map((m) => memberState(m, team.generation, game, data));
-	const failedMoves = members.flatMap((m) => m.moves.flatMap((move) => (move.status === "failed" ? [{ slot: m.slot, move: move.name }] : [])));
+	const failedMoves = members.flatMap((m) => m.moves.flatMap((move) => (move.status === "failed" ? [{ slot: m.slot, move: move.key, label: move.label }] : [])));
 	const era = team.generation === null ? undefined : typeChartEra(team.generation);
 	if (!era) return { members, warnings: [], game, failedMoves, analysis: null };
 

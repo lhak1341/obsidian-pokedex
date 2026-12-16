@@ -357,6 +357,7 @@ const moveDetail = (type: string, category: MoveDetail["category"] = "special", 
 });
 const MOVES = new Map<string, MoveDetail | null>([
 	["thunderbolt", moveDetail("electric")],
+	["high-jump-kick", moveDetail("fighting", "physical")],
 	["surf", moveDetail("water")],
 	["swords-dance", moveDetail("normal", "status")],
 	// Normal until Gold/Silver made it Dark.
@@ -421,7 +422,7 @@ describe("analyseTeam: moves", () => {
 		// Hydro Pump failed; Thunderbolt loaded.
 		const view = withMoves(["alakazam", member("charizard", ["hydro-pump", "thunderbolt"])]);
 		expect(view.members[1]?.moves.map((m) => [m.name, m.status])).toEqual([["hydro-pump", "failed"], ["thunderbolt", "loaded"]]);
-		expect(view.failedMoves).toEqual([{ slot: 1, move: "hydro-pump" }]);
+		expect(view.failedMoves).toEqual([{ slot: 1, move: "hydro-pump", label: "Hydro Pump" }]);
 		// Hydro Pump would hit Fire 2x.
 		expect(coverageOf(view, "fire")).toEqual({ best: 1, slots: [0, 1] });
 		expect(coverageOf(view, "water")).toEqual({ best: 2, slots: [1] });
@@ -441,6 +442,33 @@ describe("analyseTeam: moves", () => {
 		expect(loading.members[1]?.moves[0]?.status).toBe("loading");
 		expect(loading.failedMoves).toEqual([]);
 		expect(coverageOf(loading, "grass")).toEqual({ best: 1, slots: [0] });
+	});
+
+	// Values as readTeamNote reads them: the note's "Thunder Bolt" and "Hi Jump
+	// Kick" come through as thunder-bolt and hi-jump-kick.
+	it("reads a hand-written move as the move its spelling matches, by its PokeAPI name", () => {
+		const learnsets = new Map([["charizard", learnset([["thunderbolt", "scarlet-violet"], ["high-jump-kick", "scarlet-violet"]])]]);
+		const view = withMoves([member("charizard", ["thunder-bolt", "hi-jump-kick"])], 9, { learnsets });
+		const moves = view.members[0]?.moves ?? [];
+		// Details and legality by the PokeAPI name, shown by the English one.
+		expect(moves.map((m) => [m.name, m.known?.name, m.label, m.status, m.illegal])).toEqual([
+			["thunder-bolt", "thunderbolt", "Thunderbolt", "loaded", false],
+			["hi-jump-kick", "high-jump-kick", "High Jump Kick", "loaded", false],
+		]);
+		// Counted on offence: Thunderbolt hits Water 2x, High Jump Kick Normal 2x.
+		expect(coverageOf(view, "water")).toEqual({ best: 2, slots: [0] });
+		expect(coverageOf(view, "normal")).toEqual({ best: 2, slots: [0] });
+	});
+
+	it("shows a picked move by its English name", () => {
+		const view = withMoves([member("charizard", ["kings-shield", "u-turn"])]);
+		expect(view.members[0]?.moves.map((m) => m.label)).toEqual(["King’s Shield", "U-turn"]);
+	});
+
+	it("names a move that couldn't load by its English name", () => {
+		// Run together as hand-written, so neither the key nor the label is the name as read.
+		const view = withMoves([member("charizard", ["hydropump"])]);
+		expect(view.failedMoves).toEqual([{ slot: 0, move: "hydro-pump", label: "Hydro Pump" }]);
 	});
 
 	it("draws no coverage when no member counts on offence", () => {

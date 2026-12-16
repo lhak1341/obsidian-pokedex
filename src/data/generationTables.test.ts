@@ -14,6 +14,7 @@ import {
 	VERSION_TO_GENERATION,
 } from "./constants";
 import { findHoldableItem, HELD_ITEMS_FROM_GEN, HOLDABLE_ITEMS, holdableItemsIn, itemKey } from "./holdableItems";
+import { findMove, MOVE_NAMES } from "./moveNames";
 import { POKEMON_NAMES } from "./pokemonNames";
 import { TYPE_CHART_ERAS, typeChartEra, typeMultiplier } from "./typeChart";
 
@@ -249,5 +250,43 @@ describe("holdable items table", () => {
 
 	it("falls back to flavor text where PokeAPI has no effect entry", () => {
 		expect(HOLDABLE_ITEMS["covert-cloak"]?.[3]).toMatch(/^An item to be held by a Pokémon/);
+	});
+});
+
+describe("move names table", () => {
+	const entries = Object.entries(MOVE_NAMES);
+
+	it("gives every move an English name, then any old names", () => {
+		// 884 as of 2026-12-16: a big drop means a bad regeneration.
+		expect(entries.length).toBeGreaterThan(800);
+		for (const [name, entry] of entries) {
+			expect(Array.isArray(entry) && entry.length >= 1, name).toBe(true);
+			for (const text of entry) expect(typeof text === "string" && text.trim() !== "", `${name}: ${String(text)}`).toBe(true);
+		}
+	});
+
+	it("keys by PokeAPI move names, never a Z-move copy or a shadow move", () => {
+		for (const [name] of entries) expect(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name), name).toBe(true);
+		expect(entries.filter(([name]) => name.startsWith("shadow-")).map(([name]) => name)).toEqual(["shadow-ball", "shadow-bone", "shadow-claw", "shadow-force", "shadow-punch", "shadow-sneak"]);
+	});
+
+	it("gives no two moves one key, so a move written any way finds one move", () => {
+		const owners = new Map<string, string>();
+		for (const [name, written] of entries) {
+			for (const key of new Set([name, ...written].map(itemKey))) {
+				expect(owners.get(key) ?? name, `${key}: ${name} and ${owners.get(key)}`).toBe(name);
+				owners.set(key, name);
+			}
+		}
+	});
+
+	it("finds a move by its PokeAPI name, its English name in any spelling, or an old name", () => {
+		const found = (written: string) => findMove(written)?.name ?? null;
+		expect(["Vise Grip", "Hi Jump Kick", "SolarBeam", "King's Shield", "Thunder Bolt", "u-turn", "Faint Attack", "SmellingSalt"].map(found)).toEqual([
+			"vice-grip", "high-jump-kick", "solar-beam", "kings-shield", "thunderbolt", "u-turn", "feint-attack", "smelling-salts",
+		]);
+		expect([findMove("kings-shield")?.label, findMove("Hi Jump Kick")?.label]).toEqual(["King’s Shield", "High Jump Kick"]);
+		// A Z-move copy, a generic Z-move's name and a shadow move: none is a move a member can have.
+		expect(["breakneck-blitz--physical", "Breakneck Blitz", "shadow-rush", "Thunderbolx"].map(found)).toEqual([null, null, null, null]);
 	});
 });

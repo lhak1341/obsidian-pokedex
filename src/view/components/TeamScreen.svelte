@@ -4,6 +4,7 @@
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import { FIRST_CATEGORY_GEN, GENERATIONS } from "../../data/constants";
 	import { HELD_ITEMS_FROM_GEN } from "../../data/holdableItems";
+	import { moveName } from "../../data/moveNames";
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
 	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
@@ -139,7 +140,8 @@
 
 	// Untracked, so the effect follows the roster only.
 	$effect(() => {
-		const wanted = roster.flatMap((m) => m.moveNames);
+		// By the matched PokeAPI name, so "Thunder Bolt" loads as thunderbolt.
+		const wanted = roster.flatMap((m) => m.moves.map((move) => move.key));
 		const withMoves = roster.flatMap((m) => (m.row && m.moveNames.length > 0 ? [m.row] : []));
 		untrack(() => {
 			for (const name of wanted) {
@@ -285,9 +287,8 @@
 		return (team.generation !== null ? teamGames(team.generation).find((g) => g.key === game)?.label : undefined) ?? game ?? "";
 	}
 
-	// A PokeAPI move name as text no CSS capitalizes (a warning, a menu). The
-	// name is hand-written, so formatItemName skips empty words.
-	const moveText = formatItemName;
+	// A picked move's PokeAPI name as its English name, for a Notice.
+	const moveText = (name: string) => moveName(name)?.label ?? formatItemName(name);
 
 	// "+" for each slot past the member's moves, up to four; none where moves
 	// can't be picked (Gens 1-2, or before the member's row loads).
@@ -303,7 +304,7 @@
 	}
 
 	function moveTitle(move: MemberMove, member: TeamMemberState, team: TeamNote): string {
-		const name = moveText(move.name);
+		const name = move.label;
 		if (move.status === "failed") return `${name} · couldn't load, not counted`;
 		if (move.status === "loading") return `${name} · loading`;
 		const category = move.shown && (showsCategory(team) || move.shown.category === "status") ? `, ${move.shown.category}` : "";
@@ -317,18 +318,18 @@
 		if (canPickMoves(team, member)) {
 			menu.addItem((item) =>
 				item
-					.setTitle(`Replace ${moveText(move.name)}`)
+					.setTitle(`Replace ${move.label}`)
 					.setIcon("replace")
 					.onClick(() => openPicker(team, member, move.name)),
 			);
 		}
 		menu.addItem((item) =>
 			item
-				.setTitle(`Remove ${moveText(move.name)}`)
+				.setTitle(`Remove ${move.label}`)
 				.setIcon("trash-2")
 				.onClick(() => {
 					teams.removeMove(team.path, member.slot, member.name, move.name).catch((error: unknown) => {
-						new Notice(`Couldn't remove ${moveText(move.name)}: ${error instanceof Error ? error.message : String(error)}`);
+						new Notice(`Couldn't remove ${move.label}: ${error instanceof Error ? error.message : String(error)}`);
 					});
 				}),
 		);
@@ -737,7 +738,7 @@
 				{/each}
 				{#each illegalMoves as { member, move }, i (i)}
 					<li class="lk-chip lk-chip--warning">
-						{memberText(member)} can't learn {moveText(move.name)} in {gameLabel(team, teamView?.game ?? null)}
+						{memberText(member)} can't learn {move.label} in {gameLabel(team, teamView?.game ?? null)}
 					</li>
 				{/each}
 				{#each illegalAbilities as { member, ability }, i (i)}
@@ -750,7 +751,7 @@
 				{/each}
 				{#each teamView?.failedMoves ?? [] as failed, i (i)}
 					<li class="lk-chip lk-chip--warning">
-						{moveText(failed.move)} ({roster[failed.slot] ? memberText(roster[failed.slot]) : failed.move}) not counted: couldn't load
+						{failed.label} ({roster[failed.slot] ? memberText(roster[failed.slot]) : failed.label}) not counted: couldn't load
 					</li>
 				{/each}
 				{#if failedCount > 0}
@@ -875,7 +876,7 @@
 									settings say, since text badges leave no room for the
 									name; the button's title spells them out. -->
 									{#if move.shown}<TypeBadge type={move.shown.type} useIcon compact />{/if}
-									<span class="cell-value">{moveText(move.name)}</span>
+									<span class="cell-value">{move.label}</span>
 									{#if move.shown && showsCategory(team)}<CategoryBadge category={move.shown.category} useIcon compact />{/if}
 								</button>
 							{/each}
