@@ -32,6 +32,15 @@ export function indexRowsByPokemonName(rows: readonly PokedexTableRow[]): RowsBy
 	return new Map(rows.map((row) => [row.pokemonName, row]));
 }
 
+// Where a wide Team screen opens a member's picker: under the member's own
+// row of cards, so it is never a row away from the card it picks for. The
+// index of the last cell (card or free place) in that row, given the
+// roster's column count and how many cells it draws.
+export function pickerRowEnd(slot: number, columns: number, cells: number): number {
+	const perRow = Math.max(1, columns);
+	return Math.min(cells - 1, (Math.floor(slot / perRow) + 1) * perRow - 1);
+}
+
 export function teamRoster(team: Pick<TeamNote, "members" | "generation">, rows: RowsByPokemonName): RosterMember[] {
 	const { generation } = team;
 	return team.members.map(({ name, moves, ability, item }: TeamMember, slot) => {

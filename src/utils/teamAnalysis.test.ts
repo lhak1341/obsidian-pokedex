@@ -93,7 +93,7 @@ const analyse = (
 	generation: number | null,
 	from: readonly PokedexTableRow[] = rows,
 	enabledGenerations: readonly number[] = ALL_GENERATIONS,
-	extra: Partial<Pick<TeamData, "moveDetails" | "learnsets">> & { game?: string | null } = {},
+	extra: Partial<Pick<TeamData, "moveDetails" | "learnsets" | "preEvolutionLearnsets">> & { game?: string | null } = {},
 ) =>
 	analyseTeam(
 		{ members: members.map((m) => (typeof m === "string" ? member(m) : m)), generation, game: extra.game ?? null },
@@ -102,6 +102,7 @@ const analyse = (
 			enabledGenerations,
 			moveDetails: extra.moveDetails ?? new Map(),
 			learnsets: extra.learnsets ?? new Map(),
+			preEvolutionLearnsets: extra.preEvolutionLearnsets ?? new Map(),
 		},
 	);
 
@@ -419,6 +420,14 @@ describe("analyseTeam: moves", () => {
 		expect(gen1.members[0]?.moves[0]?.illegal).toBe(false);
 	});
 
+	it("never flags a move a pre-evolution learns in the team's game", () => {
+		// Charmander's Surf, as Staryu's Bubble Beam is Starmie's: learned before it evolves.
+		const learnsets = new Map([["charizard", learnset([["thunderbolt", "scarlet-violet"]])]]);
+		const preEvolutionLearnsets = new Map([["charizard", [learnset([["surf", "scarlet-violet"], ["bite", "sword-shield"]])]]]);
+		const view = withMoves([member("charizard", ["thunderbolt", "surf", "bite"])], 9, { learnsets, preEvolutionLearnsets });
+		expect(view.members[0]?.moves.map((m) => [m.name, m.illegal])).toEqual([["thunderbolt", false], ["surf", false], ["bite", true]]);
+	});
+
 	it("uses the moves that loaded, and names the ones that didn't", () => {
 		// Hydro Pump failed; Thunderbolt loaded.
 		const view = withMoves(["alakazam", member("charizard", ["hydro-pump", "thunderbolt"])]);
@@ -531,7 +540,7 @@ describe("analyseTeam: moves", () => {
 describe("analyseTeam: never Active Gen", () => {
 	it("gives the same result whatever generation browse has scoped the rows to", () => {
 		const team = { members: ["clefairy", "magnemite", "rattata-alola"].map((name) => member(name)), generation: 5, game: null };
-		const data = () => ({ rows: indexRowsByPokemonName(rows), enabledGenerations: ALL_GENERATIONS, moveDetails: new Map(), learnsets: new Map() });
+		const data = () => ({ rows: indexRowsByPokemonName(rows), enabledGenerations: ALL_GENERATIONS, moveDetails: new Map(), learnsets: new Map(), preEvolutionLearnsets: new Map() });
 		const before = analyseTeam(team, data());
 		for (const activeGen of [1, 6, 9]) {
 			// Browse scopes the same row objects to its Active Gen (a memo per row).

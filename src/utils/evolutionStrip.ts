@@ -74,6 +74,25 @@ export function evolutionStrip(
 	};
 }
 
+// A member's pre-evolutions, first stage first (Staryu for Starmie, Charmander
+// then Charmeleon for Charizard): every move one of them learns in a game, the
+// member can know there (CONTEXT.md "Pre-evolution move"). Empty for a first
+// stage or a member with no line; null when the member isn't in the chain.
+export function preEvolutions(chain: EvolutionNode, memberId: number): Pick<EvolutionNode, "id" | "name" | "formLabel">[] | null {
+	const path = pathTo(chain, memberId);
+	return path === null ? null : path.slice(0, -1).map(({ id, name, formLabel }) => ({ id, name, formLabel }));
+}
+
+// How many of a strip's branches show as stages in `available` px: all of
+// them when the whole line fits, else as many as fit beside the "+N" chip
+// that holds the rest. Never fewer than none: a narrow card keeps its line
+// and "+N" (the strip's own overflow clips what still doesn't fit).
+export function shownBranchCount(available: number, stageWidth: number, moreWidth: number, stages: number, branches: number): number {
+	if (branches === 0 || (stages + branches) * stageWidth <= available) return branches;
+	const fits = Math.floor((available - moreWidth - stages * stageWidth) / stageWidth);
+	return Math.max(0, Math.min(branches - 1, fits));
+}
+
 // Root to the node with `id`, or null when no node has it.
 function pathTo(node: EvolutionNode, id: number): EvolutionNode[] | null {
 	if (node.id === id) return [node];

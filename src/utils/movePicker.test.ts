@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MoveDetail, MoveEntry } from "../data/types";
-import { resolveMovePicker, type MovePickerRow, splitMovePickerRows } from "./movePicker";
+import { balanceMoveColumns, movePickerColumnCount, resolveMovePicker, type MovePickerRow } from "./movePicker";
 
 // A Team member's move picker (#65): the detail screen's move table for the
 // team's game, with a search across every learn-method tab and a type filter.
@@ -141,35 +141,62 @@ describe("resolveMovePicker", () => {
 	});
 });
 
-describe("splitMovePickerRows", () => {
-	const move = (name: string): MovePickerRow => ({
-		kind: "move",
-		move: { name, learnMethod: "machine", levelLearnedAt: 0, versionGroup: "platinum" },
-		moveIndex: 0,
-		shown: null,
-		taken: false,
-	});
-	const heading = (key: string): MovePickerRow => ({ kind: "method", key, label: key });
-	const read = (tables: MovePickerRow[][]) => tables.map((rows) => rows.map((r) => (r.kind === "move" ? r.move.name : `[${r.kind === "method" ? r.key : ""}]`)));
+describe("pre-evolution moves", () => {
+	// Starmie learns nothing Staryu learns but Water Gun; Staryu teaches
+	// Bubble Beam (and Water Gun again, which stays the member's own).
+	const starmie = [learned("water-gun", "level-up", "x-y", 1), learned("thunderbolt", "machine")];
+	const staryu = { id: 120, label: "Staryu", learnset: [learned("water-gun", "level-up", "x-y", 1), learned("bubble-beam", "level-up", "x-y", 28), learned("bubble-beam", "machine"), learned("tackle", "level-up", "x-y", 1), learned("surf", "machine", "black-white")] };
+	const at = (choice: { method?: string; query?: string; columns?: boolean } = {}, pre = [staryu]) =>
+		resolveMovePicker(starmie, "x-y", 6, { method: "level-up", query: "", type: null, ...choice }, details, ["bubble-beam"], pre);
 
-	it("halves the rows in order, the odd one in the first", () => {
-		expect(read(splitMovePickerRows(["a", "b", "c", "d", "e"].map(move)))).toEqual([["a", "b", "c"], ["d", "e"]]);
-	});
-
-	it("heads a tab's matches again when the split cuts them", () => {
-		expect(read(splitMovePickerRows([heading("machine"), move("a"), move("b"), move("c")]))).toEqual([["[machine]", "a"], ["[machine]", "b", "c"]]);
+	it("offers what only a pre-evolution learns in the game, as its own tab after the learn methods", () => {
+		const view = at({ method: "pre-120" });
+		expect(view.methodTabs.map((t) => t.label)).toEqual(["Level-Up", "Machine", "As Staryu"]);
+		// Once each, Level-Up by level first; another game's Surf and the member's own Water Gun stay out.
+		expect(labels(view.rows)).toEqual(["tackle", "bubble-beam*"]);
+		expect(view.rows.every((r) => r.kind !== "move" || r.move.learnMethod === "level-up")).toBe(true);
+		expect(view.groups[0]?.note).toBe("Learned before it evolves");
 	});
 
-	it("never leaves a heading at the foot of the first", () => {
-		expect(read(splitMovePickerRows([heading("level-up"), move("a"), heading("machine"), move("b"), move("c")]))).toEqual([
-			["[level-up]", "a"],
-			["[machine]", "b", "c"],
+	it("puts a move two stages learn under the nearer one", () => {
+		const charmander = { id: 4, label: "Charmander", learnset: [learned("tackle", "level-up", "x-y", 1), learned("ember", "level-up", "x-y", 7)] };
+		const charmeleon = { id: 5, label: "Charmeleon", learnset: [learned("ember", "level-up", "x-y", 7)] };
+		const view = at({ columns: true }, [charmander, charmeleon]);
+		expect(view.groups.map((g) => [g.label, g.rows.map((r) => r.move.name)])).toEqual([
+			["Level-Up", ["water-gun"]],
+			["Machine", ["thunderbolt"]],
+			["As Charmander", ["tackle"]],
+			["As Charmeleon", ["ember"]],
 		]);
 	});
 
-	it("stays one table when there is nothing to split", () => {
-		expect(read(splitMovePickerRows([]))).toEqual([[]]);
-		expect(read(splitMovePickerRows([move("a")]))).toEqual([["a"]]);
-		expect(read(splitMovePickerRows([heading("machine"), move("a")]))).toEqual([["[machine]", "a"]]);
+	it("draws every section side by side as columns, with no tab chosen, and a search narrows each", () => {
+		const columns = at({ columns: true });
+		expect(columns.method).toBeNull();
+		expect(columns.groups.map((g) => g.label)).toEqual(["Level-Up", "Machine", "As Staryu"]);
+		expect(columns.groups.map((g) => g.showLevel)).toEqual([true, false, true]);
+		const searched = at({ columns: true, query: "bubble" });
+		expect(searched.groups.map((g) => g.label)).toEqual(["As Staryu"]);
+	});
+});
+
+describe("movePickerColumnCount", () => {
+	it("fits columns of at least the minimum width, never more than the sections", () => {
+		expect(movePickerColumnCount(1150, 24, 4)).toBe(3);
+		expect(movePickerColumnCount(1150, 24, 2)).toBe(2);
+		expect(movePickerColumnCount(500, 24, 4)).toBe(1);
+		expect(movePickerColumnCount(0, 24, 3)).toBe(1);
+	});
+});
+
+describe("balanceMoveColumns", () => {
+	it("gives each section, in order, to the column with the fewest rows", () => {
+		// Starmie in USUM: Level-Up 7, Machine 36, Tutor 13, As Staryu 10.
+		expect(balanceMoveColumns([7, 36, 13, 10], 3)).toEqual([[0, 3], [1], [2]]);
+		expect(balanceMoveColumns([7, 36, 13, 10], 2)).toEqual([[0, 2, 3], [1]]);
+	});
+
+	it("leaves out a column no section reaches", () => {
+		expect(balanceMoveColumns([5], 3)).toEqual([[0]]);
 	});
 });

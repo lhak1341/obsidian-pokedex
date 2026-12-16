@@ -8,7 +8,7 @@ import {
 	type SpeciesVariety,
 } from "../data/normalize";
 import type { PokedexTableRow, RawEvolutionChain, RawEvolutionChainLink } from "../data/types";
-import { evolutionStrip, type StripStage } from "./evolutionStrip";
+import { evolutionStrip, preEvolutions, shownBranchCount, type StripStage } from "./evolutionStrip";
 import { formatPokemonDisplayName } from "./pokemonDisplay";
 
 // The chain a member's strip is drawn from, made the way the repository's
@@ -130,5 +130,45 @@ describe("evolutionStrip", () => {
 		expect(magnezone?.name).toBe("magnezone");
 		expect(magnezone?.pokemonName).toBeNull();
 		expect(magnezone?.laterGeneration).toBe(false);
+	});
+});
+
+describe("preEvolutions", () => {
+	const ids = async (root: string, member: PokedexTableRow) => {
+		const link = canonicalizeEvolutionChain(raw[root]).chain;
+		const chain = await resolveEvolutionVarietyIds(
+			normalizeEvolutionChainForViewed(link, { id: member.id, pokemonName: member.pokemonName, speciesName: member.name }),
+			varietiesOf,
+		);
+		return preEvolutions(chain, member.id)?.map((stage) => stage.name) ?? null;
+	};
+
+	it("lists the stages before the member, first stage first", async () => {
+		expect(await ids("magnemite", row("magnezone"))).toEqual(["magnemite", "magneton"]);
+		expect(await ids("eevee", row("jolteon"))).toEqual(["eevee"]);
+	});
+
+	it("is empty for a first stage, and null for a member the chain doesn't hold", async () => {
+		expect(await ids("magnemite", row("magnemite"))).toEqual([]);
+		expect(await ids("magnemite", row("eevee"))).toBeNull();
+	});
+});
+
+describe("shownBranchCount", () => {
+	// 29px a stage, 28px for "+N": Jolteon's strip (Eevee, Jolteon, 7 branches).
+	it("shows every branch when the whole line fits", () => {
+		expect(shownBranchCount(9 * 29, 29, 28, 2, 7)).toBe(7);
+	});
+
+	it("shows what fits beside +N, which holds at least one", () => {
+		// 203px: 2 stages (58) and +N (28) leave 117, four stages.
+		expect(shownBranchCount(203, 29, 28, 2, 7)).toBe(4);
+		// One short of the whole line: the last stage goes behind "+1".
+		expect(shownBranchCount(9 * 29 - 1, 29, 28, 2, 7)).toBe(6);
+	});
+
+	it("keeps every branch behind +N when none fits, and has nothing to fit with no branch", () => {
+		expect(shownBranchCount(80, 29, 28, 2, 7)).toBe(0);
+		expect(shownBranchCount(20, 29, 28, 2, 0)).toBe(0);
 	});
 });

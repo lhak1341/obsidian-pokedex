@@ -6,37 +6,43 @@ import { MOVE_METHOD_TABS, type MoveTab } from "./moveRows";
 
 // A Team member's move picker: the detail screen's move table (MoveBrowser,
 // resolveMoveView) for the team's game, with a search across every learn-method
-// tab and a type filter. Only the team's game's learnset is offered, so every
-// row is a move the species can learn there; no Generation fallback, which
-// would offer another game's moves.
+// tab and a type filter. Only the team's game's learnsets are offered, the
+// member's and its pre-evolutions', so every row is a move it can know there;
+// no Generation fallback, which would offer another game's moves.
 
 // `moveIndex` drives the row shading, as in MoveRow. A "method" row heads a
-// tab's matches while searching.
-export type MovePickerRow =
-	| { kind: "move"; move: MoveEntry; moveIndex: number; shown: MoveForGame | null; taken: boolean }
-	| { kind: "method"; key: string; label: string };
+// section's matches while a tabbed picker searches.
+export type MovePickerMoveRow = { kind: "move"; move: MoveEntry; moveIndex: number; shown: MoveForGame | null; taken: boolean };
+export type MovePickerRow = MovePickerMoveRow | { kind: "method"; key: string; label: string };
 
-// A wide picker draws its rows as two tables side by side, read down the
-// first and then the second: half the height, and no gap between a name and
-// its numbers. Split at the middle move. A tab's matches cut in two are headed
-// again in the second table, and a heading never ends the first.
-export function splitMovePickerRows(rows: readonly MovePickerRow[]): MovePickerRow[][] {
-	let at = Math.ceil(rows.length / 2);
-	if (at > 0 && rows[at - 1].kind === "method") at--;
-	const first = rows.slice(0, at);
-	const second = rows.slice(at);
-	if (first.length === 0 || second.length === 0) return [[...rows]];
-	if (second[0].kind === "move") {
-		const headings = first.filter((row) => row.kind === "method");
-		second.unshift(...headings.slice(-1));
-	}
-	return [first, second];
+// A pre-evolution's learnset, every game the cache keeps (CONTEXT.md
+// "Pre-evolution move"), first stage first.
+export interface PreEvolutionLearnset {
+	id: number;
+	// Its name as text ("Staryu"): the section is "As Staryu".
+	label: string;
+	learnset: readonly MoveEntry[];
+}
+
+// One section's matches: a learn method's moves, or the moves only a
+// pre-evolution learns. A wide picker draws each as its own table.
+export interface MovePickerGroup {
+	key: string;
+	label: string;
+	// "Learned before it evolves" under a pre-evolution's heading.
+	note: string | null;
+	rows: MovePickerMoveRow[];
+	// The Level column: when a Level-Up row is in it.
+	showLevel: boolean;
+	columnCount: number;
 }
 
 export interface MovePickerView {
-	// The tabs the team's game teaches this member anything by.
+	// The sections the team's game teaches this member anything by: its learn
+	// methods, then its pre-evolutions'.
 	methodTabs: MoveTab[];
-	// The tab shown; null while searching, which shows every tab's matches.
+	// The tab shown; null while searching or drawn as columns, which show
+	// every section's matches.
 	method: string | null;
 	searching: boolean;
 	// The types of the game's loaded moves, in type order, then the chosen
@@ -49,7 +55,11 @@ export interface MovePickerView {
 	// The Level column: when a Level-Up row is shown.
 	showLevel: boolean;
 	columnCount: number;
+	// One table, for the tabbed picker: the tab's moves, or every section's
+	// matches under its heading while searching.
 	rows: MovePickerRow[];
+	// The same matches by section, empty ones left out, for the columns.
+	groups: MovePickerGroup[];
 }
 
 export interface MovePickerChoice {
@@ -57,11 +67,43 @@ export interface MovePickerChoice {
 	method: string;
 	query: string;
 	type: string | null;
+	// Every section side by side (a wide picker), so no tab is chosen.
+	columns?: boolean;
 }
 
 // Lower-case, without spaces or hyphens, so "Thunder Punch", "thunder-punch"
 // and "thunderpunch" all match the slug.
 const squash = (text: string) => text.toLowerCase().replace(/[\s-]+/g, "");
+
+interface Section {
+	key: string;
+	label: string;
+	note: string | null;
+	moves: MoveEntry[];
+}
+
+// The moves a pre-evolution's section offers: those it learns in the game
+// that the member itself doesn't, each once, under the nearest stage that
+// learns it (Charmeleon before Charmander); Level-Up by level first, then the
+// rest by name.
+function preEvolutionSections(own: ReadonlySet<string>, preEvolutionsFirstFirst: readonly PreEvolutionLearnset[], game: string): Section[] {
+	const claimed = new Set(own);
+	const sections: Section[] = [];
+	for (const pre of [...preEvolutionsFirstFirst].reverse()) {
+		const byName = new Map<string, MoveEntry>();
+		for (const move of pre.learnset) {
+			if (move.versionGroup !== game || claimed.has(move.name)) continue;
+			const kept = byName.get(move.name);
+			const better = !kept || (move.learnMethod === "level-up" && (kept.learnMethod !== "level-up" || move.levelLearnedAt < kept.levelLearnedAt));
+			if (better) byName.set(move.name, move);
+		}
+		for (const name of byName.keys()) claimed.add(name);
+		const rank = (m: MoveEntry) => (m.learnMethod === "level-up" ? 0 : 1);
+		const moves = [...byName.values()].sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? a.levelLearnedAt - b.levelLearnedAt : a.name.localeCompare(b.name)));
+		if (moves.length > 0) sections.unshift({ key: `pre-${pre.id}`, label: `As ${pre.label}`, note: "Learned before it evolves", moves });
+	}
+	return sections;
+}
 
 export function resolveMovePicker(
 	learnset: readonly MoveEntry[],
@@ -70,46 +112,52 @@ export function resolveMovePicker(
 	choice: MovePickerChoice,
 	details: ReadonlyMap<string, MoveDetail | null>,
 	taken: readonly string[],
+	preEvolutionLearnsets: readonly PreEvolutionLearnset[] = [],
 ): MovePickerView {
 	const gameMoves = learnset.filter((m) => m.versionGroup === game);
-	const methods = new Set(gameMoves.map((m) => m.learnMethod));
-	const methodTabs: MoveTab[] = MOVE_METHOD_TABS.filter((tab) => methods.has(tab.key));
+	const own = new Set(gameMoves.map((m) => m.name));
+	const sections: Section[] = [
+		...MOVE_METHOD_TABS.map((tab) => ({ key: tab.key, label: tab.label, note: null, moves: gameMoves.filter((m) => m.learnMethod === tab.key) })),
+		...preEvolutionSections(own, preEvolutionLearnsets, game),
+	].filter((section) => section.moves.length > 0);
+	const methodTabs: MoveTab[] = sections.map(({ key, label }) => ({ key, label }));
 
 	const shownOf = (move: MoveEntry): MoveForGame | null => {
 		const detail = details.get(move.name);
 		return detail ? resolveMoveForGame(move.name, detail, game) : null;
 	};
-	const shownTypes = new Set(gameMoves.flatMap((m) => shownOf(m)?.type ?? []));
+	const shownTypes = new Set(sections.flatMap((s) => s.moves.flatMap((m) => shownOf(m)?.type ?? [])));
 	const typeOptions: string[] = TYPE_NAMES.filter((t) => shownTypes.has(t));
 	if (choice.type !== null && !typeOptions.includes(choice.type)) typeOptions.push(choice.type);
 
 	const query = squash(choice.query);
 	const searching = query !== "";
-	const method = searching ? null : (pickRemembered(methodTabs, choice.method).selected?.key ?? null);
-	const tabs = searching ? methodTabs : methodTabs.filter((tab) => tab.key === method);
+	const columns = choice.columns === true;
+	const method = searching || columns ? null : (pickRemembered(methodTabs, choice.method).selected?.key ?? null);
+	const shownSections = searching || columns ? sections : sections.filter((s) => s.key === method);
 
+	const showCategory = generation >= FIRST_CATEGORY_GEN;
+	const columnsWith = (showLevel: boolean) => 5 + Number(showLevel) + Number(showCategory);
 	let untyped = 0;
 	let moveIndex = 0;
-	const rows: MovePickerRow[] = [];
-	for (const tab of tabs) {
-		const matches = gameMoves.flatMap((move) => {
-			if (move.learnMethod !== tab.key || !squash(move.name).includes(query)) return [];
+	const groups: MovePickerGroup[] = [];
+	for (const section of shownSections) {
+		const rows = section.moves.flatMap((move): MovePickerMoveRow[] => {
+			if (!squash(move.name).includes(query)) return [];
 			const shown = shownOf(move);
 			if (choice.type !== null && shown?.type !== choice.type) {
 				if (!shown) untyped++;
 				return [];
 			}
-			return [{ move, shown }];
+			return [{ kind: "move", move, moveIndex: moveIndex++, shown, taken: taken.includes(move.name) }];
 		});
-		if (matches.length === 0) continue;
-		if (searching) rows.push({ kind: "method", key: tab.key, label: tab.label });
-		for (const { move, shown } of matches) {
-			rows.push({ kind: "move", move, moveIndex: moveIndex++, shown, taken: taken.includes(move.name) });
-		}
+		if (rows.length === 0) continue;
+		const showLevel = rows.some((r) => r.move.learnMethod === "level-up");
+		groups.push({ key: section.key, label: section.label, note: section.note, rows, showLevel, columnCount: columnsWith(showLevel) });
 	}
 
-	const showCategory = generation >= FIRST_CATEGORY_GEN;
-	const showLevel = rows.some((r) => r.kind === "move" && r.move.learnMethod === "level-up");
+	const rows: MovePickerRow[] = groups.flatMap((g): MovePickerRow[] => (searching ? [{ kind: "method", key: g.key, label: g.label }, ...g.rows] : g.rows));
+	const showLevel = groups.some((g) => g.showLevel);
 	return {
 		methodTabs,
 		method,
@@ -118,7 +166,29 @@ export function resolveMovePicker(
 		untyped,
 		showCategory,
 		showLevel,
-		columnCount: 5 + Number(showLevel) + Number(showCategory),
+		columnCount: columnsWith(showLevel),
 		rows,
+		groups,
 	};
+}
+
+// A wide picker's columns: as many as fit at `minWidth` each with `gap`
+// between, never more than it has sections. One means the tabbed picker.
+export const MOVE_COLUMN_MIN_WIDTH = 280;
+export function movePickerColumnCount(width: number, gap: number, sections: number): number {
+	const fit = Math.floor((width + gap) / (MOVE_COLUMN_MIN_WIDTH + gap));
+	return Math.max(1, Math.min(sections, fit));
+}
+
+// Sections into columns, in order, each to the column with the fewest rows so
+// far (a heading counts as two), so Level-Up starts the first and a long
+// Machine list gets a column of its own. Each column lists section indexes.
+export function balanceMoveColumns(sizes: readonly number[], columns: number): number[][] {
+	const filled = Array.from({ length: Math.max(1, columns) }, () => ({ rows: 0, sections: [] as number[] }));
+	sizes.forEach((size, i) => {
+		const shortest = filled.reduce((a, b) => (b.rows < a.rows ? b : a));
+		shortest.sections.push(i);
+		shortest.rows += size + 2;
+	});
+	return filled.map((c) => c.sections).filter((c) => c.length > 0);
 }

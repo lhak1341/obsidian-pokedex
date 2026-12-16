@@ -68,6 +68,9 @@ export interface TeamSource {
 	// Rejects with a message for the user on a name a note can't have or a taken
 	// one (renamedTeamPath).
 	renameTeam(path: string, name: string): Promise<void>;
+	// Deletes the team's note the way Obsidian deletes any file: to the vault's
+	// or the system's trash, or for good, by the "Deleted files" setting.
+	deleteTeam(path: string): Promise<void>;
 	// Creates "New team" (numbered on a collision) in the Team folder setting's
 	// folder, made if missing, at `generation` with `pokemonName` as its one
 	// member, or none (null). Resolves the new note's path once list() has it.
@@ -167,6 +170,12 @@ export class VaultTeams implements TeamSource {
 		if (!file) throw new Error(`No team note at ${path}`);
 		const to = renamedTeamPath(path, name, (p) => vault.getAbstractFileByPath(p) !== null);
 		if (to !== path) await fileManager.renameFile(file, to);
+	}
+
+	async deleteTeam(path: string): Promise<void> {
+		const file = this.app.vault.getFileByPath(path);
+		if (!file) throw new Error(`No team note at ${path}`);
+		await this.app.fileManager.trashFile(file);
 	}
 
 	async createTeam(folderSetting: string, generation: number, pokemonName: string | null): Promise<string> {

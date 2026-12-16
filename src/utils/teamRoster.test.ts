@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeRegionalFormRow, makeRow } from "../data/__fixtures__/rows";
 import type { PokedexTableRow } from "../data/types";
-import { indexRowsByPokemonName, teamRoster } from "./teamRoster";
+import { indexRowsByPokemonName, teamRoster, pickerRowEnd } from "./teamRoster";
 
 const clefairy = makeRow({
 	id: 35,
@@ -39,5 +39,21 @@ describe("teamRoster", () => {
 
 	it("keeps a member no row answers, by the name written", () => {
 		expect(roster(["pikachuu"], 1)).toEqual([["pikachuu", null, null]]);
+	});
+});
+
+describe("pickerRowEnd", () => {
+	// Six cards, three across: a first-row member's picker opens under the first
+	// row, not under the whole roster.
+	it("ends the member's own row", () => {
+		expect([0, 1, 2].map((slot) => pickerRowEnd(slot, 3, 6))).toEqual([2, 2, 2]);
+		expect([3, 4, 5].map((slot) => pickerRowEnd(slot, 3, 6))).toEqual([5, 5, 5]);
+	});
+
+	it("counts free places, and stops at the last cell of a short last row", () => {
+		// Four members and two free places, two across.
+		expect(pickerRowEnd(3, 2, 6)).toBe(3);
+		expect(pickerRowEnd(4, 3, 5)).toBe(4);
+		expect(pickerRowEnd(0, 1, 6)).toBe(0);
 	});
 });

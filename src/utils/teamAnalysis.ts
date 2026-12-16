@@ -151,8 +151,13 @@ export interface TeamData {
 	// missing while it loads.
 	moveDetails: ReadonlyMap<string, MoveDetail | null>;
 	// Each member's learnset by its PokeAPI name, every game the cache keeps;
-	// missing when not loaded, and then nothing is flagged illegal.
+	// missing until its own and its pre-evolutions' have all loaded, and then
+	// nothing is flagged illegal.
 	learnsets: ReadonlyMap<string, readonly MoveEntry[]>;
+	// Each member's pre-evolutions' learnsets, first stage first (Staryu's for
+	// Starmie): a move one of them learns in the game is legal on the member
+	// (CONTEXT.md "Pre-evolution move"). Missing for a first stage.
+	preEvolutionLearnsets: ReadonlyMap<string, readonly (readonly MoveEntry[])[]>;
 }
 
 export interface DefenceRow {
@@ -287,7 +292,8 @@ export function closestPokemonName(written: string): string | null {
 function memberMoves(member: RosterMember, generation: number | null, game: string | null, data: TeamData): MemberMove[] {
 	// A learnset can only answer for a game the cache keeps: a pickable one.
 	const checkable = generation !== null && isTeamGame(generation, game);
-	const learnset = checkable ? data.learnsets.get(member.name) : undefined;
+	const own = checkable ? data.learnsets.get(member.name) : undefined;
+	const learnset = own && [own, ...(data.preEvolutionLearnsets.get(member.name) ?? [])].flat();
 	// A suggestion the member already has is dropped: the fix's Replace would
 	// refuse it as a second copy.
 	const held = new Set(member.moveNames.map(moveKey));

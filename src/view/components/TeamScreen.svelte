@@ -7,19 +7,21 @@
 	import { HELD_ITEMS_FROM_GEN } from "../../data/holdableItems";
 	import { moveKey, moveName, type MoveName } from "../../data/moveNames";
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
-	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
+	import { evolutionStrip, preEvolutions, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
 	import { ABILITIES_FROM_GEN, describeTeamWarning, labelTeams, MOVE_SLOTS, type RemovedMember, type TeamNote, teamGames } from "../../utils/teamNote";
+	import type { PreEvolutionLearnset } from "../../utils/movePicker";
 	import { analyseTeam, formatMultiplier, type MemberItem, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
-	import { indexRowsByPokemonName } from "../../utils/teamRoster";
+	import { indexRowsByPokemonName, pickerRowEnd, teamRoster } from "../../utils/teamRoster";
 	import { teamScreenOutcome } from "../DetailNavigationState";
-	import { provideScreenRoot } from "../domPosition";
+	import { provideScreenRoot, windowOf } from "../domPosition";
 	import type { TeamSource } from "../VaultTeams";
-	import { getScroller } from "../viewportWatch";
+	import { getScroller, watchSize } from "../viewportWatch";
 	import CategoryBadge from "./CategoryBadge.svelte";
 	import Icon from "./Icon.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
 	import TeamAbilityPicker from "./TeamAbilityPicker.svelte";
+	import TeamEvolutionStrip from "./TeamEvolutionStrip.svelte";
 	import ItemImage from "./ItemImage.svelte";
 	import TeamItemPicker from "./TeamItemPicker.svelte";
 	import TeamMemberWell from "./TeamMemberWell.svelte";
@@ -107,25 +109,61 @@
 	// Each move's details by name, asked for once while the screen is open:
 	// null when the load failed (Retry asks again), missing while it loads.
 	const moveDetails = new SvelteMap<string, MoveDetail | null>();
-	// Each member's learnset by its PokeAPI name, once loaded; a failed load
-	// stays missing, and nothing of that member's is flagged.
-	const learnsets = new SvelteMap<string, MoveEntry[]>();
-	// Only read untracked (the effect below), so being reactive costs nothing.
-	const askedLearnsets = new SvelteSet<string>();
+	// Each learnset by pokemon id, once loaded: members' and their
+	// pre-evolutions' (a pre-evolution's moves are the member's too, CONTEXT.md
+	// "Pre-evolution move"). A failed load stays missing, and nothing of that
+	// member's is flagged.
+	const learnsets = new SvelteMap<number, MoveEntry[]>();
+	// Only read untracked (the effects below), so being reactive costs nothing.
+	const askedLearnsets = new SvelteSet<number>();
 	// Learnsets that couldn't load: the move picker says so, and asks again
 	// when it next opens. Nothing else retries them.
-	const failedLearnsets = new SvelteSet<string>();
-	function requestLearnset(row: PokedexTableRow) {
-		if (askedLearnsets.has(row.pokemonName)) return;
-		askedLearnsets.add(row.pokemonName);
-		failedLearnsets.delete(row.pokemonName);
-		void loadLearnset(row.id).then((learnset) => {
-			if (learnset) learnsets.set(row.pokemonName, learnset);
-			else failedLearnsets.add(row.pokemonName);
+	const failedLearnsets = new SvelteSet<number>();
+	function requestLearnset(id: number) {
+		if (askedLearnsets.has(id)) return;
+		askedLearnsets.add(id);
+		failedLearnsets.delete(id);
+		void loadLearnset(id).then((learnset) => {
+			if (learnset) learnsets.set(id, learnset);
+			else failedLearnsets.add(id);
 		});
 	}
+	// A member's pre-evolutions, first stage first, from its evolution line;
+	// null until the line loads (or when it failed: Retry asks again).
+	function preEvolutionsOf(row: PokedexTableRow): { id: number; name: string; formLabel: string | null }[] | null {
+		const chain = chains.get(row.id);
+		return chain ? (preEvolutions(chain, row.id) ?? []) : null;
+	}
+	// The roster before any learnset is read (rows and names only), so the
+	// learnsets below don't depend on the analysis they feed.
+	const roster0 = $derived(open ? teamRoster(open.team, rowsByName) : []);
+	// What the analysis judges legality by: a member's learnset only once its
+	// pre-evolutions' have loaded too, so nothing is flagged that one of them
+	// learns.
+	const lineLearnsets = $derived.by(() => {
+		const lines = roster0.flatMap((m) => {
+			const row = m.row;
+			const learnset = row && learnsets.get(row.id);
+			const pre = row && preEvolutionsOf(row)?.map((stage) => learnsets.get(stage.id));
+			if (!row || !learnset || !pre) return [];
+			const earlier = pre.filter((l): l is MoveEntry[] => l !== undefined);
+			return earlier.length === pre.length ? [{ name: row.pokemonName, learnset, earlier }] : [];
+		});
+		return {
+			own: new Map(lines.map((line) => [line.name, line.learnset])),
+			earlier: new Map(lines.map((line) => [line.name, line.earlier])),
+		};
+	});
 	const teamView = $derived(
-		open ? analyseTeam(open.team, { rows: rowsByName, enabledGenerations, moveDetails, learnsets }) : null,
+		open
+			? analyseTeam(open.team, {
+					rows: rowsByName,
+					enabledGenerations,
+					moveDetails,
+					learnsets: lineLearnsets.own,
+					preEvolutionLearnsets: lineLearnsets.earlier,
+				})
+			: null,
 	);
 	const roster = $derived(teamView?.members ?? []);
 
@@ -144,13 +182,16 @@
 		// By the matched PokeAPI name, so "Thunder Bolt" loads as thunderbolt. An
 		// unknown move is never asked for, so it never fails or joins Retry.
 		const wanted = roster.flatMap((m) => m.moves.flatMap((move) => (move.status === "unknown" ? [] : [move.key])));
-		const withMoves = roster.flatMap((m) => (m.row && m.moveNames.length > 0 ? [m.row] : []));
+		// A member's line's learnsets, its pre-evolutions' once its line loads.
+		const lineIds = roster.flatMap((m) =>
+			m.row && m.moveNames.length > 0 ? [m.row.id, ...(preEvolutionsOf(m.row) ?? []).map((stage) => stage.id)] : [],
+		);
 		untrack(() => {
 			for (const name of wanted) {
 				if (moveDetails.has(name) || pendingMoves.has(name)) continue;
 				requestMove(name);
 			}
-			for (const row of withMoves) requestLearnset(row);
+			for (const id of lineIds) requestLearnset(id);
 		});
 	});
 	// Members whose fetch failed, moves whose details failed and evolution
@@ -215,6 +256,26 @@
 				},
 			)
 			.finally(() => (creating = false));
+	}
+
+	const uid = $props.id();
+	// The team whose Delete is asking to be confirmed. A team opened after
+	// it asks afresh.
+	let deleting = $state<string | null>(null);
+	$effect(() => {
+		if (deleting !== null && deleting !== openPath) deleting = null;
+	});
+	function deleteTeam(team: TeamNote) {
+		deleting = null;
+		teams.deleteTeam(team.path).then(
+			() => {
+				teamNotes = teams.list();
+				onBackToTeams();
+			},
+			(error: unknown) => {
+				new Notice(`Couldn't delete ${team.name}: ${error instanceof Error ? error.message : String(error)}`);
+			},
+		);
 	}
 
 	async function renameTeam(team: TeamNote, name: string) {
@@ -421,7 +482,7 @@
 	}
 
 	// The item picker (TeamItemPicker): one member's. Not a View history
-	// entry. Under the roster when wide and the whole screen on a phone, as the
+	// entry. Under its member's row when wide and the whole screen on a phone, as the
 	// move picker is; only one of the two is open at a time. It closes on a
 	// pick, and when its member leaves that slot.
 	let itemPicker = $state<{ path: string; slot: number; name: string } | null>(null);
@@ -469,7 +530,17 @@
 	const pickerLearnset = $derived.by(() => {
 		const row = pickerMember?.row;
 		if (!row) return undefined;
-		return learnsets.get(row.pokemonName) ?? (failedLearnsets.has(row.pokemonName) ? null : undefined);
+		return learnsets.get(row.id) ?? (failedLearnsets.has(row.id) ? null : undefined);
+	});
+	// Its pre-evolutions' learnsets, each once it loads: the picker's "As
+	// Staryu" sections. One that failed is left out (asked again next open).
+	const pickerPreEvolutions = $derived.by((): PreEvolutionLearnset[] => {
+		const row = pickerMember?.row;
+		if (!row) return [];
+		return (preEvolutionsOf(row) ?? []).flatMap((stage) => {
+			const learnset = learnsets.get(stage.id);
+			return learnset ? [{ id: stage.id, label: pokemonNameText(rowsById.get(stage.id) ?? stage), learnset }] : [];
+		});
 	});
 	// Moves picked and not yet written: not pickable twice meanwhile.
 	const writingMoves = new SvelteSet<string>();
@@ -483,8 +554,10 @@
 		const row = member.row;
 		if (!row) return;
 		// A learnset that failed before is asked for again.
-		if (failedLearnsets.has(row.pokemonName)) askedLearnsets.delete(row.pokemonName);
-		requestLearnset(row);
+		for (const id of [row.id, ...(preEvolutionsOf(row) ?? []).map((stage) => stage.id)]) {
+			if (failedLearnsets.has(id)) askedLearnsets.delete(id);
+			requestLearnset(id);
+		}
 		if (phone && picker === null && itemPicker === null) savedScroll = scrollerOf()?.scrollTop ?? null;
 		itemPicker = null;
 		picker = { path: team.path, slot: member.slot, name: member.name, replacing };
@@ -499,7 +572,8 @@
 		const learnset = pickerLearnset;
 		const game = teamView?.game ?? null;
 		if (!learnset || game === null) return;
-		const names = [...new Set(learnset.filter((m) => m.versionGroup === game).map((m) => m.name))];
+		const lists = [learnset, ...pickerPreEvolutions.map((pre) => pre.learnset)];
+		const names = [...new Set(lists.flat().filter((m) => m.versionGroup === game).map((m) => m.name))];
 		untrack(() => {
 			const wanted = names.filter((name) => !moveDetails.has(name) && !pickerPending.has(name));
 			if (wanted.length === 0) return;
@@ -543,7 +617,21 @@
 			}
 		});
 	});
-	// Wide, it opens under the roster: brought into view.
+	// Wide, a picker opens under its member's row of cards (pickerRowEnd), the
+	// card outlined and a notch on the picker under it: opened under the whole
+	// roster, a first-row member's picker sat below the second row.
+	let rosterEl = $state<HTMLElement>();
+	let rosterColumns = $state(1);
+	$effect(() => {
+		const el = rosterEl;
+		if (!el) return;
+		return watchSize(el, () => windowOf(el).getComputedStyle(el).gridTemplateColumns.split(" ").length, (n) => (rosterColumns = n));
+	});
+	const pickingSlot = $derived(phone ? null : picker && pickerMember ? picker.slot : itemPicker && itemPickerMember ? itemPicker.slot : null);
+	const pickerAfter = $derived(
+		pickingSlot === null ? null : pickerRowEnd(pickingSlot, rosterColumns, roster.length + Math.max(0, freePlaces)),
+	);
+	// Brought into view as it opens.
 	let pickerEl = $state<HTMLElement>();
 	$effect(() => {
 		if (pickerEl && !phone) pickerEl.scrollIntoView({ block: "nearest" });
@@ -782,6 +870,19 @@
 			<div class="team-add">
 				<TeamQuickAdd bind:this={quickAdd} {rows} generation={team.generation} onAdd={(row) => addMember(team, row)} />
 			</div>
+			<!-- Delete asks first, in place: the note goes as Obsidian deletes
+			any file (the "Deleted files" setting: trash or for good). -->
+			{#if deleting === team.path}
+				<span class="delete-confirm" role="group" aria-labelledby={`${uid}-delete`}>
+					<span class="delete-question" id={`${uid}-delete`}>Delete {team.name} and its note?</span>
+					<button type="button" class="lk-button lk-button--danger" onclick={() => deleteTeam(team)}>Delete</button>
+					<button type="button" class="lk-button" onclick={() => (deleting = null)}>Cancel</button>
+				</span>
+			{:else}
+				<button type="button" class="lk-button lk-button--ghost delete-team" onclick={() => (deleting = team.path)}>
+					<Icon name="trash-2" size={14} strokeWidth={2} />Delete team
+				</button>
+			{/if}
 		</header>
 		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || unknownMoves.length > 0 || illegalMoves.length > 0 || unknownAbilities.length > 0 || illegalAbilities.length > 0 || illegalItems.length > 0}
 			<ul class="team-warnings">
@@ -845,10 +946,11 @@
 				{/if}
 			</ul>
 		{/if}
-			<ol class="roster">
+			<ol class="roster" bind:this={rosterEl}>
 				{#each roster as member (member.slot)}
 					<li
 						class="member-card"
+						class:picking={pickingSlot === member.slot}
 						class:uncounted={member.uncounted !== null && member.uncounted !== "unknown"}
 						class:unknown={member.uncounted === "unknown"}
 					>
@@ -987,6 +1089,7 @@
 							/>
 						{/if}
 					</li>
+					{#if pickerAfter === member.slot}{@render pickerRow(team)}{/if}
 				{/each}
 				{#each Array.from({ length: Math.max(0, freePlaces) }, (_, i) => i) as i (i)}
 					<li class="free-place">
@@ -996,12 +1099,9 @@
 							</button>
 						{/if}
 					</li>
+					{#if pickerAfter === roster.length + i}{@render pickerRow(team)}{/if}
 				{/each}
 			</ol>
-		{#if !phone}
-			{@render movePicker(team)}
-			{@render heldItemPicker(team)}
-		{/if}
 		{#if teamView?.analysis}
 			{@render analysis(teamView.analysis)}
 		{/if}
@@ -1037,7 +1137,18 @@
 	{/if}
 </div>
 
-<!-- A member's move picker: under the roster when wide, the whole screen at
+<!-- The row a wide picker opens in, under its member's row of cards: the
+notch points at the member's column. The notch's track is the only positioned
+box here, and holds no Info popover (src/view/CLAUDE.md). -->
+{#snippet pickerRow(team: TeamNote)}
+	<li class="picker-row" style:--pkdx-picker-col={(pickingSlot ?? 0) % rosterColumns} style:--pkdx-roster-columns={rosterColumns}>
+		<div class="picker-notch-track" aria-hidden="true"><span class="picker-notch"></span></div>
+		{@render movePicker(team)}
+		{@render heldItemPicker(team)}
+	</li>
+{/snippet}
+
+<!-- A member's move picker: under its row when wide, the whole screen at
 phone width. Keyed by what it picks for, so a new target opens fresh. -->
 {#snippet movePicker(team: TeamNote)}
 	{#if picker && pickerMember && team.generation !== null && teamView?.game}
@@ -1049,6 +1160,7 @@ phone width. Keyed by what it picks for, so a new target opens fresh. -->
 					game={teamView.game}
 					generation={team.generation}
 					learnset={pickerLearnset}
+					preEvolutions={pickerPreEvolutions}
 					{moveDetails}
 					taken={[...pickerMember.moveNames.map(moveKey), ...writingMoves]}
 					replacing={picker.replacing}
@@ -1063,7 +1175,7 @@ phone width. Keyed by what it picks for, so a new target opens fresh. -->
 	{/if}
 {/snippet}
 
-<!-- A member's held-item picker: under the roster when wide, the whole
+<!-- A member's held-item picker: under its row when wide, the whole
 screen at phone width. Keyed by its member's slot, so a new target opens
 fresh. -->
 {#snippet heldItemPicker(team: TeamNote)}
@@ -1087,40 +1199,18 @@ fresh. -->
 {/snippet}
 
 <!-- A member's evolution line: its pre-evolutions, itself (ringed) and the
-stages after it up to a branch, then "+N" for the line's other branches. A
+stages after it up to a branch, then as many of the line's other branches as
+the card has room for and "+N" for the rest (TeamEvolutionStrip). A
 stage later than the team's generation is dashed and faded, with a "not in
 Gen N" note under the strip (titles have no hover on a phone) unless the
 member's own chip already says it; it can still be chosen. -->
 {#snippet evolutionStripView(team: TeamNote, member: TeamMemberState, strip: EvolutionStrip)}
-	<div class="evo-strip" role="group" aria-label="Evolutions">
-		{#each strip.stages as stage (stage.id)}
-			<button
-				type="button"
-				class="evo-stage"
-				class:current={stage.current}
-				class:later={stage.laterGeneration}
-				aria-current={stage.current ? "true" : undefined}
-				aria-label={stageTitle(stage, team)}
-				title={stageTitle(stage, team)}
-				disabled={stage.current || stage.pokemonName === null}
-				onclick={() => replaceWith(team, member, stage)}
-			>
-				{#if stage.sprite}
-					<img src={stage.sprite} alt="" class="evo-sprite" />
-				{:else}
-					<span class="evo-sprite empty">{stage.name.slice(0, 2)}</span>
-				{/if}
-			</button>
-		{/each}
-		{#if strip.branches.length > 0}
-			<button
-				type="button"
-				class="evo-more"
-				aria-label={`${strip.branches.length} more evolutions`}
-				onclick={(e) => openBranches(e.currentTarget, team, member, strip.branches)}
-			>+{strip.branches.length}</button>
-		{/if}
-	</div>
+	<TeamEvolutionStrip
+		{strip}
+		titleOf={(stage) => stageTitle(stage, team)}
+		onPick={(stage) => replaceWith(team, member, stage)}
+		onMore={(anchor, stages) => openBranches(anchor, team, member, stages)}
+	/>
 	{#if team.generation !== null && member.uncounted !== "later-generation" && strip.stages.some((s) => s.laterGeneration)}
 		<p class="evo-note">Dashed: not in Gen {team.generation}</p>
 	{/if}
@@ -1387,6 +1477,29 @@ here: its record already moved to the new path (TeamRenames). -->
 		gap: var(--lk-space-2);
 		width: 100%;
 	}
+	/* At the title row's far end, away from the name and its pills; quiet
+	until pointed at, since it is rarely wanted. button.delete-team: Obsidian's
+	button rules otherwise win the rest state (root CLAUDE.md, Styles). */
+	button.delete-team,
+	.delete-confirm {
+		margin-left: auto;
+	}
+	button.delete-team {
+		gap: var(--lk-space-1);
+		color: var(--lk-text-muted);
+	}
+	button.delete-team:hover {
+		color: var(--lk-danger);
+	}
+	.delete-confirm {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--lk-space-2);
+	}
+	.delete-question {
+		font-size: 0.9em;
+	}
 	.team-folder {
 		color: var(--lk-text-muted);
 		font-size: 0.85em;
@@ -1532,66 +1645,10 @@ here: its record already moved to the new path (TeamRenames). -->
 		background: var(--lk-surface-hover);
 		color: var(--lk-text);
 	}
-	.evo-strip {
-		display: flex;
-		align-items: center;
-		gap: 1px;
-		margin-top: auto;
-		margin-left: -3px;
-	}
-	/* button.evo-stage: Obsidian's button rules otherwise win the rest state
-	(root CLAUDE.md, Styles). */
-	button.evo-stage,
-	button.evo-more {
-		height: auto;
-		min-height: 0;
-		padding: 0;
-		border: 1px solid transparent;
-		border-radius: var(--lk-radius-s);
-		background: transparent;
-		box-shadow: none;
-		color: var(--lk-text);
-		cursor: pointer;
-	}
-	button.evo-stage:hover:not(:disabled),
-	button.evo-more:hover {
-		background: var(--lk-surface-hover);
-	}
-	button.evo-stage.current {
-		background: color-mix(in srgb, var(--lk-text) 12%, transparent);
-		cursor: default;
-	}
-	button.evo-stage.later {
-		border: 1px dashed var(--lk-border-strong);
-		opacity: 0.55;
-	}
-	button.evo-stage:disabled:not(.current) {
-		opacity: 0.4;
-		cursor: default;
-	}
-	.evo-sprite {
-		display: block;
-		width: 26px;
-		height: 26px;
-		image-rendering: pixelated;
-	}
-	.evo-sprite.empty {
-		font-size: 0.7em;
-		line-height: 26px;
-		text-align: center;
-		text-transform: capitalize;
-		color: var(--lk-text-muted);
-	}
 	.evo-note {
 		margin: 0;
 		color: var(--lk-text-muted);
 		font-size: 0.75em;
-	}
-	button.evo-more {
-		padding: 0 6px;
-		color: var(--lk-text-muted);
-		font-size: 0.8em;
-		line-height: 24px;
 	}
 	/* Faded but for Remove and the chip that says why: both are there to be
 	used. */
@@ -1769,6 +1826,40 @@ here: its record already moved to the new path (TeamRenames). -->
 	}
 	.picker-slot {
 		width: 100%;
+	}
+	/* A whole row of the roster, under its member's row. The picker takes
+	the accent border the picking card is outlined in, so the two read as one. */
+	.picker-row {
+		grid-column: 1 / -1;
+		min-width: 0;
+		margin-top: 4px;
+	}
+	.member-card.picking {
+		border-color: var(--lk-accent);
+		box-shadow: 0 0 0 1px var(--lk-accent);
+	}
+	.picker-row :global(.move-picker),
+	.picker-row :global(.item-picker) {
+		border-color: var(--lk-accent);
+		box-shadow: 0 0 0 1px var(--lk-accent);
+	}
+	/* Zero high, so it moves nothing; the notch sits on the picker's top edge
+	at the middle of the member's column (the roster's gap is --lk-space-2). */
+	.picker-notch-track {
+		position: relative;
+		height: 0;
+	}
+	.picker-notch {
+		position: absolute;
+		z-index: 1;
+		top: -6px;
+		left: calc((100% + var(--lk-space-2)) * (var(--pkdx-picker-col) + 0.5) / var(--pkdx-roster-columns) - var(--lk-space-2) / 2 - 7px);
+		width: 14px;
+		height: 14px;
+		border-top: 2px solid var(--lk-accent);
+		border-left: 2px solid var(--lk-accent);
+		background: var(--lk-surface);
+		transform: rotate(45deg);
 	}
 	.team-analysis {
 		display: flex;
@@ -1949,3 +2040,4 @@ here: its record already moved to the new path (TeamRenames). -->
 		white-space: nowrap;
 	}
 </style>
+

@@ -1,8 +1,10 @@
 <script lang="ts">
+	import { moveName } from "../../data/moveNames";
 	import type { MoveEntry } from "../../data/types";
 	import type { MovePickerRow } from "../../utils/movePicker";
 	import type { MoveRow } from "../../utils/moveRows";
 	import { createInfoPopover } from "../infoPopover.svelte";
+	import { formatItemName } from "../../utils/pokemonDisplay";
 	import CategoryBadge from "./CategoryBadge.svelte";
 	import InfoPopoverBox from "./InfoPopoverBox.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
@@ -35,6 +37,10 @@
 		const target = popover.target(name);
 		return onPick ? { onpointerenter: target.onpointerenter, onpointerleave: target.onpointerleave } : target;
 	}
+
+	// A move's English name ("Water Gun", "King's Shield"), never its slug:
+	// capitalized, "water-gun" read "Water-Gun" (src/view/CLAUDE.md).
+	const moveText = (name: string) => moveName(name)?.label ?? formatItemName(name);
 
 	function rowKey(row: MoveRow | MovePickerRow): string {
 		if (row.kind === "method") return `method-${row.key}`;
@@ -92,7 +98,7 @@
 							if (onPick && !taken) onPick(move);
 						}}
 					>
-						<td class="move-name-cell"><span class="pkdx-info-target" {...nameTarget(move.name)}>{move.name}</span></td>
+						<td class="move-name-cell"><span class="pkdx-info-target" {...nameTarget(move.name)}>{moveText(move.name)}</span></td>
 						{#if showLevel}<td class="col-right num">{move.learnMethod === "level-up" ? move.levelLearnedAt : ""}</td>{/if}
 						<td class="col-center">
 							{#if shown}

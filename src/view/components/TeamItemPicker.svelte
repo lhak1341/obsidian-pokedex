@@ -30,6 +30,8 @@
 		onClose: () => void;
 	} = $props();
 
+	const uid = $props.id();
+
 	// View state, not saved: a picker opens with no search.
 	let query = $state("");
 	const view = $derived(resolveItemPicker(generation, query));
@@ -49,10 +51,10 @@
 	});
 </script>
 
-<section class="item-picker" class:sheet aria-label="Held item picker">
+<section class="item-picker" class:sheet aria-labelledby={`${uid}-title`}>
 	<header class="picker-header">
 		<div class="picker-title">
-			<h3>{currentLabel ? `Replace ${currentLabel}` : "Choose a held item"}</h3>
+			<h3 id={`${uid}-title`}>{currentLabel ? `Replace ${currentLabel}` : "Choose a held item"}</h3>
 			<span class="picker-subtitle">{memberLabel} · Gen {generation}</span>
 		</div>
 		<div class="picker-actions">
@@ -79,8 +81,8 @@
 							aria-pressed={item.name === current}
 							onclick={() => onPick(item.name)}
 						><ItemImage name={item.name} size={24} reserve={true} load={loadItemImage} />{item.label}</button>
-						<span class="pkdx-info-target item-info" aria-label={`About ${item.label}`} {...popover.target(item.name)}
-							><Icon name="info" size={14} strokeWidth={2} /></span
+						<span class="pkdx-info-target item-info" {...popover.target(item.name)}
+							><Icon name="info" size={14} strokeWidth={2} /><span class="visually-hidden">About {item.label}</span></span
 						>
 					</li>
 				{/each}
@@ -200,5 +202,17 @@
 		padding: var(--lk-space-1);
 		color: var(--lk-text-muted);
 		text-decoration: none;
+	}
+	/* The info icon's name for a screen reader. Not aria-label, here or on
+	any box around it: Obsidian draws the nearest aria-label as a hover
+	tooltip, a second box over the Info popover (so the picker is named by
+	its heading, aria-labelledby). */
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 </style>

@@ -26,6 +26,9 @@
 		onRemove: () => void;
 		onClose: () => void;
 	} = $props();
+	// Names the group by text, not aria-label (Obsidian would draw that as a
+	// tooltip over the Info popovers inside).
+	const uid = $props.id();
 
 	const popover = createInfoDescription((name) => getDescription(name));
 
@@ -33,7 +36,8 @@
 	const optionText = (name: string) => abilityName(name)?.label ?? formatItemName(name);
 </script>
 
-<div class="ability-picker" role="group" aria-label={`${memberLabel}'s ability`}>
+<div class="ability-picker" role="group" aria-labelledby={`${uid}-label`}>
+	<span class="visually-hidden" id={`${uid}-label`}>{memberLabel}'s ability</span>
 	{#if options.length === 0}
 		<p class="ability-empty">{memberLabel}'s abilities in Gen {generation} show once it loads.</p>
 	{:else}
@@ -50,8 +54,8 @@
 						<span class="ability-name">{optionText(option.name)}</span>
 						{#if option.isHidden}<span class="hidden-tag">Hidden</span>{/if}
 					</button>
-					<span class="pkdx-info-target ability-info" aria-label={`About ${optionText(option.name)}`} {...popover.target(option.name)}
-						><Icon name="info" size={14} strokeWidth={2} /></span
+					<span class="pkdx-info-target ability-info" {...popover.target(option.name)}
+						><Icon name="info" size={14} strokeWidth={2} /><span class="visually-hidden">About {optionText(option.name)}</span></span
 					>
 				</li>
 			{/each}
@@ -145,5 +149,17 @@
 		display: flex;
 		justify-content: flex-end;
 		gap: var(--lk-space-2);
+	}
+	/* The info icon's name for a screen reader. Not aria-label, here or on
+	any box around it: Obsidian draws the nearest aria-label as a hover
+	tooltip, a second box over the Info popover (so the picker is named by
+	its heading, aria-labelledby). */
+	.visually-hidden {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
 	}
 </style>
