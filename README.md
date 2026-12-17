@@ -35,6 +35,7 @@ Obsidian mobile gets the same Pokedex, laid out for a narrow screen: Card view a
 - **Sortable, filterable table**, with columns you choose.
 - **Card view**, remembered per pane width. Tap a tile for a panel with every Field.
 - **Favourites.** Star a Pokemon on its detail screen; favourites are marked in both lists and toggled by right-click or press and hold.
+- **Teams.** Build teams of six with moves, abilities and held items, each saved as a note in your vault, and see their weaknesses, coverage, roles and suggested changes for the generation they play in.
 - **Mobile and narrow panes.** Runs on Obsidian mobile; a narrow pane gets a compact toolbar, a sideways-scrolling table with No. and Name pinned, and a detail screen laid out for its width.
 - **Move browser** with per-version move-list toggles (S/V, Legends: Z-A, Champions).
 - **Mega Evolution and Gigantamax.** Toggle alternate forms where available, including split Mega X/Y variants and Legends: Z-A Megas.
@@ -47,7 +48,8 @@ Obsidian mobile gets the same Pokedex, laid out for a narrow screen: Card view a
 ## Disclosures
 
 - **Network use**: this plugin fetches Pokemon data, sprites, and artwork from `pokeapi.co` (a free, public, third-party API) on demand. No other network requests are made.
-- **Caching**: fetched JSON and images are cached in a per-device IndexedDB database so repeat browsing doesn't re-fetch from PokeAPI. Nothing is written to your vault, and the cache does not sync between devices. Versions before 0.2.0 cached to a `cache` folder inside the plugin's folder; it is deleted once on first start after updating.
+- **Caching**: fetched JSON and images are cached in a per-device IndexedDB database so repeat browsing doesn't re-fetch from PokeAPI. The cache is never written to your vault and does not sync between devices. Versions before 0.2.0 cached to a `cache` folder inside the plugin's folder; it is deleted once on first start after updating.
+- **Your vault**: the plugin writes only Team notes, when you create or edit a team: one Markdown note per team, in the folder set in settings (`Pokédex teams` by default). Renaming or deleting a team renames or deletes its note.
 - **No telemetry**: this plugin does not collect or transmit any usage analytics.
 - **No account or payment required.**
 - **No ads.**
