@@ -315,9 +315,9 @@ describe("analyseTeam: headlines and footnote", () => {
 	const headlines = (members: string[], generation = 9) => analyse(members, generation).analysis?.headlines;
 
 	it("leads with the worst shared weakness, then unresisted types, then types with no super-effective hit", () => {
-		// Water, Electric and Rock each have two weak members: Water is first in type order.
+		// Water, Electric and Rock each have two weak members, at 4x only on Rock; Water is before Electric in type order.
 		expect(headlines(["charizard", "charizard", "alakazam"])).toEqual([
-			"2 members weak to Water",
+			"2 members weak to Rock (all 4×), 2 to Water, 2 to Electric",
 			"Nothing resists Normal, Water, Electric, Ice, Poison, Flying, Rock, Ghost, Dragon, Dark",
 			"No super-effective hit on Normal, Fire, Water, Electric, Ground, Flying, Psychic, Rock, Ghost, Dragon, Dark, Fairy",
 		]);
@@ -325,7 +325,22 @@ describe("analyseTeam: headlines and footnote", () => {
 
 	it("names the shared weakness with the most weak members", () => {
 		// Jynx (Ice/Psychic) adds a third Rock weakness and resists Water.
-		expect(headlines(["charizard", "charizard", "alakazam", "jynx"])?.[0]).toBe("3 members weak to Rock");
+		expect(headlines(["charizard", "charizard", "alakazam", "jynx"])?.[0]?.startsWith("3 members weak to Rock (2 at 4×), ")).toBe(true);
+	});
+
+	it("ranks a weakness by its weak members, a 4x one counting twice, and names the next two", () => {
+		// All three are weak to Electric and Rock; Rock is 4x on each.
+		const fliers = [charizard, makeRow({ id: 146, name: "moltres", pokemonName: "moltres", types: ["fire", "flying"] }), makeRow({ id: 12, name: "butterfree", pokemonName: "butterfree", types: ["bug", "flying"] })];
+		const view = analyse(fliers.map((r) => r.pokemonName), 4, fliers);
+		expect(view.analysis?.headlines[0]).toBe("3 members weak to Rock (all 4×), 3 to Electric, 2 to Water");
+		expect(view.analysis?.defence.find((r) => r.type === "rock")?.veryWeak).toBe(3);
+	});
+
+	it("says how many of the weak members are 4x when not all are, and counts the weaknesses past three", () => {
+		// Charizard is 4x weak to Rock, Jynx 2x.
+		expect(headlines(["charizard", "jynx"])?.[0]).toBe("2 members weak to Rock (1 at 4×)");
+		// Two Jynx: Fire, Bug, Rock, Ghost, Dark, Steel.
+		expect(headlines(["jynx", "jynx"])?.[0]).toBe("2 members weak to Fire, 2 to Bug, 2 to Rock and 3 more types");
 	});
 
 	it("drops a line with nothing to report", () => {
@@ -362,6 +377,9 @@ const MOVES = new Map<string, MoveDetail | null>([
 	["high-jump-kick", moveDetail("fighting", "physical")],
 	["surf", moveDetail("water")],
 	["swords-dance", moveDetail("normal", "status")],
+	["seismic-toss", { ...moveDetail("fighting", "physical"), power: null }],
+	["low-kick", { ...moveDetail("fighting", "physical"), power: null }],
+	["fissure", { ...moveDetail("ground", "physical"), power: null }],
 	// Normal until Gold/Silver made it Dark.
 	["bite", moveDetail("dark", "physical", [{ versionGroup: "gold-silver", type: "normal", power: null, accuracy: null, pp: null }])],
 	// Couldn't load.
@@ -396,6 +414,35 @@ describe("analyseTeam: moves", () => {
 		expect(coverageOf(statusOnly, "poison")).toEqual({ best: 2, slots: [1] });
 		expect(coverageOf(statusOnly, "grass")).toEqual({ best: 1, slots: [1] });
 		expect(statusOnly.warnings).toEqual([]);
+	});
+
+	it("never counts a fixed-damage or one-hit KO move as super effective, nor as resisted", () => {
+		const toss = withMoves([member("charizard", ["seismic-toss"])]);
+		expect(coverageOf(toss, "normal")).toEqual({ best: 1, slots: [0] });
+		expect(coverageOf(toss, "psychic")).toEqual({ best: 1, slots: [0] });
+		expect(coverageOf(toss, "ghost")).toEqual({ best: 0, slots: [0] });
+		const fissure = withMoves([member("charizard", ["fissure"])]);
+		expect(coverageOf(fissure, "fire")).toEqual({ best: 1, slots: [0] });
+		expect(coverageOf(fissure, "flying")).toEqual({ best: 0, slots: [0] });
+		// No listed power either, but its damage does take the type chart.
+		expect(coverageOf(withMoves([member("charizard", ["low-kick"])]), "normal")).toEqual({ best: 2, slots: [0] });
+		// A normal move of the same type still counts in full beside it.
+		expect(coverageOf(withMoves([member("charizard", ["seismic-toss", "high-jump-kick"])]), "normal")).toEqual({ best: 2, slots: [0] });
+	});
+
+	it("lets Seismic Toss hit Ghost in Gen 1 only, where it ignored immunity", () => {
+		expect(coverageOf(withMoves([member("charizard", ["seismic-toss"])], 1), "ghost")).toEqual({ best: 1, slots: [0] });
+		expect(coverageOf(withMoves([member("charizard", ["seismic-toss"])], 2), "ghost")).toEqual({ best: 0, slots: [0] });
+	});
+
+	it("says so when no member has a damaging move, once every move is known", () => {
+		const line = "No member has a damaging move";
+		const lines = (moves: string[]) => withMoves([member("charizard", moves)]).analysis?.headlines ?? [];
+		expect(lines(["swords-dance"]).includes(line)).toBe(true);
+		expect(lines(["swords-dance", "thunderbolt"]).includes(line)).toBe(false);
+		// Hydro Pump failed to load: it may be the damaging one.
+		expect(lines(["swords-dance", "hydro-pump"]).includes(line)).toBe(false);
+		expect(lines([]).includes(line)).toBe(false);
 	});
 
 	it("resolves a move's type in the team's game", () => {

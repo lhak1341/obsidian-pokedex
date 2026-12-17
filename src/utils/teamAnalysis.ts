@@ -2,6 +2,7 @@ import type { TypeName } from "../data/constants";
 import { knownGeneration, POKEMON_NAMES } from "../data/pokemonNames";
 import { type AbilityName, closestAbility, findAbility } from "../data/abilityNames";
 import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbilities";
+import { type TypeChartUse, typeChartUse } from "../data/fixedDamageMoves";
 import { findHoldableItem, HELD_ITEMS_FROM_GEN, type HoldableItem } from "../data/holdableItems";
 import { closestMove, findMove, moveKey, type MoveName } from "../data/moveNames";
 import type { AbilityEntry, MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
@@ -170,6 +171,8 @@ export interface DefenceRow {
 	// Counts of counted members, never sums of multipliers: weak is 2x or 4x,
 	// resist 1/2x or 1/4x, immune 0x.
 	weak: number;
+	// How many of the weak are at 4x or more.
+	veryWeak: number;
 	resist: number;
 	immune: number;
 	// Two or more weak, and the weak outnumber those that resist or are immune.
@@ -193,9 +196,9 @@ export interface CoverageRow {
 }
 
 export interface TeamAnalysis {
-	// At most three lines: the worst shared weakness, the unresisted types,
-	// the types with no super-effective hit; "No shared weaknesses" when all
-	// three are empty.
+	// At most three lines: the worst shared weaknesses, the unresisted types,
+	// and the types with no super-effective hit or that no member has a
+	// damaging move; "No shared weaknesses" when all three are empty.
 	headlines: string[];
 	defence: DefenceRow[];
 	// Empty when no member counts on offence.
@@ -234,9 +237,22 @@ function defendingMultiplier(era: TypeChartEra, attacking: TypeName, member: Tea
 	return member.ability ? applyDefenceEffects(product, attacking, defenceAbilityEffects(member.ability.key, generation)) : product;
 }
 
-// The best a member's attacking types hit a single defending type.
-function attackingMultiplier(era: TypeChartEra, types: readonly TypeName[], defending: TypeName): number {
-	return Math.max(...types.map((type) => typeMultiplier(era, type, defending)));
+// One thing a member attacks with: a type, and how its damage reads the chart.
+interface Attack {
+	type: TypeName;
+	chart: TypeChartUse;
+}
+
+// The best a member's attacks hit a single defending type. A fixed-damage
+// move (fixedDamageMoves.ts) is 1x at best, and is never resisted.
+function attackingMultiplier(era: TypeChartEra, attacks: readonly Attack[], defending: TypeName): number {
+	return Math.max(
+		...attacks.map(({ type, chart }) => {
+			const multiplier = typeMultiplier(era, type, defending);
+			if (chart === "chart") return multiplier;
+			return chart === "immunity-only" && multiplier === 0 ? 0 : 1;
+		}),
+	);
 }
 
 const EIGHTHS = ["", "⅛", "¼", "⅜", "½", "⅝", "¾", "⅞"];
@@ -256,16 +272,31 @@ export function formatMultiplier(value: number | null, blankOne: boolean): strin
 
 const typeLabel = (type: string) => type.charAt(0).toUpperCase() + type.slice(1);
 
-// Rows come in type order, so the first row with the most weak members wins
-// a tie.
-function headlinesOf(defence: readonly DefenceRow[], coverage: readonly CoverageRow[]): string[] {
+const HEADLINE_WEAKNESSES = 3;
+
+// The shared weaknesses, worst first: each weak member counts once and a 4x
+// one twice, so two members at 4x come before three at 2x. A tie goes to the
+// one more members share, then to type order (the sort is stable).
+function weaknessLine(defence: readonly DefenceRow[]): string | null {
+	const shared = defence.filter((r) => r.sharedWeakness).sort((a, b) => b.weak + b.veryWeak - (a.weak + a.veryWeak) || b.weak - a.weak);
+	if (shared.length === 0) return null;
+	const named = shared.slice(0, HEADLINE_WEAKNESSES).map((r, i) => {
+		const severity = r.veryWeak === 0 ? "" : r.veryWeak === r.weak ? " (all 4×)" : ` (${r.veryWeak} at 4×)`;
+		return `${r.weak} ${i === 0 ? "members weak " : ""}to ${typeLabel(r.type)}${severity}`;
+	});
+	const more = shared.length - named.length;
+	return named.join(", ") + (more > 0 ? ` and ${more} more ${more === 1 ? "type" : "types"}` : "");
+}
+
+function headlinesOf(defence: readonly DefenceRow[], coverage: readonly CoverageRow[], noDamagingMove: boolean): string[] {
 	const lines: string[] = [];
-	const worst = defence.filter((r) => r.sharedWeakness).reduce<DefenceRow | null>((w, r) => (w && w.weak >= r.weak ? w : r), null);
-	if (worst) lines.push(`${worst.weak} members weak to ${typeLabel(worst.type)}`);
+	const weaknesses = weaknessLine(defence);
+	if (weaknesses) lines.push(weaknesses);
 	const unresisted = defence.filter((r) => r.unresisted).map((r) => typeLabel(r.type));
 	if (unresisted.length > 0) lines.push(`Nothing resists ${unresisted.join(", ")}`);
 	const noHit = coverage.filter((r) => r.noSuperEffective).map((r) => typeLabel(r.type));
 	if (noHit.length > 0) lines.push(`No super-effective hit on ${noHit.join(", ")}`);
+	if (noDamagingMove) lines.push("No member has a damaging move");
 	return lines.length > 0 ? lines : ["No shared weaknesses"];
 }
 
@@ -372,17 +403,19 @@ function memberState(member: RosterMember, generation: number | null, game: stri
 	return state(on ? "not-loaded" : "generation-off");
 }
 
-// What a counted member attacks with in the era: its damaging moves' types
+// What a counted member attacks with in the era: its damaging moves
 // in the team's game where it has moves (status moves ignored, and so are
-// moves still loading or failed), else its own types. A type the era lacks
+// moves still loading or failed), else its own types (STAB). A type the era lacks
 // (a hand-written later move) hits nothing there.
-function attackingTypes(era: TypeChartEra, member: TeamMemberState): TypeName[] {
-	const types =
+function attacksOf(era: TypeChartEra, member: TeamMemberState, generation: number): Attack[] {
+	const attacks: { type: string; chart: TypeChartUse }[] =
 		member.moves.length === 0
-			? (member.types ?? [])
-			: member.moves.flatMap((m) => (m.shown && m.shown.category !== "status" ? [m.shown.type] : []));
-	return [...new Set(types)].filter((t): t is TypeName => (era.types as readonly string[]).includes(t));
+			? (member.types ?? []).map((type) => ({ type, chart: "chart" }))
+			: member.moves.flatMap((m) => (isDamaging(m) && m.shown ? [{ type: m.shown.type, chart: typeChartUse(m.key, generation) }] : []));
+	return attacks.filter((a): a is Attack => (era.types as readonly string[]).includes(a.type));
 }
+
+const isDamaging = (move: MemberMove) => move.shown !== null && move.shown.category !== "status";
 
 export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "game">, data: TeamData): TeamView {
 	const game = teamGame(team);
@@ -395,7 +428,7 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "gam
 		m.ability?.unknown ? [{ slot: m.slot, ability: m.ability.name, label: m.ability.label, suggestion: m.ability.suggestion }] : [],
 	);
 	const era = team.generation === null ? undefined : typeChartEra(team.generation);
-	if (!era) return { members, warnings: [], game, failedMoves, unknownMoves, unknownAbilities, analysis: null };
+	if (!era || team.generation === null) return { members, warnings: [], game, failedMoves, unknownMoves, unknownAbilities, analysis: null };
 
 	const counted = members.filter((m) => m.uncounted === null).length;
 	const offenceCounted = members.filter((m) => m.uncounted === null && !m.offenceUncounted).length;
@@ -406,15 +439,17 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "gam
 
 	const generation = team.generation;
 	const defence = era.types.map((type): DefenceRow => {
-		const multipliers = members.map((m) => (generation === null ? null : defendingMultiplier(era, type, m, generation)));
+		const multipliers = members.map((m) => defendingMultiplier(era, type, m, generation));
 		const countedValues = multipliers.filter((x, slot): x is number => x !== null && members[slot]?.uncounted === null);
 		const weak = countedValues.filter((x) => x > 1).length;
+		const veryWeak = countedValues.filter((x) => x >= 4).length;
 		const resist = countedValues.filter((x) => x > 0 && x < 1).length;
 		const immune = countedValues.filter((x) => x === 0).length;
 		return {
 			type,
 			multipliers,
 			weak,
+			veryWeak,
 			resist,
 			immune,
 			sharedWeakness: weak >= 2 && weak > resist + immune,
@@ -425,11 +460,16 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "gam
 	// A member with only status moves counts, and hits nothing.
 	const attackers = members.flatMap((m) => {
 		if (m.uncounted !== null || m.offenceUncounted) return [];
-		const types = attackingTypes(era, m);
-		return types.length > 0 ? [{ slot: m.slot, types }] : [];
+		const attacks = attacksOf(era, m, generation);
+		return attacks.length > 0 ? [{ slot: m.slot, attacks }] : [];
 	});
+	// Said only once every counted member's moves are known: one still loading,
+	// failed or unknown may be the damaging one.
+	const noDamagingMove = members
+		.filter((m) => m.uncounted === null)
+		.every((m) => m.moves.length > 0 && m.moves.every((move) => move.status === "loaded" && !isDamaging(move)));
 	const coverage = attackers.length === 0 ? [] : era.types.map((type): CoverageRow => {
-		const hits = attackers.map((a) => ({ slot: a.slot, value: attackingMultiplier(era, a.types, type) }));
+		const hits = attackers.map((a) => ({ slot: a.slot, value: attackingMultiplier(era, a.attacks, type) }));
 		const best = Math.max(...hits.map((h) => h.value));
 		return {
 			type,
@@ -447,6 +487,6 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "gam
 		failedMoves,
 		unknownMoves,
 		unknownAbilities,
-		analysis: { headlines: headlinesOf(defence, coverage), defence, coverage, footnote: TEAM_ANALYSIS_FOOTNOTE },
+		analysis: { headlines: headlinesOf(defence, coverage, noDamagingMove), defence, coverage, footnote: TEAM_ANALYSIS_FOOTNOTE },
 	};
 }
