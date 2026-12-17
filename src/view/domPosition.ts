@@ -51,15 +51,17 @@ export function measureOverlay(target: Element, root: Element | undefined, scrol
 	return { target: target.getBoundingClientRect(), root: root?.getBoundingClientRect(), band: visibleBand(target, scroller) };
 }
 
-// The Visible band (CONTEXT.md): the viewport-relative top and bottom an
+// The Visible band (CONTEXT.md): the viewport-relative top, bottom and right an
 // Info popover or an Art preview may use: the scroller's rect, which clips
 // both (a screen's root sits inside it), within the target's own window. Probed live: a
 // Pokédex leaf in the top half of a horizontal split had its scroller end at
 // 403px in an 870px window, and both an Info box and the sprite preview
 // measured against the window ran past 403 and were cut off there. Without a
-// scroller (not yet bound) it is the window.
+// scroller (not yet bound) it is the window. The right edge leaves out the
+// scrollbar (clientWidth).
 export function visibleBand(target: Element, scroller: Element | undefined): Band {
-	const height = windowOf(target).innerHeight;
+	const { innerHeight: height, innerWidth: width } = windowOf(target);
 	const rect = scroller?.getBoundingClientRect();
-	return { top: Math.max(rect?.top ?? 0, 0), bottom: Math.min(rect?.bottom ?? height, height) };
+	const right = rect && scroller ? rect.left + scroller.clientLeft + scroller.clientWidth : width;
+	return { top: Math.max(rect?.top ?? 0, 0), bottom: Math.min(rect?.bottom ?? height, height), right: Math.min(right, width) };
 }

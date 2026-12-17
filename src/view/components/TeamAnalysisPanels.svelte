@@ -4,15 +4,17 @@
 	import { pokemonNameText } from "../../utils/pokemonDisplay";
 	import { statBarFraction } from "../../utils/stats";
 	import { formatMultiplier, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
-	import { attackSplit, coverageNotes, hardToHit, safeSwitchIns, speedAndBulk, type Suggestion, suggestChanges, teamRoles } from "../../utils/teamInsights";
+	import { attackSplit, coverageNotes, hardToHit, safeSwitchIns, speedAndBulk, type Suggestion, suggestChanges, suggestionPool, teamRoles } from "../../utils/teamInsights";
 	import type { TeamTab } from "../../utils/teamTabs";
+	import { createInfoPopover } from "../infoPopover.svelte";
+	import InfoPopoverBox from "./InfoPopoverBox.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
 
 	// One tab of an open Team's analysis (CONTEXT.md "Team analysis"). What each
 	// panel says is worked out in utils/teamAnalysis.ts and teamInsights.ts; a
 	// $derived runs only while something reads it, so the two that scan every
 	// row cost nothing until their tab shows.
-	let { tab, members, result, generation, rows, loading, places, phone, useTypeIcons, labelOf, onApply }: {
+	let { tab, members, result, generation, rows, loading, places, phone, useTypeIcons, labelOf, suggestFrom, onSuggestFrom, onApply }: {
 		tab: Exclude<TeamTab, "team">;
 		// By slot: every member, uncounted ones too.
 		members: readonly TeamMemberState[];
@@ -28,6 +30,10 @@
 		useTypeIcons: boolean;
 		// A member's name as text.
 		labelOf: (member: TeamMemberState) => string;
+		// The generations picked to suggest from, [] for any: the Team screen's,
+		// since a phone's tab switch remounts this.
+		suggestFrom: readonly number[];
+		onSuggestFrom: (generations: number[]) => void;
 		// Writes a suggestion to the note, resolving whether it was written.
 		onApply: (suggestion: Suggestion) => Promise<boolean>;
 	} = $props();
@@ -41,7 +47,8 @@
 	const hard = $derived(hardToHit(members, rows, generation));
 	// A move still loading would read as a gap.
 	const movesLoading = $derived(members.some((m) => m.moves.some((move) => move.status === "loading")));
-	const suggestions = $derived(movesLoading ? [] : suggestChanges(members, result.defence, rows, generation, places));
+	const pool = $derived(suggestionPool(rows, generation, suggestFrom));
+	const suggestions = $derived(movesLoading ? [] : suggestChanges(members, result.defence, pool.rows, generation, places));
 
 	const HARD_SHOWN = 8;
 	// A STAB 120-power move fills the coverage bar.
@@ -61,6 +68,16 @@
 		applied = suggestion;
 		if (!(await onApply(suggestion))) applied = null;
 	}
+	// Not while one is being written: new suggestions would end `applying`
+	// before the note's re-read does.
+	function toggleFrom(id: number) {
+		if (applying) return;
+		onSuggestFrom(suggestFrom.includes(id) ? suggestFrom.filter((g) => g !== id) : [...suggestFrom, id]);
+	}
+
+	// What each role is, on its name.
+	const rolePopover = createInfoPopover();
+	const openRole = $derived(roles.rows.find((role) => role.label === rolePopover.open));
 </script>
 
 {#snippet sprite(slot: number)}
@@ -266,7 +283,7 @@ sprites. -->
 		{#if roles.note}<p class="note">{roles.note}</p>{/if}
 		<dl class="roles">
 			{#each roles.rows as role (role.key)}
-				<dt>{role.label}</dt>
+				<dt><span class="pkdx-info-target" {...rolePopover.target(role.label)}>{role.label}</span></dt>
 				<dd>
 					{#each role.by as entry (entry.slot)}
 						<span class="role-entry">{@render sprite(entry.slot)}{entry.moves.join(", ")}</span>
@@ -312,10 +329,24 @@ sprites. -->
 {#snippet suggestionsPanel()}
 	<section class="panel">
 		<h3 class="section-heading">Suggestions</h3>
+		{#if pool.generations.length > 1}
+			<div class="suggest-from" role="group" aria-labelledby={`${uid}-from`}>
+				<span class="suggest-from-label" id={`${uid}-from`}>From</span>
+				{#each pool.generations as id (id)}
+					<button
+						type="button"
+						class="lk-chip lk-chip--toggle filter-chip"
+						aria-pressed={suggestFrom.includes(id)}
+						disabled={applying}
+						onclick={() => toggleFrom(id)}
+					>Gen {id}</button>
+				{/each}
+			</div>
+		{/if}
 		{#if movesLoading}
 			<p class="explain">Loading moves...</p>
 		{:else if suggestions.length === 0}
-			<p class="explain">No Pokémon loaded would clearly close more gaps than it opens{loading ? ", so far" : ""}.</p>
+			<p class="explain">No Pokémon loaded{pool.narrowed ? " from the picked generations" : ""} would clearly close more gaps than it opens{loading ? ", so far" : ""}.</p>
 		{:else}
 			<ul class="suggestions">
 				{#each suggestions as suggestion (suggestion.row.id)}
@@ -370,6 +401,8 @@ sprites. -->
 	{/if}
 </div>
 {#if tab === "defence" || tab === "offence"}<p class="footnote">{result.footnote}</p>{/if}
+
+<InfoPopoverBox popover={rolePopover}>{openRole?.description}</InfoPopoverBox>
 
 <style>
 	/* Two panels side by side, the first wider. They stack where both no longer
@@ -721,6 +754,18 @@ sprites. -->
 	.bulk-label {
 		width: 4.2em;
 		color: var(--lk-text-muted);
+	}
+	.suggest-from {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px;
+		margin-bottom: 10px;
+	}
+	.suggest-from-label {
+		margin-right: 4px;
+		color: var(--lk-text-muted);
+		font-size: 0.85em;
 	}
 	.suggestions {
 		display: grid;

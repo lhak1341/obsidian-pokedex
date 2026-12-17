@@ -20,11 +20,12 @@ export interface Rect {
 	height: number;
 }
 
-// The Visible band: viewport-relative top and bottom of the room a box may
-// use (view/domPosition.ts's visibleBand).
+// The Visible band: viewport-relative top, bottom and right of the room a box
+// may use (view/domPosition.ts's visibleBand).
 export interface Band {
 	top: number;
 	bottom: number;
+	right: number;
 }
 
 // `root` undefined (not yet bound) places against the viewport's origin.
@@ -40,7 +41,14 @@ export interface InfoPopoverPosition {
 	top: number;
 	left: number;
 	side: InfoPopoverSide;
+	// How wide the box may be before it would pass the band's right edge.
+	// InfoPopoverBox slides a wider one left by the difference, in CSS, since
+	// its width is only known once drawn.
+	room: number;
 }
+
+// Kept clear between a box and the band's right edge.
+const EDGE_GAP = 8;
 
 // Below this much room (px) between the target's bottom edge and the bottom
 // of the Visible band, a popover underneath would run off the band (or under
@@ -53,14 +61,18 @@ export const MIN_SPACE_BELOW = 120;
 // MIN_SPACE_BELOW, at its top-left. Above, it is anchored to the target's own
 // top edge, not "top - popover height" (unknown here): it grows upward from
 // that point via `transform: translateY(-100%)` in InfoPopoverBox's CSS.
+// Sideways it has the band's room, not the root's: a screen's root is a capped,
+// centred column, and a box held inside it was squashed at its right edge with
+// an empty margin beside it.
 export function infoPopoverPosition(m: OverlayMeasure, offsetY: number): InfoPopoverPosition {
-	const room = m.band.bottom - m.target.bottom;
-	const side: InfoPopoverSide = room < MIN_SPACE_BELOW ? "above" : "below";
+	const below = m.band.bottom - m.target.bottom;
+	const side: InfoPopoverSide = below < MIN_SPACE_BELOW ? "above" : "below";
 	const rootTop = m.root?.top ?? 0;
 	const left = m.target.left - (m.root?.left ?? 0);
+	const room = m.band.right - EDGE_GAP - m.target.left;
 	return side === "below"
-		? { top: m.target.bottom - rootTop + offsetY, left, side }
-		: { top: m.target.top - rootTop - offsetY, left, side };
+		? { top: m.target.bottom - rootTop + offsetY, left, side, room }
+		: { top: m.target.top - rootTop - offsetY, left, side, room };
 }
 
 const PREVIEW_LEFT_OFFSET = 6;

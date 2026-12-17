@@ -25,6 +25,7 @@
 		class:flip-above={popover.pos.side === "above"}
 		class:pinned={popover.pinned}
 		style="top: {popover.pos.top}px; left: {popover.pos.left}px;"
+		style:--pkdx-popover-room="{popover.pos.room}px"
 	>
 		{@render children()}
 	</div>
@@ -34,7 +35,11 @@
 	.info-popover-box {
 		position: absolute;
 		z-index: 50;
+		/* Its text's own width, not what the screen's root has left beside the
+		target; slid left only by what would pass the pane's right edge. */
+		width: max-content;
 		max-width: 260px;
+		translate: min(0px, calc(var(--pkdx-popover-room) - 100%)) 0;
 		background: var(--lk-surface);
 		border: 1px solid var(--lk-border);
 		border-radius: var(--lk-radius-m);

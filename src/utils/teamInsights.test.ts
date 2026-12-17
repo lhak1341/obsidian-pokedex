@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { makeRow } from "../data/__fixtures__/rows";
 import type { MoveDetail, PokedexTableRow, StatBlock } from "../data/types";
 import { analyseTeam } from "./teamAnalysis";
-import { attackSplit, coverageNotes, hardToHit, safeSwitchIns, speedAndBulk, suggestChanges, teamRoles } from "./teamInsights";
+import { attackSplit, coverageNotes, hardToHit, safeSwitchIns, speedAndBulk, suggestChanges, suggestionPool, teamRoles } from "./teamInsights";
 import { indexRowsByPokemonName } from "./teamRoster";
 
 const stats = (hp: number, attack: number, defense: number, specialAttack: number, specialDefense: number, speed: number): StatBlock => ({
@@ -178,6 +178,30 @@ describe("hardToHit", () => {
 
 	it("is null when nothing attacks", () => {
 		expect(hardToHit(read({ charizard: ["roost"] }).members, rows, 4)).toBeNull();
+	});
+});
+
+describe("suggestionPool", () => {
+	it("offers the loaded generations up to the team's, in order", () => {
+		expect(suggestionPool([dialga, gyarados, steelix, excadrill, charizard], 4, []).generations).toEqual([1, 2, 4]);
+	});
+
+	it("keeps every row with none picked, else only the picked generations'", () => {
+		expect(suggestionPool(rows, 4, [])).toEqual({ generations: [1, 2, 3, 4], rows, narrowed: false });
+		const pool = suggestionPool(rows, 4, [3, 2]);
+		expect(pool.rows.map((r) => r.name)).toEqual(["steelix", "swampert"]);
+		expect(pool.narrowed).toBe(true);
+	});
+
+	it("ignores a pick later than the team's generation", () => {
+		expect(suggestionPool(rows, 4, [5])).toEqual({ generations: [1, 2, 3, 4], rows, narrowed: false });
+		expect(suggestionPool(rows, 4, [5, 3]).rows.map((r) => r.name)).toEqual(["swampert"]);
+	});
+
+	it("takes a regional form by the generation it appeared in", () => {
+		const alolan = pokemon(10091, "muk-alola", ["poison", "dark"], stats(105, 105, 75, 65, 100, 50), { dexNumber: 89, generationId: 7 });
+		expect(suggestionPool([charizard, alolan], 7, [1]).rows).toEqual([charizard]);
+		expect(suggestionPool([charizard, alolan], 7, [7]).rows).toEqual([alolan]);
 	});
 });
 

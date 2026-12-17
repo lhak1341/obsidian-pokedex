@@ -107,6 +107,8 @@ export function attackSplit(members: readonly TeamMemberState[], generation: num
 export interface TeamRoleRow {
 	key: RoleKey;
 	label: string;
+	// What the role is for, in a sentence.
+	description: string;
 	by: { slot: number; moves: string[] }[];
 }
 
@@ -114,9 +116,10 @@ export interface TeamRoleRow {
 // a role goes by its name.
 export function teamRoles(members: readonly TeamMemberState[], generation: number): { rows: TeamRoleRow[]; note: string | null; withoutMoves: number[] } {
 	const counted = members.filter(isCounted);
-	const rows = TEAM_ROLES.map(({ key, label }): TeamRoleRow => ({
+	const rows = TEAM_ROLES.map(({ key, label, description }): TeamRoleRow => ({
 		key,
 		label,
+		description,
 		by: counted.flatMap((m) => {
 			const moves = movesWithRole(m.moves, key, generation);
 			return moves.length > 0 ? [{ slot: m.slot, moves }] : [];
@@ -318,6 +321,22 @@ const describeGaps = (gaps: readonly string[]) =>
 		const types = gaps.filter((gap) => gap.startsWith(`${kind}:`)).map((gap) => gap.slice(kind.length + 1));
 		return types.length > 0 ? [GAP_TEXT[kind](typeList(types))] : [];
 	});
+
+// The generations suggestions can come from, and the rows left once `picked`
+// narrows them. A row's generation is the one it first appeared in, so Alolan
+// Muk is Gen 7's. As with browse's filter chips, none picked is all of them,
+// and a pick this team isn't offered (kept from a later-generation team)
+// doesn't count.
+export function suggestionPool(
+	rows: readonly PokedexTableRow[],
+	generation: number,
+	picked: readonly number[],
+): { generations: number[]; rows: readonly PokedexTableRow[]; narrowed: boolean } {
+	const generations = [...new Set(rows.filter((row) => !isLaterGeneration(row, generation)).map((row) => row.generationId))].sort((a, b) => a - b);
+	const from = generations.filter((id) => picked.includes(id));
+	const narrowed = from.length > 0;
+	return { generations, rows: narrowed ? rows.filter((row) => from.includes(row.generationId)) : rows, narrowed };
+}
 
 // Up to three Pokémon that close more gaps than they open, best first, each of
 // its own typing: joining a team with room (`places`), else in place of a

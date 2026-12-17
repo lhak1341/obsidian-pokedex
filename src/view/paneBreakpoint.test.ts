@@ -37,13 +37,14 @@ const isNarrow = (condition: string) => /^width\s*<|max-width/.test(condition);
 // GenderRing lay out too, so its widths are pinned below by CAPTURE_WIDTHS);
 // EvolutionTree's `evo` (its smallest cards); TeamScreen's `member` (a card's
 // cells: one, two or three cards share a row, so a card is wider on a phone
-// than in an 800px leaf).
+// than in an 800px leaf) and `member-head` (the stats in a phone card's head).
 const COMPONENT_WIDTH_CONTAINERS: Record<string, readonly string[]> = {
 	moves: ["MoveTable.svelte", "MoveTabs.svelte"],
 	paired: ["DetailScreen.svelte"],
 	capture: ["DetailScreen.svelte", "Ring.svelte", "GenderRing.svelte"],
 	evo: ["EvolutionChain.svelte"],
-	member: ["TeamScreen.svelte"],
+	member: ["TeamScreen.svelte", "TeamMemberStats.svelte"],
+	"member-head": ["TeamScreen.svelte", "TeamMemberStats.svelte"],
 };
 // `capture` is the one component container queried from more than one file,
 // and a container query cannot read a variable, so each file writes the

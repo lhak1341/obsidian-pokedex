@@ -15,6 +15,7 @@
 	import type { Suggestion } from "../../utils/teamInsights";
 	import { shownTeamTab, type TeamTab, teamTabs } from "../../utils/teamTabs";
 	import { indexRowsByPokemonName, pickerRowEnd, teamRoster } from "../../utils/teamRoster";
+	import { resolveDatedStats } from "../../utils/stats";
 	import { teamScreenOutcome } from "../DetailNavigationState";
 	import { provideScreenRoot, windowOf } from "../domPosition";
 	import type { TeamSource } from "../VaultTeams";
@@ -27,6 +28,7 @@
 	import TeamEvolutionStrip from "./TeamEvolutionStrip.svelte";
 	import ItemImage from "./ItemImage.svelte";
 	import TeamItemPicker from "./TeamItemPicker.svelte";
+	import TeamMemberStats from "./TeamMemberStats.svelte";
 	import TeamMemberWell from "./TeamMemberWell.svelte";
 	import TeamMovePicker from "./TeamMovePicker.svelte";
 	import TeamQuickAdd from "./TeamQuickAdd.svelte";
@@ -362,6 +364,8 @@
 	// View state, not saved: kept from one team to the next, to compare them.
 	let pickedTab = $state<TeamTab>("team");
 	const shownTab = $derived(shownTeamTab(pickedTab, phone));
+	// The generations Suggestions are narrowed to, [] for any; kept the same way.
+	let suggestFrom = $state.raw<readonly number[]>([]);
 	let tabsEl = $state<HTMLElement>();
 	let tabBodyEl = $state<HTMLElement>();
 	let tabRoom = $state<string>();
@@ -688,6 +692,10 @@
 		if (!el) return;
 		return watchSize(el, () => windowOf(el).getComputedStyle(el).gridTemplateColumns.split(" ").length, (n) => (rosterColumns = n));
 	});
+	// Where a card draws its stats without growing: beside its ability and item,
+	// stacked; on a one-column phone, where those two share a row already, at the
+	// right of its wide head.
+	const statsInHead = $derived(phone && rosterColumns === 1);
 	const pickingSlot = $derived(phone ? null : picker && pickerMember ? picker.slot : itemPicker && itemPickerMember ? itemPicker.slot : null);
 	const pickerAfter = $derived(
 		pickingSlot === null ? null : pickerRowEnd(pickingSlot, rosterColumns, roster.length + Math.max(0, freePlaces)),
@@ -1069,6 +1077,8 @@
 			{phone}
 			{useTypeIcons}
 			labelOf={memberText}
+			{suggestFrom}
+			onSuggestFrom={(generations) => (suggestFrom = generations)}
 			onApply={(suggestion) => applySuggestion(team, suggestion)}
 		/>
 	{/if}
@@ -1077,6 +1087,7 @@
 {#snippet rosterCards(team: TeamNote)}
 			<ol class="roster" bind:this={rosterEl}>
 				{#each roster as member (member.slot)}
+					{@const stats = member.row && team.generation !== null ? resolveDatedStats(member.row.statsAllGens, team.generation) : null}
 					<li
 						class="member-card"
 						class:picking={pickingSlot === member.slot}
@@ -1105,6 +1116,7 @@
 									{/if}
 								{/if}
 							</div>
+							{#if stats && statsInHead}<div class="head-stats"><TeamMemberStats {stats} /></div>{/if}
 							<button
 								type="button"
 								class="member-remove"
@@ -1135,6 +1147,8 @@
 						{/if}
 						<div class="member-set-box">
 						<div class="member-set">
+						{#if showsAbility(team) || showsItem(team) || (stats && !statsInHead)}
+						<div class="member-top" class:with-stats={!statsInHead}>
 						{#if showsAbility(team)}
 							<!-- Written, or the species' only ability (muted); "Choose"
 							when there is a choice and none is written. A picker needs
@@ -1172,6 +1186,9 @@
 										reserve={false}
 										load={loadItemImage}
 									/>{/if}<span class="cell-value">{member.item ? itemText(member.item) : "Choose"}</span></button>
+						{/if}
+						{#if stats && !statsInHead}<div class="set-stats"><TeamMemberStats {stats} /></div>{/if}
+						</div>
 						{/if}
 						<div class="move-slots" role="group" aria-label="Moves">
 							{#each member.moves as move, i (i)}
@@ -1587,6 +1604,7 @@ here: its record already moved to the new path (TeamRenames). -->
 		padding: 10px;
 	}
 	.member-head {
+		container: member-head / inline-size;
 		position: relative;
 		display: flex;
 		gap: 10px;
@@ -1682,6 +1700,7 @@ here: its record already moved to the new path (TeamRenames). -->
 		background: transparent;
 	}
 	.member-card.uncounted .member-id,
+	.member-card.uncounted .head-stats,
 	.member-card.uncounted .member-set,
 	.member-card.uncounted :global(.member-well) {
 		opacity: 0.55;
@@ -1718,10 +1737,11 @@ here: its record already moved to the new path (TeamRenames). -->
 		color: var(--lk-text);
 		cursor: pointer;
 	}
-	/* What the member carries: ability and item as full rows, then its moves two
-	by two, as a battle's move menu lays them out. One grid, so every card's
-	cells line up with its neighbours'. On a phone, where the cards stack,
-	ability and item share a row to keep each short. */
+	/* What the member carries: ability over item with its stats beside them, then
+	its moves two by two, as a battle's move menu lays them out. Equal halves
+	throughout, so every card's cells line up with its neighbours'. On a
+	one-column phone ability and item share a row and the stats are in the
+	head (statsInHead). */
 	.member-set-box {
 		container: member / inline-size;
 		width: 100%;
@@ -1731,6 +1751,39 @@ here: its record already moved to the new path (TeamRenames). -->
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 4px;
 		width: 100%;
+	}
+	.member-top {
+		display: grid;
+		grid-column: 1 / -1;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 4px;
+	}
+	.member-top.with-stats .set-cell {
+		grid-column: 1;
+	}
+	/* Both rows, whatever is in them: Gen 2 has no ability row, and Gen 1
+	neither, so there the stats take the whole width. */
+	.set-stats {
+		grid-column: 2;
+		grid-row: 1 / span 2;
+		min-height: 40px;
+	}
+	.set-stats:only-child {
+		grid-column: 1 / -1;
+	}
+	/* Under the Remove button. */
+	.head-stats {
+		flex: none;
+		align-self: flex-end;
+		width: 104px;
+		height: 44px;
+	}
+	/* Room for two types beside it on the narrowest phones; the strip drops its
+	numbers at the same width. */
+	@container member-head (width < 290px) {
+		.head-stats {
+			width: 72px;
+		}
 	}
 	.move-slots {
 		display: contents;
@@ -1761,17 +1814,12 @@ here: its record already moved to the new path (TeamRenames). -->
 	.phone button.set-cell {
 		height: 32px;
 	}
-	button.ability-cell,
-	button.item-cell {
-		grid-column: 1 / -1;
-	}
-	.phone button.ability-cell,
-	.phone button.item-cell {
-		grid-column: auto;
+	/* Two phone columns stack these two: no taller than they must be. */
+	.phone .with-stats button.set-cell {
+		height: 26px;
 	}
 	.cell-label {
 		flex: none;
-		width: 4em;
 		color: var(--lk-text-muted);
 	}
 	.cell-value {
@@ -1781,8 +1829,8 @@ here: its record already moved to the new path (TeamRenames). -->
 		white-space: nowrap;
 	}
 	/* Half a row has no room for both: the value, or the label while empty. */
-	.phone .set-cell:not(.empty) .cell-label,
-	.phone .set-cell.empty .cell-label + .cell-value {
+	.set-cell:not(.empty) .cell-label,
+	.set-cell.empty .cell-label + .cell-value {
 		display: none;
 	}
 	/* The species' only ability, not written: counted, but not a choice. */
