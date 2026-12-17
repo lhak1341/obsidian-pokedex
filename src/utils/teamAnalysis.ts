@@ -5,6 +5,7 @@ import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbili
 import { type TypeChartUse, typeChartUse } from "../data/fixedDamageMoves";
 import { findHoldableItem, HELD_ITEMS_FROM_GEN, type HoldableItem } from "../data/holdableItems";
 import { closestMove, findMove, moveKey, type MoveName } from "../data/moveNames";
+import { averageHits } from "../data/multiHitMoves";
 import type { AbilityEntry, MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
 import { resolveDatedAbilities } from "./abilities";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
@@ -181,6 +182,15 @@ export interface DefenceRow {
 	unresisted: boolean;
 }
 
+// One member's strongest attack at a coverage row's best multiplier.
+export interface CoverageHit {
+	slot: number;
+	// The move's English name, or null for a member with no moves (STAB).
+	move: string | null;
+	// Its strength (attackStrength), or null where it isn't known.
+	strength: number | null;
+}
+
 // Coverage: how hard the members counted on offence hit one defending type,
 // by their damaging moves' types where moves are set and their own types
 // (STAB) where not.
@@ -190,6 +200,12 @@ export interface CoverageRow {
 	// it.
 	best: number;
 	bestSlots: number[];
+	// Each of those slots' strongest move at `best`, strongest first.
+	hits: CoverageHit[];
+	// Super effective, but every such hit is a weak move (WEAK_STRENGTH).
+	onlyWeak: boolean;
+	// Super effective from one member only: lose it and nothing is left.
+	oneHitter: boolean;
 	noSuperEffective: boolean;
 	// Every counted member hits it at 1/2x or 0x.
 	walled: boolean;
@@ -231,28 +247,58 @@ export interface TeamView {
 
 // The product over the defender's types, a 0 anywhere making it 0, then its
 // ability's effect as it worked in the generation (defenceAbilities.ts).
-function defendingMultiplier(era: TypeChartEra, attacking: TypeName, member: TeamMemberState, generation: number): number | null {
-	if (!member.types) return null;
-	const product = member.types.reduce((p, type) => p * typeMultiplier(era, attacking, type as TypeName), 1);
-	return member.ability ? applyDefenceEffects(product, attacking, defenceAbilityEffects(member.ability.key, generation)) : product;
+export function defendingMultiplier(
+	era: TypeChartEra,
+	attacking: TypeName,
+	types: readonly string[],
+	ability: string | null,
+	generation: number,
+): number {
+	const product = types.reduce((p, type) => p * typeMultiplier(era, attacking, type as TypeName), 1);
+	return ability === null ? product : applyDefenceEffects(product, attacking, defenceAbilityEffects(ability, generation));
 }
 
-// One thing a member attacks with: a type, and how its damage reads the chart.
-interface Attack {
+// One thing a member attacks with: a type, how its damage reads the chart, and
+// how hard it hits before that (move and strength as CoverageHit's).
+export interface Attack {
 	type: TypeName;
 	chart: TypeChartUse;
+	move: string | null;
+	strength: number | null;
 }
 
-// The best a member's attacks hit a single defending type. A fixed-damage
-// move (fixedDamageMoves.ts) is 1x at best, and is never resisted.
-function attackingMultiplier(era: TypeChartEra, attacks: readonly Attack[], defending: TypeName): number {
-	return Math.max(
-		...attacks.map(({ type, chart }) => {
-			const multiplier = typeMultiplier(era, type, defending);
-			if (chart === "chart") return multiplier;
-			return chart === "immunity-only" && multiplier === 0 ? 0 : 1;
-		}),
-	);
+// What an attack does to a defender its type alone hits at `multiplier`. A
+// fixed-damage move (fixedDamageMoves.ts) is 1x at best, and never resisted.
+export function attackMultiplier(attack: Attack, multiplier: number): number {
+	if (attack.chart === "chart") return multiplier;
+	return attack.chart === "immunity-only" && multiplier === 0 ? 0 : 1;
+}
+
+// A super-effective hit from a move no stronger than this is called weak: a
+// STAB Rock Smash (40) is, a STAB 50-power move isn't.
+export const WEAK_STRENGTH = 60;
+
+// A strength not known (a variable power such as Low Kick's, a fixed damage,
+// or a member with no moves) ranks as an ordinary move.
+const UNKNOWN_STRENGTH = 80;
+const byStrength = (a: { strength: number | null }, b: { strength: number | null }) =>
+	(b.strength ?? UNKNOWN_STRENGTH) - (a.strength ?? UNKNOWN_STRENGTH);
+
+// How hard a move hits before stats and the type chart: its power in the
+// team's game, times its accuracy, its average hits and 1.5 for STAB. null
+// when the game lists no power for it.
+function attackStrength(move: string, shown: MoveForGame, types: readonly string[]): number | null {
+	if (shown.power === null) return null;
+	const stab = types.includes(shown.type) ? 1.5 : 1;
+	return Math.round(shown.power * averageHits(move) * ((shown.accuracy ?? 100) / 100) * stab);
+}
+
+// The best of a member's attacks against one defender, given what each
+// attacking type does to it: the highest multiplier, then the strongest. null
+// with no attacks.
+export function bestAttack(attacks: readonly Attack[], against: (type: TypeName) => number): { attack: Attack; multiplier: number } | null {
+	const hits = attacks.map((attack) => ({ attack, multiplier: attackMultiplier(attack, against(attack.type)) }));
+	return hits.sort((a, b) => b.multiplier - a.multiplier || byStrength(a.attack, b.attack))[0] ?? null;
 }
 
 const EIGHTHS = ["", "⅛", "¼", "⅜", "½", "⅝", "¾", "⅞"];
@@ -270,7 +316,7 @@ export function formatMultiplier(value: number | null, blankOne: boolean): strin
 	return value >= 1 ? `${text}×` : text;
 }
 
-const typeLabel = (type: string) => type.charAt(0).toUpperCase() + type.slice(1);
+export const typeLabel = (type: string) => type.charAt(0).toUpperCase() + type.slice(1);
 
 const HEADLINE_WEAKNESSES = 3;
 
@@ -407,15 +453,22 @@ function memberState(member: RosterMember, generation: number | null, game: stri
 // in the team's game where it has moves (status moves ignored, and so are
 // moves still loading or failed), else its own types (STAB). A type the era lacks
 // (a hand-written later move) hits nothing there.
-function attacksOf(era: TypeChartEra, member: TeamMemberState, generation: number): Attack[] {
-	const attacks: { type: string; chart: TypeChartUse }[] =
-		member.moves.length === 0
-			? (member.types ?? []).map((type) => ({ type, chart: "chart" }))
-			: member.moves.flatMap((m) => (isDamaging(m) && m.shown ? [{ type: m.shown.type, chart: typeChartUse(m.key, generation) }] : []));
-	return attacks.filter((a): a is Attack => (era.types as readonly string[]).includes(a.type));
+export function attacksOf(era: TypeChartEra, member: TeamMemberState, generation: number): Attack[] {
+	const types = member.types ?? [];
+	if (member.moves.length === 0) return stabAttacks(types);
+	return member.moves.flatMap((m): Attack[] => {
+		if (!m.shown || !isDamaging(m) || !(era.types as readonly string[]).includes(m.shown.type)) return [];
+		const chart = typeChartUse(m.key, generation);
+		return [{ type: m.shown.type as TypeName, chart, move: m.label, strength: attackStrength(m.key, m.shown, types) }];
+	});
 }
 
-const isDamaging = (move: MemberMove) => move.shown !== null && move.shown.category !== "status";
+// A Pokémon judged without moves: one attack of each of its own types.
+export function stabAttacks(types: readonly string[]): Attack[] {
+	return types.map((type) => ({ type: type as TypeName, chart: "chart", move: null, strength: null }));
+}
+
+export const isDamaging = (move: MemberMove) => move.shown !== null && move.shown.category !== "status";
 
 export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "game">, data: TeamData): TeamView {
 	const game = teamGame(team);
@@ -439,7 +492,7 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "gam
 
 	const generation = team.generation;
 	const defence = era.types.map((type): DefenceRow => {
-		const multipliers = members.map((m) => defendingMultiplier(era, type, m, generation));
+		const multipliers = members.map((m) => (m.types ? defendingMultiplier(era, type, m.types, m.ability?.key ?? null, generation) : null));
 		const countedValues = multipliers.filter((x, slot): x is number => x !== null && members[slot]?.uncounted === null);
 		const weak = countedValues.filter((x) => x > 1).length;
 		const veryWeak = countedValues.filter((x) => x >= 4).length;
@@ -469,13 +522,21 @@ export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "gam
 		.filter((m) => m.uncounted === null)
 		.every((m) => m.moves.length > 0 && m.moves.every((move) => move.status === "loaded" && !isDamaging(move)));
 	const coverage = attackers.length === 0 ? [] : era.types.map((type): CoverageRow => {
-		const hits = attackers.map((a) => ({ slot: a.slot, value: attackingMultiplier(era, a.attacks, type) }));
-		const best = Math.max(...hits.map((h) => h.value));
+		const all = attackers.flatMap(({ slot, attacks }) => {
+			const hit = bestAttack(attacks, (attacking) => typeMultiplier(era, attacking, type));
+			return hit ? [{ slot, value: hit.multiplier, move: hit.attack.move, strength: hit.attack.strength }] : [];
+		});
+		const best = Math.max(...all.map((h) => h.value));
+		const atBest = all.filter((h) => h.value === best);
+		const superEffective = best >= 2;
 		return {
 			type,
 			best,
-			bestSlots: hits.filter((h) => h.value === best).map((h) => h.slot),
-			noSuperEffective: best < 2,
+			bestSlots: atBest.map((h) => h.slot),
+			hits: atBest.map(({ slot, move, strength }) => ({ slot, move, strength })).sort(byStrength),
+			onlyWeak: superEffective && atBest.every((h) => h.strength !== null && h.strength <= WEAK_STRENGTH),
+			oneHitter: superEffective && atBest.length === 1,
+			noSuperEffective: !superEffective,
 			walled: best <= 0.5,
 		};
 	});

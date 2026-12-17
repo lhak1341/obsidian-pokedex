@@ -17,8 +17,10 @@ import {
 	setTeamMemberItem,
 	setTeamGeneration,
 	startTeam,
+	swapTeamMember,
 	type TeamNote,
 	teamFolderPath,
+	unswapTeamMember,
 } from "../utils/teamNote";
 
 // Where the Team screen gets its Teams (CONTEXT.md): every note whose
@@ -58,6 +60,11 @@ export interface TeamSource {
 	// Rewrites the member in `slot` to a canonical PokeAPI name in place,
 	// rejecting when that slot no longer holds `expected` (replaceTeamMember).
 	replaceMember(path: string, slot: number, expected: string, pokemonName: string): Promise<void>;
+	// Puts a different Pokémon in `slot`, without the old one's set
+	// (swapTeamMember). Resolves what unswapMember needs to undo it.
+	swapMember(path: string, slot: number, expected: string, pokemonName: string): Promise<RemovedMember>;
+	// Undoes swapMember (unswapTeamMember).
+	unswapMember(path: string, removed: RemovedMember, pokemonName: string): Promise<void>;
 	// Takes the member in `slot` off the team, rejecting when that slot no
 	// longer holds `expected` (removeTeamMember). Resolves what restoreMember
 	// needs to undo it.
@@ -154,6 +161,14 @@ export class VaultTeams implements TeamSource {
 
 	async replaceMember(path: string, slot: number, expected: string, pokemonName: string): Promise<void> {
 		await this.change(path, (frontmatter) => replaceTeamMember(frontmatter, slot, expected, pokemonName));
+	}
+
+	async swapMember(path: string, slot: number, expected: string, pokemonName: string): Promise<RemovedMember> {
+		return this.change(path, (frontmatter) => swapTeamMember(frontmatter, slot, expected, pokemonName));
+	}
+
+	async unswapMember(path: string, removed: RemovedMember, pokemonName: string): Promise<void> {
+		await this.change(path, (frontmatter) => unswapTeamMember(frontmatter, removed, pokemonName));
 	}
 
 	async removeMember(path: string, slot: number, expected: string): Promise<RemovedMember> {

@@ -332,6 +332,25 @@ export function restoreTeamMember(frontmatter: Record<string, unknown>, removed:
 	frontmatter.members = [...entries.slice(0, removed.index), removed.entry, ...entries.slice(removed.index)];
 }
 
+// Puts `name`, a canonical PokeAPI name, in `slot` as a fresh member: unlike
+// replaceTeamMember (the same Pokémon at another stage) the old one's ability,
+// item and moves go with it. Returns what unswapTeamMember needs to undo it.
+// Throws, changing nothing, when the slot no longer holds `expected`.
+export function swapTeamMember(frontmatter: Record<string, unknown>, slot: number, expected: string, name: string): RemovedMember {
+	const { entries, index } = slotEntry(frontmatter, slot, expected);
+	frontmatter.members = entries.map((entry, i) => (i === index ? name : entry));
+	return { index, entry: entries[index] };
+}
+
+// Undoes swapTeamMember: the old entry back as written, over `name`. Throws,
+// changing nothing, when that place no longer holds the untouched newcomer, so
+// moves given to it since are never lost.
+export function unswapTeamMember(frontmatter: Record<string, unknown>, removed: RemovedMember, name: string): void {
+	const current = frontmatter.members;
+	if (!Array.isArray(current) || (current as unknown[])[removed.index] !== name) throw new Error("the team has changed since");
+	frontmatter.members = (current as unknown[]).map((entry, i) => (i === removed.index ? removed.entry : entry));
+}
+
 const isSet = (value: unknown) => value !== null && value !== undefined && !(Array.isArray(value) && value.length === 0);
 
 const MEMBER_KEYS: ReadonlySet<string> = new Set(["ability", "item", "moves"]);

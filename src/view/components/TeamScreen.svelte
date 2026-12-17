@@ -11,7 +11,9 @@
 	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
 	import { ABILITIES_FROM_GEN, describeTeamWarning, labelTeams, MOVE_SLOTS, type RemovedMember, type TeamNote, teamGames } from "../../utils/teamNote";
 	import type { PreEvolutionLearnset } from "../../utils/movePicker";
-	import { analyseTeam, formatMultiplier, type MemberItem, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
+	import { analyseTeam, type MemberItem, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
+	import type { Suggestion } from "../../utils/teamInsights";
+	import { shownTeamTab, type TeamTab, teamTabs } from "../../utils/teamTabs";
 	import { indexRowsByPokemonName, pickerRowEnd, teamRoster } from "../../utils/teamRoster";
 	import { teamScreenOutcome } from "../DetailNavigationState";
 	import { provideScreenRoot, windowOf } from "../domPosition";
@@ -21,6 +23,7 @@
 	import Icon from "./Icon.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
 	import TeamAbilityPicker from "./TeamAbilityPicker.svelte";
+	import TeamAnalysisPanels from "./TeamAnalysisPanels.svelte";
 	import TeamEvolutionStrip from "./TeamEvolutionStrip.svelte";
 	import ItemImage from "./ItemImage.svelte";
 	import TeamItemPicker from "./TeamItemPicker.svelte";
@@ -314,17 +317,75 @@
 	// it, so it is undone rather than confirmed.
 	const UNDO_NOTICE_MS = 8000;
 	function noticeRemoved(team: TeamNote, name: string, removed: RemovedMember) {
+		noticeWithUndo(`Removed ${name} from ${team.name}. `, name, () => teams.restoreMember(team.path, removed));
+	}
+
+	// `name` is the member the Undo puts back.
+	function noticeWithUndo(text: string, name: string, undo: () => Promise<void>) {
 		const content = createFragment((fragment) => {
-			fragment.createSpan({ text: `Removed ${name} from ${team.name}. ` });
+			fragment.createSpan({ text });
 			fragment.createEl("button", { text: "Undo" }, (button) => {
 				button.addEventListener("click", () => {
-					teams.restoreMember(team.path, removed).catch((error: unknown) => {
+					undo().catch((error: unknown) => {
 						new Notice(`Couldn't put ${name} back: ${error instanceof Error ? error.message : String(error)}`);
 					});
 				}, { once: true });
 			});
 		});
 		new Notice(content, UNDO_NOTICE_MS);
+	}
+
+	// A suggested change (utils/teamInsights.ts): a newcomer joins, or takes a
+	// member's place without its moves, so a swap is undone as a removal is.
+	// Resolves whether it was written.
+	async function applySuggestion(team: TeamNote, { row, replaces }: Suggestion): Promise<boolean> {
+		const name = pokemonNameText(row);
+		const old = replaces === null ? null : roster[replaces];
+		picker = null;
+		itemPicker = null;
+		abilityPicker = null;
+		try {
+			if (!old) {
+				await teams.addMember(team.path, row.pokemonName);
+				return true;
+			}
+			const oldName = memberText(old);
+			const removed = await teams.swapMember(team.path, old.slot, old.name, row.pokemonName);
+			noticeWithUndo(`${name} took ${oldName}'s place in ${team.name}. `, oldName, () => teams.unswapMember(team.path, removed, row.pokemonName));
+			return true;
+		} catch (error) {
+			new Notice(`Couldn't add ${name}: ${error instanceof Error ? error.message : String(error)}`);
+			return false;
+		}
+	}
+
+	// View state, not saved: kept from one team to the next, to compare them.
+	let pickedTab = $state<TeamTab>("team");
+	const shownTab = $derived(shownTeamTab(pickedTab, phone));
+	let tabsEl = $state<HTMLElement>();
+	let tabBodyEl = $state<HTMLElement>();
+	let tabRoom = $state<string>();
+
+	// A shorter tab would shrink the page, and the scroller's clamp would move
+	// the tabs from under the pointer (src/view/CLAUDE.md). So the next tab keeps
+	// room down to the scroller's bottom edge, less what lies under it, measured
+	// before the swap. On a phone scrolled past the tabs' own place (they stick),
+	// the next tab starts at its top, not as far down as the last was read.
+	async function pickTab(tab: TeamTab) {
+		const scroller = scrollerOf();
+		let stuck = false;
+		if (scroller && tabBodyEl && tabsEl) {
+			stuck = phone && tabBodyEl.getBoundingClientRect().top < tabsEl.getBoundingClientRect().bottom;
+			const view = scroller.getBoundingClientRect();
+			const body = tabBodyEl.getBoundingClientRect();
+			const under = scroller.scrollHeight - scroller.scrollTop - (body.bottom - view.top);
+			const room = Math.min(scroller.clientHeight, view.bottom - body.top) - under;
+			tabRoom = `${Math.max(0, Math.ceil(room))}px`;
+		}
+		pickedTab = tab;
+		if (!stuck) return;
+		await tick();
+		if (scroller && tabBodyEl && tabsEl) scroller.scrollTop += tabBodyEl.getBoundingClientRect().top - tabsEl.getBoundingClientRect().bottom;
 	}
 
 	// A party is six: the places still free, drawn after the members. On a
@@ -946,6 +1007,74 @@
 				{/if}
 			</ul>
 		{/if}
+		{#if phone && teamView?.analysis}
+			{@render tabBar()}
+			<div class="team-tab-body" bind:this={tabBodyEl} style:min-height={tabRoom}>
+				{#if shownTab === "team"}
+					{@render headlines(teamView.analysis)}
+					{@render rosterCards(team)}
+					{@render panels(team, teamView.analysis, "suggestions")}
+				{:else}
+					{@render panels(team, teamView.analysis, shownTab)}
+				{/if}
+			</div>
+		{:else}
+			{@render rosterCards(team)}
+			{#if teamView?.analysis}
+				{@render headlines(teamView.analysis)}
+				{@render tabBar()}
+				<div class="team-tab-body" bind:this={tabBodyEl} style:min-height={tabRoom}>
+					{@render panels(team, teamView.analysis, shownTab)}
+				</div>
+			{/if}
+		{/if}
+	</section>
+{/snippet}
+
+{#snippet tabBar()}
+	<div class="team-tabs-bar" bind:this={tabsEl}>
+		<div class="team-tabs" role="group">
+			{#each teamTabs(phone) as tab (tab.key)}
+				<button
+					type="button"
+					class="team-tab"
+					class:active={tab.key === shownTab}
+					aria-pressed={tab.key === shownTab}
+					onclick={() => pickTab(tab.key)}
+				>{tab.label}</button>
+			{/each}
+		</div>
+	</div>
+{/snippet}
+
+<!-- The Team analysis's findings in short, beside the cards whatever the tab. -->
+{#snippet headlines(result: TeamAnalysis)}
+	<ul class="headlines">
+		{#each result.headlines as line (line)}
+			<li>{line}</li>
+		{/each}
+	</ul>
+{/snippet}
+
+{#snippet panels(team: TeamNote, result: TeamAnalysis, tab: TeamTab)}
+	{#if team.generation !== null && tab !== "team"}
+		<TeamAnalysisPanels
+			{tab}
+			members={roster}
+			{result}
+			generation={team.generation}
+			{rows}
+			{loading}
+			places={TEAM_PLACES}
+			{phone}
+			{useTypeIcons}
+			labelOf={memberText}
+			onApply={(suggestion) => applySuggestion(team, suggestion)}
+		/>
+	{/if}
+{/snippet}
+
+{#snippet rosterCards(team: TeamNote)}
 			<ol class="roster" bind:this={rosterEl}>
 				{#each roster as member (member.slot)}
 					<li
@@ -1102,10 +1231,6 @@
 					{#if pickerAfter === roster.length + i}{@render pickerRow(team)}{/if}
 				{/each}
 			</ol>
-		{#if teamView?.analysis}
-			{@render analysis(teamView.analysis)}
-		{/if}
-	</section>
 {/snippet}
 
 <div class="team-screen" class:phone bind:this={rootEl}>
@@ -1214,105 +1339,6 @@ member's own chip already says it; it can still be chosen. -->
 	{#if team.generation !== null && member.uncounted !== "later-generation" && strip.stages.some((s) => s.laterGeneration)}
 		<p class="evo-note">Dashed: not in Gen {team.generation}</p>
 	{/if}
-{/snippet}
-
-<!-- The Team analysis (CONTEXT.md). The defence table keeps one
-column per member plus W/R/I, so it must fit a phone leaf without scrolling
-sideways (#51): 3-letter type badges and small sprites. -->
-{#snippet analysis(result: TeamAnalysis)}
-	<section class="team-analysis">
-		<ul class="headlines">
-			{#each result.headlines as line (line)}
-				<li>{line}</li>
-			{/each}
-		</ul>
-		<div class="matchup-panels">
-		<section class="panel defence-panel">
-		<h3 class="section-heading">Defence</h3>
-		<table class="matchups defence">
-			<thead>
-				<tr>
-					<th scope="col"><span class="visually-hidden">Attacking type</span></th>
-					{#each roster as member (member.slot)}
-						<th scope="col" class="member-col" class:uncounted={member.uncounted !== null} title={memberLabel(member)}>
-							{#if member.row?.spriteDataUri}
-								<img src={member.row.spriteDataUri} alt={memberLabel(member)} class="table-sprite" />
-							{:else}
-								<span class="table-sprite empty">{member.name.slice(0, 2)}</span>
-							{/if}
-						</th>
-					{/each}
-					<th scope="col" class="count-col weak-count" title="Weak">W</th>
-					<th scope="col" class="count-col" title="Resist">R</th>
-					<th scope="col" class="count-col" title="Immune">I</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each result.defence as row (row.type)}
-					<tr class:shared={row.sharedWeakness} class:unresisted={row.unresisted}>
-						<th scope="row" title={row.type}><TypeBadge type={row.type} useIcon={useTypeIcons} compact abbreviated /></th>
-						{#each row.multipliers as value, slot (slot)}
-							<td
-								class="mult"
-								class:weak={value !== null && value > 1}
-								class:very-weak={value !== null && value >= 4}
-								class:resist={value !== null && value < 1}
-								class:uncounted={(roster[slot]?.uncounted ?? null) !== null}
-							>{formatMultiplier(value, true)}</td>
-						{/each}
-						<td class="count weak-count">{row.weak || ""}</td>
-						<td class="count resist-count">{row.resist || ""}</td>
-						<td class="count">{row.immune || ""}</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-		<p class="legend">
-			<span class="legend-mark shared"></span>Shared weakness
-			<span class="legend-mark unresisted"></span>Unresisted
-		</p>
-		</section>
-		{#if result.coverage.length > 0}
-		<!-- Damaging moves' types where a member has moves, its own types
-		(STAB) where not. -->
-		<section class="panel coverage-panel">
-		<h3 class="section-heading">Coverage</h3>
-		<table class="matchups coverage">
-			<thead>
-				<tr>
-					<th scope="col"><span class="visually-hidden">Defending type</span></th>
-					<th scope="col">Best</th>
-					<th scope="col">From</th>
-				</tr>
-			</thead>
-			<tbody>
-				{#each result.coverage as row (row.type)}
-					<tr class:no-hit={row.noSuperEffective && !row.walled} class:walled={row.walled}>
-						<th scope="row" title={row.type}><TypeBadge type={row.type} useIcon={useTypeIcons} compact abbreviated /></th>
-						<td class="mult" class:weak={row.best > 1}>{formatMultiplier(row.best, false)}</td>
-						<td class="hitters">
-							{#each row.bestSlots as slot (slot)}
-								{@const member = roster[slot]}
-								{#if member?.row?.spriteDataUri}
-									<img src={member.row.spriteDataUri} alt={memberLabel(member)} title={memberLabel(member)} class="table-sprite" />
-								{:else if member}
-									<span class="table-sprite empty" title={memberLabel(member)}>{member.name.slice(0, 2)}</span>
-								{/if}
-							{/each}
-						</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-		<p class="legend">
-			<span class="legend-mark no-hit"></span>No super-effective hit
-			<span class="legend-mark walled"></span>Walled
-		</p>
-		</section>
-		{/if}
-		</div>
-		<p class="footnote">{result.footnote}</p>
-	</section>
 {/snippet}
 
 <!-- A team record whose path holds no team: the note was deleted, or no
@@ -1545,8 +1571,7 @@ here: its record already moved to the new path (TeamRenames). -->
 		width: 100%;
 	}
 	/* The detail screen's panel. */
-	.member-card,
-	.panel {
+	.member-card {
 		border: 1px solid var(--lk-border);
 		border-radius: var(--lk-radius-m);
 		background: var(--lk-surface-chrome);
@@ -1861,183 +1886,65 @@ here: its record already moved to the new path (TeamRenames). -->
 		background: var(--lk-surface);
 		transform: rotate(45deg);
 	}
-	.team-analysis {
+	/* The tabs under an open team (utils/teamTabs.ts), as the detail screen's.
+	button.team-tab: Obsidian's button rules otherwise win the rest state
+	(root CLAUDE.md, Styles). */
+	.team-tabs-bar {
+		width: 100%;
+	}
+	/* Held at the top of the phone's scroll, filling the scroller's padding
+	above it (src/view/CLAUDE.md, sticky children). */
+	.phone .team-tabs-bar {
+		position: sticky;
+		top: calc(-1 * var(--lk-space-4));
+		z-index: 5;
+		margin-top: calc(-1 * var(--lk-space-4));
+		padding: calc(var(--lk-space-4) + 6px) 0 6px;
+		background: var(--lk-surface);
+	}
+	.team-tabs {
+		display: flex;
+		gap: 4px;
+		padding: 4px;
+		border: 1px solid var(--lk-border);
+		border-radius: 10px;
+		background: var(--lk-surface-sunken);
+	}
+	button.team-tab {
+		flex: 1;
+		min-width: 0;
+		height: auto;
+		padding: 6px 2px;
+		border: none;
+		border-radius: 7px;
+		background: transparent;
+		box-shadow: none;
+		color: var(--lk-text-muted);
+		font-size: 0.85em;
+		cursor: pointer;
+	}
+	button.team-tab:hover {
+		color: var(--lk-text);
+	}
+	button.team-tab.active {
+		background: var(--lk-surface);
+		box-shadow: var(--shadow-s);
+		color: var(--lk-text);
+		font-weight: 600;
+	}
+	/* No scroll anchoring: a swapped tab would pull the page after it. */
+	.team-tab-body {
+		overflow-anchor: none;
 		display: flex;
 		flex-direction: column;
 		gap: var(--lk-space-3);
 		width: 100%;
-		margin-top: var(--lk-space-2);
 	}
 	.headlines {
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
 		font-weight: 600;
-	}
-	/* Defence needs a column per member, Coverage only two, so 3:2. They stack
-	where both no longer fit. */
-	.matchup-panels {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: flex-start;
-		gap: var(--lk-space-2);
-	}
-	.defence-panel {
-		flex: 3 1 300px;
-	}
-	.coverage-panel {
-		flex: 2 1 220px;
-	}
-	.panel {
-		min-width: 0;
-		padding: 14px 16px;
-	}
-	/* The phone's Defence table with seven members needs all but ~20px of a
-	366px leaf. */
-	.phone .panel {
-		padding: 12px 8px;
-	}
-	/* The detail screen's section heading, in the accent: a team has no one
-	type colour. */
-	.section-heading {
-		margin: 0 0 10px;
-		padding-left: 9px;
-		border-left: 3px solid var(--lk-accent);
-		font-family: var(--lk-font-code);
-		font-size: 0.7rem;
-		font-weight: 600;
-		letter-spacing: 0.09em;
-		text-transform: uppercase;
-		color: var(--lk-text-muted);
-		line-height: 1.3;
-	}
-	/* Separate borders: each tinted multiplier is a cell of its own. */
-	table.matchups {
-		width: 100%;
-		margin: 0;
-		border-collapse: separate;
-		border-spacing: 2px;
-		font-size: 0.85em;
-		font-variant-numeric: tabular-nums;
-	}
-	/* A column per member, no wider for a small team, narrower on a phone: auto
-	layout shrinks these widths to fit the panel. */
-	table.defence {
-		width: auto;
-		max-width: 100%;
-	}
-	table.defence .member-col {
-		width: 46px;
-		min-width: 0;
-	}
-	table.matchups th,
-	table.matchups td {
-		height: 24px;
-		padding: 0;
-		border: none;
-		background: transparent;
-		text-align: center;
-		line-height: 1;
-	}
-	table.matchups th:first-child {
-		width: 46px;
-		text-align: left;
-	}
-	table.matchups .count-col,
-	table.matchups .count {
-		width: 22px;
-		color: var(--lk-text-muted);
-		font-weight: 400;
-	}
-	.phone table.matchups .count-col {
-		width: 18px;
-	}
-	/* No taller than a row, so Defence and Coverage, side by side, keep one
-	type on one line. */
-	.table-sprite {
-		display: inline-block;
-		width: 24px;
-		height: 24px;
-		image-rendering: pixelated;
-		vertical-align: middle;
-	}
-	.table-sprite.empty {
-		font-size: 0.75em;
-		line-height: 24px;
-		color: var(--lk-text-muted);
-	}
-	table.matchups td {
-		border-radius: var(--lk-radius-s);
-	}
-	table.matchups .mult.weak {
-		background: var(--lk-danger-soft);
-		font-weight: 600;
-	}
-	table.matchups .mult.very-weak {
-		background: color-mix(in srgb, var(--lk-danger) 45%, transparent);
-	}
-	table.matchups .mult.resist {
-		background: var(--lk-success-soft);
-	}
-	/* On offence a big multiplier is the good news. */
-	table.coverage .mult.weak {
-		background: var(--lk-success-soft);
-	}
-	table.coverage td.mult {
-		width: 44px;
-	}
-	table.coverage td.hitters,
-	table.coverage th:last-child {
-		padding-left: var(--lk-space-2);
-		text-align: left;
-	}
-	.matchups .uncounted {
-		opacity: 0.4;
-	}
-	table.matchups tr.shared .weak-count,
-	.legend-mark.shared {
-		background: var(--lk-danger);
-		color: var(--lk-surface);
-		font-weight: 700;
-	}
-	table.matchups tr.unresisted .resist-count,
-	.legend-mark.unresisted,
-	table.matchups tr.no-hit .mult,
-	.legend-mark.no-hit {
-		background: var(--lk-warning-soft);
-		box-shadow: inset 0 0 0 1px var(--lk-warning);
-	}
-	table.matchups tr.walled .mult,
-	.legend-mark.walled {
-		background: var(--lk-danger-soft);
-	}
-	.legend {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--lk-space-1) var(--lk-space-2);
-		margin: 10px 0 0;
-		color: var(--lk-text-muted);
-		font-size: 0.8em;
-	}
-	.legend-mark {
-		display: inline-block;
-		width: 12px;
-		height: 12px;
-		border-radius: var(--lk-radius-s);
-	}
-	.footnote {
-		margin: 0;
-		color: var(--lk-text-muted);
-		font-size: 0.85em;
-	}
-	.visually-hidden {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
 	}
 </style>
 

@@ -12,6 +12,8 @@ import {
 	removeTeamMemberMove,
 	renamedTeamPath,
 	restoreTeamMember,
+	swapTeamMember,
+	unswapTeamMember,
 	replaceTeamMember,
 	replaceTeamMemberMove,
 	setTeamMemberAbility,
@@ -335,6 +337,35 @@ describe("restoreTeamMember", () => {
 		const fm: Record<string, unknown> = { members: "eevee" };
 		expect(() => restoreTeamMember(fm, { index: 0, entry: "pikachu" })).toThrow("members isn't a list");
 		expect(fm.members).toBe("eevee");
+	});
+});
+
+describe("swapTeamMember", () => {
+	const members = ["eevee", { name: " Pikachu ", nickname: "Sparky", moves: ["surf"] }, "snorlax"];
+
+	it("puts a fresh member in the slot, and its undo puts the old entry back as written", () => {
+		const fm: Record<string, unknown> = { members };
+		const removed = swapTeamMember(fm, 1, "pikachu", "steelix");
+		expect(fm.members).toEqual(["eevee", "steelix", "snorlax"]);
+		unswapTeamMember(fm, removed, "steelix");
+		expect(fm.members).toEqual(members);
+	});
+
+	it("refuses when the slot no longer holds the member the card showed", () => {
+		const fm: Record<string, unknown> = { members };
+		expect(() => swapTeamMember(fm, 0, "pikachu", "steelix")).toThrow("slot 1 has changed since it was shown");
+		expect(fm.members).toEqual(members);
+	});
+
+	it("refuses to undo over a newcomer given moves since, or one moved away", () => {
+		const fm: Record<string, unknown> = { members };
+		const removed = swapTeamMember(fm, 1, "pikachu", "steelix");
+		const edited = ["eevee", { name: "steelix", moves: ["earthquake"] }, "snorlax"];
+		fm.members = edited;
+		expect(() => unswapTeamMember(fm, removed, "steelix")).toThrow("has changed since");
+		expect(fm.members).toEqual(edited);
+		fm.members = ["steelix"];
+		expect(() => unswapTeamMember(fm, removed, "steelix")).toThrow("has changed since");
 	});
 });
 
