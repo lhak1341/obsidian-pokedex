@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { Menu, Notice } from "obsidian";
-	import { onMount, tick, untrack } from "svelte";
-	import { SvelteMap, SvelteSet } from "svelte/reactivity";
+	import { onDestroy, onMount, tick, untrack } from "svelte";
+	import { SvelteSet } from "svelte/reactivity";
 	import { FIRST_CATEGORY_GEN, GENERATIONS } from "../../data/constants";
 	import { abilityName } from "../../data/abilityNames";
 	import { HELD_ITEMS_FROM_GEN } from "../../data/holdableItems";
 	import { moveKey, moveName, type MoveName } from "../../data/moveNames";
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
-	import { evolutionStrip, preEvolutions, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
+	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
 	import { ABILITIES_FROM_GEN, describeTeamWarning, labelTeams, MOVE_SLOTS, type RemovedMember, type TeamNote, teamGames } from "../../utils/teamNote";
 	import type { PreEvolutionLearnset } from "../../utils/movePicker";
@@ -18,6 +18,7 @@
 	import { resolveDatedStats } from "../../utils/stats";
 	import { teamScreenOutcome } from "../DetailNavigationState";
 	import { provideScreenRoot, windowOf } from "../domPosition";
+	import { lineLearnsets, pickerLearnsets, TeamLoadState, type TeamLoadSnapshot } from "../TeamLoadState";
 	import type { TeamSource } from "../VaultTeams";
 	import { getScroller, watchSize } from "../viewportWatch";
 	import CategoryBadge from "./CategoryBadge.svelte";
@@ -111,93 +112,42 @@
 		return outcome.kind === "open" ? null : outcome;
 	});
 	const rowsByName = $derived(indexRowsByPokemonName(rows));
-	// Each move's details by name, asked for once while the screen is open:
-	// null when the load failed (Retry asks again), missing while it loads.
-	const moveDetails = new SvelteMap<string, MoveDetail | null>();
-	// Each learnset by pokemon id, once loaded: members' and their
-	// pre-evolutions' (a pre-evolution's moves are the member's too, CONTEXT.md
-	// "Pre-evolution move"). A failed load stays missing, and nothing of that
-	// member's is flagged.
-	const learnsets = new SvelteMap<number, MoveEntry[]>();
-	// Only read untracked (the effects below), so being reactive costs nothing.
-	const askedLearnsets = new SvelteSet<number>();
-	// Learnsets that couldn't load: the move picker says so, and asks again
-	// when it next opens. Nothing else retries them.
-	const failedLearnsets = new SvelteSet<number>();
-	function requestLearnset(id: number) {
-		if (askedLearnsets.has(id)) return;
-		askedLearnsets.add(id);
-		failedLearnsets.delete(id);
-		void loadLearnset(id).then((learnset) => {
-			if (learnset) learnsets.set(id, learnset);
-			else failedLearnsets.add(id);
-		});
-	}
-	// A member's pre-evolutions, first stage first, from its evolution line;
-	// null until the line loads (or when it failed: Retry asks again).
-	function preEvolutionsOf(row: PokedexTableRow): { id: number; name: string; formLabel: string | null }[] | null {
-		const chain = chains.get(row.id);
-		return chain ? (preEvolutions(chain, row.id) ?? []) : null;
-	}
+	// Move details, learnsets and evolution chains, asked for once each while
+	// the screen is open (view/TeamLoadState.ts owns what is asked for, what
+	// failed, and what Retry and an opened picker ask for again). Its snapshot
+	// is replaced on every answer.
+	const loads = new TeamLoadState(
+		// Closures, so a loader prop that changes is the one called.
+		{
+			loadEvolutionChain: (id) => loadEvolutionChain(id),
+			loadLearnset: (id) => loadLearnset(id),
+			loadMoveDetail: (name) => loadMoveDetail(name),
+			loadMoveDetails: (names, onResult) => loadMoveDetails(names, onResult),
+		},
+		() => (loaded = loads.snapshot()),
+	);
+	let loaded = $state.raw<TeamLoadSnapshot>(loads.snapshot());
+	onDestroy(() => loads.cancel());
 	// The roster before any learnset is read (rows and names only), so the
 	// learnsets below don't depend on the analysis they feed.
 	const roster0 = $derived(open ? teamRoster(open.team, rowsByName) : []);
-	// What the analysis judges legality by: a member's learnset only once its
-	// pre-evolutions' have loaded too, so nothing is flagged that one of them
-	// learns.
-	const lineLearnsets = $derived.by(() => {
-		const lines = roster0.flatMap((m) => {
-			const row = m.row;
-			const learnset = row && learnsets.get(row.id);
-			const pre = row && preEvolutionsOf(row)?.map((stage) => learnsets.get(stage.id));
-			if (!row || !learnset || !pre) return [];
-			const earlier = pre.filter((l): l is MoveEntry[] => l !== undefined);
-			return earlier.length === pre.length ? [{ name: row.pokemonName, learnset, earlier }] : [];
-		});
-		return {
-			own: new Map(lines.map((line) => [line.name, line.learnset])),
-			earlier: new Map(lines.map((line) => [line.name, line.earlier])),
-		};
-	});
+	const lineLearnsetMaps = $derived(lineLearnsets(roster0.map((m) => m.row), loaded));
 	const teamView = $derived(
 		open
 			? analyseTeam(open.team, {
 					rows: rowsByName,
 					enabledGenerations,
-					moveDetails,
-					learnsets: lineLearnsets.own,
-					preEvolutionLearnsets: lineLearnsets.earlier,
+					moveDetails: loaded.moveDetails,
+					learnsets: lineLearnsetMaps.own,
+					preEvolutionLearnsets: lineLearnsetMaps.earlier,
 				})
 			: null,
 	);
 	const roster = $derived(teamView?.members ?? []);
-
-	// Moves asked for and not yet answered, so the effect asks once.
-	const pendingMoves = new SvelteSet<string>();
-	function requestMove(name: string) {
-		pendingMoves.add(name);
-		void loadMoveDetail(name).then(
-			(detail) => moveDetails.set(name, detail),
-			() => moveDetails.set(name, null),
-		).finally(() => pendingMoves.delete(name));
-	}
-
 	// Untracked, so the effect follows the roster only.
 	$effect(() => {
-		// By the matched PokeAPI name, so "Thunder Bolt" loads as thunderbolt. An
-		// unknown move is never asked for, so it never fails or joins Retry.
-		const wanted = roster.flatMap((m) => m.moves.flatMap((move) => (move.status === "unknown" ? [] : [move.key])));
-		// A member's line's learnsets, its pre-evolutions' once its line loads.
-		const lineIds = roster.flatMap((m) =>
-			m.row && m.moveNames.length > 0 ? [m.row.id, ...(preEvolutionsOf(m.row) ?? []).map((stage) => stage.id)] : [],
-		);
-		untrack(() => {
-			for (const name of wanted) {
-				if (moveDetails.has(name) || pendingMoves.has(name)) continue;
-				requestMove(name);
-			}
-			for (const id of lineIds) requestLearnset(id);
-		});
+		const members = roster;
+		untrack(() => loads.setRoster(members));
 	});
 	// Members whose fetch failed, moves whose details failed and evolution
 	// lines that failed: one Retry for all of them in the warnings row, like
@@ -234,11 +184,7 @@
 
 	function retry() {
 		if (failedMembers > 0) onRetry();
-		for (const name of failedMoveNames) {
-			moveDetails.delete(name);
-			requestMove(name);
-		}
-		for (const { id } of failedLines) requestChain(id);
+		loads.retry();
 	}
 
 	// "New team": an empty team, opened with its name selected. Re-read at once:
@@ -592,21 +538,15 @@
 			(picker.replacing !== null ? !member.moveNames.includes(picker.replacing) : member.moves.length >= MOVE_SLOTS);
 		if (done) picker = null;
 	});
-	const pickerLearnset = $derived.by(() => {
-		const row = pickerMember?.row;
-		if (!row) return undefined;
-		return learnsets.get(row.id) ?? (failedLearnsets.has(row.id) ? null : undefined);
-	});
-	// Its pre-evolutions' learnsets, each once it loads: the picker's "As
-	// Staryu" sections. One that failed is left out (asked again next open).
-	const pickerPreEvolutions = $derived.by((): PreEvolutionLearnset[] => {
-		const row = pickerMember?.row;
-		if (!row) return [];
-		return (preEvolutionsOf(row) ?? []).flatMap((stage) => {
-			const learnset = learnsets.get(stage.id);
-			return learnset ? [{ id: stage.id, label: pokemonNameText(rowsById.get(stage.id) ?? stage), learnset }] : [];
-		});
-	});
+	// Its own learnset (null when it failed, undefined while it loads) and its
+	// pre-evolutions' that have loaded: the picker's "As Staryu" sections.
+	const pickerLists = $derived(pickerMember?.row ? pickerLearnsets(loaded, pickerMember.row.id) : undefined);
+	const pickerLearnset = $derived(pickerLists?.learnset);
+	const pickerPreEvolutions = $derived(
+		(pickerLists?.preEvolutions ?? []).map(
+			(stage): PreEvolutionLearnset => ({ id: stage.id, label: pokemonNameText(rowsById.get(stage.id) ?? stage), learnset: stage.learnset }),
+		),
+	);
 	// Moves picked and not yet written: not pickable twice meanwhile.
 	const writingMoves = new SvelteSet<string>();
 
@@ -618,35 +558,19 @@
 	function openPicker(team: TeamNote, member: TeamMemberState, replacing: string | null) {
 		const row = member.row;
 		if (!row) return;
-		// A learnset that failed before is asked for again.
-		for (const id of [row.id, ...(preEvolutionsOf(row) ?? []).map((stage) => stage.id)]) {
-			if (failedLearnsets.has(id)) askedLearnsets.delete(id);
-			requestLearnset(id);
-		}
+		loads.openPicker(row.id);
 		if (phone && picker === null && itemPicker === null) savedScroll = scrollerOf()?.scrollTop ?? null;
 		itemPicker = null;
 		picker = { path: team.path, slot: member.slot, name: member.name, replacing };
 	}
 
-	// Every move the picker lists, its details asked for once in a batch (the
-	// repository's concurrency): the type column, the type filter and the
-	// Info popovers read them. A failure stays missing ("…"), asked again when
-	// the picker next shows it.
-	const pickerPending = new SvelteSet<string>();
+	// Every move the open picker lists has its details asked for once in a
+	// batch (TeamLoadState.setPicker).
 	$effect(() => {
-		const learnset = pickerLearnset;
+		const rowId = pickerMember?.row?.id;
 		const game = teamView?.game ?? null;
-		if (!learnset || game === null) return;
-		const lists = [learnset, ...pickerPreEvolutions.map((pre) => pre.learnset)];
-		const names = [...new Set(lists.flat().filter((m) => m.versionGroup === game).map((m) => m.name))];
-		untrack(() => {
-			const wanted = names.filter((name) => !moveDetails.has(name) && !pickerPending.has(name));
-			if (wanted.length === 0) return;
-			for (const name of wanted) pickerPending.add(name);
-			void loadMoveDetails(wanted, (name, detail) => moveDetails.set(name, detail)).finally(() => {
-				for (const name of wanted) pickerPending.delete(name);
-			});
-		});
+		const target = rowId !== undefined && game !== null ? { rowId, game } : null;
+		untrack(() => loads.setPicker(target));
 	});
 
 	function pickMove(move: string) {
@@ -718,25 +642,10 @@
 		});
 	}
 
-	// Each member's scoped evolution chain by its row's id, asked for once per id
-	// while the screen is open (again from Retry): null while loading and when
-	// it failed, both drawn as no strip. A Pokémon with no line still has a
-	// chain, so the loader's null is always a failure. Untracked, so the effect
-	// follows the roster only.
-	const chains = new SvelteMap<number, EvolutionNode | null>();
-	const failedChains = new SvelteSet<number>();
-	function requestChain(id: number) {
-		failedChains.delete(id);
-		chains.set(id, null);
-		void loadEvolutionChain(id).then((chain) => {
-			chains.set(id, chain);
-			if (chain === null) failedChains.add(id);
-		});
-	}
 	// One "couldn't load" line per failed line, named by its first member on
 	// the roster (a duplicate shares its chain).
 	const failedLines = $derived(
-		[...failedChains].flatMap((id) => {
+		[...loaded.failedChains].flatMap((id) => {
 			const member = roster.find((m) => m.row?.id === id);
 			return member ? [{ id, member }] : [];
 		}),
@@ -744,17 +653,9 @@
 	// What Retry asks for again (see failedMembers).
 	const failedCount = $derived(failedMembers + failedMoveNames.length + failedLines.length);
 	const rowsById = $derived(new Map(rows.map((row) => [row.id, row])));
-	$effect(() => {
-		const ids = roster.flatMap((member) => (member.row ? [member.row.id] : []));
-		untrack(() => {
-			for (const id of ids) {
-				if (!chains.has(id)) requestChain(id);
-			}
-		});
-	});
 
 	function stripOf(member: TeamMemberState, team: TeamNote): EvolutionStrip | null {
-		const chain = member.row ? chains.get(member.row.id) : undefined;
+		const chain = member.row ? loaded.chains.get(member.row.id) : undefined;
 		return member.row && chain ? evolutionStrip(chain, member.row.id, rowsById, team.generation) : null;
 	}
 
@@ -1303,7 +1204,7 @@ phone width. Keyed by what it picks for, so a new target opens fresh. -->
 					generation={team.generation}
 					learnset={pickerLearnset}
 					preEvolutions={pickerPreEvolutions}
-					{moveDetails}
+					moveDetails={loaded.moveDetails}
 					taken={[...pickerMember.moveNames.map(moveKey), ...writingMoves]}
 					replacing={picker.replacing}
 					{useTypeIcons}

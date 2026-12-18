@@ -65,6 +65,12 @@
 	$effect(() => {
 		const el = pickerEl;
 		if (!el) return;
+		// Read once at mount: left 0 until the observer's first callback, the
+		// picker drew one column, that callback turned on .wide, and the section
+		// it observes grew in the same frame, which the browser logs as
+		// "ResizeObserver loop completed with undelivered notifications" (one per
+		// opening) and the picker laid itself out twice.
+		width = el.clientWidth;
 		return watchSize(el, () => el.clientWidth, (w) => (width = w));
 	});
 	const columnCount = $derived(sheet || !tabbed ? 1 : movePickerColumnCount(width, COLUMN_GAP, tabbed.methodTabs.length));
