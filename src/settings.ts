@@ -10,6 +10,7 @@ import type PokedexPlugin from "./main";
 import { describeGenerationAction, describeGenerationRunNotice, describeGenerationStatus } from "./utils/generationCacheDescription";
 import { formatBytes } from "./utils/formatBytes";
 import { resolveGenerationToggle } from "./utils/generationToggle";
+import { readControlValue, writeControlValue } from "./utils/settingsControlKeys";
 import { GenerationCacheController } from "./view/GenerationCacheController";
 
 export const DEFAULT_SETTINGS: PluginSettings = {
@@ -122,7 +123,10 @@ export class PokedexSettingTab extends PluginSettingTab {
 					{
 						name: "Team folder",
 						desc: "Where new team notes are created; the folder is made on first use. A note with pokedex: team is a team in any folder.",
-						control: { type: "text", key: "teamFolder", placeholder: DEFAULT_SETTINGS.teamFolder },
+						// A folder control is a text input with a vault-folder suggester, so a
+						// folder that doesn't exist yet can still be typed. teamFolderPath reads
+						// "Pokédex teams" and "Pokédex teams/" as one folder.
+						control: { type: "folder", key: "teamFolder", placeholder: DEFAULT_SETTINGS.teamFolder },
 					},
 				],
 			},
@@ -162,9 +166,17 @@ export class PokedexSettingTab extends PluginSettingTab {
 									.setButtonText("Clear cache")
 									.setDestructive()
 									.onClick(async () => {
-										await this.plugin.repository.clearAll();
-										new Notice("Pokedex: cache cleared.");
-										this.update();
+										// Disabled at once, so a second click can't start a second
+										// clear; update() rebuilds the row, enabled, either way.
+										button.setDisabled(true);
+										try {
+											await this.plugin.repository.clearAll();
+											new Notice("Pokedex: cache cleared.");
+										} catch {
+											new Notice("Pokedex: couldn't clear the cache.");
+										} finally {
+											this.update();
+										}
 									}),
 							);
 						},
@@ -174,37 +186,27 @@ export class PokedexSettingTab extends PluginSettingTab {
 		];
 	}
 
+	// The key routing lives in utils/settingsControlKeys.ts, which throws on a
+	// key that isn't a View setting.
 	getControlValue(key: string): unknown {
-		const value = this.settingsRecord()[key];
-		// The dropdown's option keys are strings; activeGen is stored as a number.
-		return key === "activeGen" ? String(value) : value;
+		return readControlValue(this.plugin.settings, key);
 	}
 
 	async setControlValue(key: string, value: unknown): Promise<void> {
-		const settings = this.settingsRecord();
-		if (key === "activeGen") settings[key] = Number(value);
-		else if (typeof value === "string" && this.isCustomFontKey(key)) settings[key] = value.trim();
-		else settings[key] = value;
+		const effects = writeControlValue(this.plugin.settings, key, value);
 		await this.plugin.saveSettings();
-		if (key === "spriteStyle") for (const refresh of this.refreshCacheStatuses) refresh();
-		// A font source switch shows or hides its custom-family row.
-		if (this.isFontSourceKey(key)) this.refreshDomState();
+		if (effects.refreshCacheStatuses) for (const refresh of this.refreshCacheStatuses) refresh();
+		if (effects.refreshVisibility) this.refreshDomState();
 	}
 
 	private settingsRecord(): Record<string, unknown> {
 		return this.plugin.settings as unknown as Record<string, unknown>;
 	}
 
-	private isFontSourceKey(key: string): boolean {
-		return (Object.keys(FONT_ROLE_KEYS) as FontRole[]).some((role) => FONT_ROLE_KEYS[role].source === key);
-	}
-
-	private isCustomFontKey(key: string): boolean {
-		return (Object.keys(FONT_ROLE_KEYS) as FontRole[]).some((role) => FONT_ROLE_KEYS[role].custom === key);
-	}
-
 	// The @lhak/style font-role pair: a source dropdown, and the custom family
-	// field shown only while "Custom" is chosen. The field saves on every
+	// field shown only while "Custom" is chosen. A row hidden by visible() is
+	// not found by the settings search either; searching the role's name finds
+	// the dropdown, which reveals it. The field saves on every
 	// keystroke; saveSettings re-applies the roles on each open view's
 	// contentEl (PokedexView.refresh) without remounting it.
 	private fontRows(role: FontRole, name: string, desc: string): SettingGroupItem<SettingKey>[] {
@@ -223,6 +225,9 @@ export class PokedexSettingTab extends PluginSettingTab {
 		];
 	}
 
+	// A render row, not controls: enabledGenerations is one array, not a key per
+	// generation, and turning off the last one must flip the toggle back, which
+	// a control does not offer. The row is still found by the settings search.
 	private generationRow(gen: (typeof GENERATIONS)[number]): SettingGroupItem<SettingKey> {
 		const baseDesc = `National dex #${gen.start}-${gen.end}.`;
 		return {
