@@ -4,7 +4,7 @@ import { portraitRenderFor } from "./data/imageSet";
 import { DEFAULT_LAYOUT_BY_WIDTH_CLASS } from "./utils/browseLayout";
 import { DEFAULT_CARD_SIZE_BY_WIDTH_CLASS } from "./utils/cardView";
 import { DEFAULT_CARD_FIELDS, DEFAULT_VISIBLE_FIELDS } from "./utils/fields";
-import { DEFAULT_FONT_ROLE_SETTINGS, FONT_ROLE_KEYS, fontSourceOptions, type FontRole } from "@lhak/style/obsidian-helpers";
+import { DEFAULT_FONT_ROLE_SETTINGS, fontRoleDefinitions, type FontRole } from "@lhak/style/obsidian-helpers";
 import type { PluginSettings, ViewSettings } from "./data/types";
 import type PokedexPlugin from "./main";
 import { describeGenerationAction, describeGenerationRunNotice, describeGenerationStatus } from "./utils/generationCacheDescription";
@@ -199,10 +199,6 @@ export class PokedexSettingTab extends PluginSettingTab {
 		if (effects.refreshVisibility) this.refreshDomState();
 	}
 
-	private settingsRecord(): Record<string, unknown> {
-		return this.plugin.settings as unknown as Record<string, unknown>;
-	}
-
 	// The @lhak/style font-role pair: a source dropdown, and the custom family
 	// field shown only while "Custom" is chosen. A row hidden by visible() is
 	// not found by the settings search either; searching the role's name finds
@@ -210,19 +206,7 @@ export class PokedexSettingTab extends PluginSettingTab {
 	// keystroke; saveSettings re-applies the roles on each open view's
 	// contentEl (PokedexView.refresh) without remounting it.
 	private fontRows(role: FontRole, name: string, desc: string): SettingGroupItem<SettingKey>[] {
-		const keys = FONT_ROLE_KEYS[role];
-		return [
-			{
-				name,
-				desc,
-				control: { type: "dropdown", key: keys.source, options: fontSourceOptions("Pokedex default (theme fonts)") },
-			},
-			{
-				name: `${name} family`,
-				control: { type: "text", key: keys.custom, placeholder: "Font family name" },
-				visible: () => this.settingsRecord()[keys.source] === "custom",
-			},
-		];
+		return fontRoleDefinitions({ role, name, desc, defaultLabel: "Pokedex default (theme fonts)", settings: () => this.plugin.settings });
 	}
 
 	// A render row, not controls: enabledGenerations is one array, not a key per
