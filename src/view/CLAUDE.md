@@ -39,7 +39,7 @@ CONTEXT.md defines the capitalised terms used here and the ADRs hold the measure
 
 ## Testing
 
-- Vitest has no Svelte plugin or jsdom (ADR-0003), so a `.svelte.ts` rune module can't be tested. Put the branching in `utils/` (`pressHold.ts`) or a plain class the screen mirrors (`TeamLoadState`, `GenerationCacheRows`), and give a DOM-bound module its DOM piece as a parameter so a test passes a fake (`settleEvolutionLayout(…, read, apply)`, `keepTopRow`; fakes in `view/__fixtures__/`).
+- Vitest has no Svelte plugin or jsdom (ADR-0003), so a `.svelte.ts` rune module can't be tested. Put the branching in `utils/` (`pressHold.ts`), a plain class the screen mirrors when it holds loaders or counters (`TeamLoadState`, `GenerationCacheRows`), or for one value with one rule a tagged type and a pure function (`teamOpenPicker.ts`); and give a DOM-bound module its DOM piece as a parameter so a test passes a fake (`settleEvolutionLayout(…, read, apply)`, `keepTopRow`; fakes in `view/__fixtures__/`).
 - Tests stub `ResizeObserver` with `vi.stubGlobal`, and a global `requestAnimationFrame` that throws (frames come from the element's window).
 - An async settle loop that an event starts takes a run counter so a newer event stops the older run, and a superseded unsettled run's target carries to the newer one (two Card size loops once scrolled toward their own anchors in turn, 55px off).
 

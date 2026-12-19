@@ -20,6 +20,7 @@
 	import { teamScreenOutcome } from "../DetailNavigationState";
 	import { provideScreenRoot, windowOf } from "../domPosition";
 	import { lineLearnsets, pickerLearnsets, TeamLoadState, type TeamLoadSnapshot } from "../TeamLoadState";
+	import { isSheet, openPickerMember, type OpenPicker } from "../teamOpenPicker";
 	import type { TeamSource } from "../VaultTeams";
 	import { getScroller, watchSize } from "../viewportWatch";
 	import CategoryBadge from "./CategoryBadge.svelte";
@@ -223,9 +224,7 @@
 	let removingFrom = $state.raw<TeamNote | null>(null);
 	function removeMember(team: TeamNote, member: TeamMemberState) {
 		removingFrom = team;
-		picker = null;
-		itemPicker = null;
-		abilityPicker = null;
+		openPicker = null;
 		const name = memberText(member);
 		teams.removeMember(team.path, member.slot, member.name).then(
 			(removed) => noticeRemoved(team, name, removed),
@@ -264,9 +263,7 @@
 	async function applySuggestion(team: TeamNote, { row, replaces }: Suggestion): Promise<boolean> {
 		const name = pokemonNameText(row);
 		const old = replaces === null ? null : roster[replaces];
-		picker = null;
-		itemPicker = null;
-		abilityPicker = null;
+		openPicker = null;
 		try {
 			if (!old) {
 				await teams.addMember(team.path, row.pokemonName);
@@ -386,7 +383,7 @@
 				item
 					.setTitle(`Replace ${move.label}`)
 					.setIcon("replace")
-					.onClick(() => openPicker(team, member, move.name)),
+					.onClick(() => openMovePicker(team, member, move.name)),
 			);
 		}
 		menu.addItem((item) =>
@@ -418,25 +415,29 @@
 		return ability.written ? name : `${name} · its only ability in Gen ${team.generation ?? ""}`;
 	}
 
-	// The ability picker (TeamAbilityPicker), inside one member's card. Not a
-	// View history entry; it closes on a pick, and when its member leaves
-	// that slot.
-	let abilityPicker = $state<{ path: string; slot: number; name: string } | null>(null);
+	// The one open picker (view/teamOpenPicker.ts): the move, item or ability
+	// picker, for one member, so opening any closes the others. It closes on a
+	// pick and when openPickerMember says it should (its member left that slot,
+	// or a move picker's work is done).
+	let openPicker = $state<OpenPicker | null>(null);
+	const pickerMember = $derived(openPickerMember(openPicker, open?.team.path, roster));
 	$effect(() => {
-		const target = abilityPicker;
-		if (!target) return;
-		const member = open?.team.path === target.path ? roster[target.slot] : undefined;
-		if (!member || member.name !== target.name) abilityPicker = null;
+		if (openPicker && !pickerMember) openPicker = null;
 	});
+	const moveTarget = $derived(openPicker?.kind === "move" ? openPicker : null);
 
+	function isPickerFor(kind: OpenPicker["kind"], team: TeamNote, member: TeamMemberState): boolean {
+		return openPicker?.kind === kind && openPicker.path === team.path && openPicker.slot === member.slot;
+	}
+
+	// The ability picker (TeamAbilityPicker), inside one member's card.
 	function toggleAbilityPicker(team: TeamNote, member: TeamMemberState) {
-		const isOpen = abilityPicker?.path === team.path && abilityPicker.slot === member.slot;
-		abilityPicker = isOpen ? null : { path: team.path, slot: member.slot, name: member.name };
+		openPicker = isPickerFor("ability", team, member) ? null : { kind: "ability", path: team.path, slot: member.slot, name: member.name };
 	}
 
 	// The note's re-read draws the new chip.
 	function writeAbility(team: TeamNote, member: TeamMemberState, ability: string | null) {
-		abilityPicker = null;
+		openPicker = null;
 		teams.setAbility(team.path, member.slot, member.name, ability).catch((error: unknown) => {
 			const what = ability === null ? "remove the ability" : `set ${abilityName(ability)?.label ?? formatItemName(ability)}`;
 			new Notice(`Couldn't ${what}: ${error instanceof Error ? error.message : String(error)}`);
@@ -455,55 +456,27 @@
 		return item.illegal ? `${itemText(item)} · ${itemWarning(member, item, team.generation)}` : itemText(item);
 	}
 
-	// The item picker (TeamItemPicker): one member's. Not a View history
-	// entry. Under its member's row when wide and the whole screen on a phone, as the
-	// move picker is; only one of the two is open at a time. It closes on a
-	// pick, and when its member leaves that slot.
-	let itemPicker = $state<{ path: string; slot: number; name: string } | null>(null);
-	const itemPickerMember = $derived(itemPicker && open?.team.path === itemPicker.path ? roster[itemPicker.slot] : undefined);
-	$effect(() => {
-		if (itemPicker && (!itemPickerMember || itemPickerMember.name !== itemPicker.name)) itemPicker = null;
-	});
-
+	// The item picker (TeamItemPicker): under its member's row when wide and
+	// the whole screen on a phone, as the move picker is.
 	function openItemPicker(team: TeamNote, member: TeamMemberState) {
-		if (phone && picker === null && itemPicker === null) savedScroll = scrollerOf()?.scrollTop ?? null;
-		picker = null;
-		itemPicker = { path: team.path, slot: member.slot, name: member.name };
+		saveScrollForSheet();
+		openPicker = { kind: "item", path: team.path, slot: member.slot, name: member.name };
 	}
 
 	// The note's re-read draws the new chip.
 	function writeItem(team: TeamNote, member: TeamMemberState, item: string | null) {
-		itemPicker = null;
+		openPicker = null;
 		teams.setItem(team.path, member.slot, member.name, item).catch((error: unknown) => {
 			const what = item === null ? "remove the item" : `set ${formatItemName(item)}`;
 			new Notice(`Couldn't ${what}: ${error instanceof Error ? error.message : String(error)}`);
 		});
 	}
 
-	// The move picker (TeamMovePicker): one member's, adding to an empty slot
-	// (`replacing` null) or replacing one move. Not a View history entry. It
-	// closes when its member leaves that slot, when the replaced move is gone
-	// (a replace landed), or when an add fills the fourth slot.
-	interface PickerTarget {
-		path: string;
-		slot: number;
-		name: string;
-		replacing: string | null;
-	}
-	let picker = $state<PickerTarget | null>(null);
-	const pickerMember = $derived(picker && open?.team.path === picker.path ? roster[picker.slot] : undefined);
-	$effect(() => {
-		if (!picker) return;
-		const member = pickerMember;
-		const done =
-			!member ||
-			member.name !== picker.name ||
-			(picker.replacing !== null ? !member.moveNames.includes(picker.replacing) : member.moves.length >= MOVE_SLOTS);
-		if (done) picker = null;
-	});
+	// The move picker (TeamMovePicker): adding to an empty slot (`replacing`
+	// null) or replacing one move.
 	// Its own learnset (null when it failed, undefined while it loads) and its
 	// pre-evolutions' that have loaded: the picker's "As Staryu" sections.
-	const pickerLists = $derived(pickerMember?.row ? pickerLearnsets(loaded, pickerMember.row.id) : undefined);
+	const pickerLists = $derived(moveTarget && pickerMember?.row ? pickerLearnsets(loaded, pickerMember.row.id) : undefined);
 	const pickerLearnset = $derived(pickerLists?.learnset);
 	const pickerPreEvolutions = $derived(
 		(pickerLists?.preEvolutions ?? []).map(
@@ -518,26 +491,25 @@
 		return member.row !== null && team.generation !== null && teamGames(team.generation).length > 0;
 	}
 
-	function openPicker(team: TeamNote, member: TeamMemberState, replacing: string | null) {
+	function openMovePicker(team: TeamNote, member: TeamMemberState, replacing: string | null) {
 		const row = member.row;
 		if (!row) return;
 		loads.openPicker(row.id);
-		if (phone && picker === null && itemPicker === null) savedScroll = scrollerOf()?.scrollTop ?? null;
-		itemPicker = null;
-		picker = { path: team.path, slot: member.slot, name: member.name, replacing };
+		saveScrollForSheet();
+		openPicker = { kind: "move", path: team.path, slot: member.slot, name: member.name, replacing };
 	}
 
 	// Every move the open picker lists has its details asked for once in a
 	// batch (TeamLoadState.setPicker).
 	$effect(() => {
-		const rowId = pickerMember?.row?.id;
+		const rowId = moveTarget ? pickerMember?.row?.id : undefined;
 		const game = teamView?.game ?? null;
 		const target = rowId !== undefined && game !== null ? { rowId, game } : null;
 		untrack(() => loads.setPicker(target));
 	});
 
 	function pickMove(move: string) {
-		const target = picker;
+		const target = moveTarget;
 		if (!target) return;
 		writingMoves.add(move);
 		const write =
@@ -557,8 +529,11 @@
 	// the team was already gone and 120px came back as 17.5.
 	const scrollerOf = getScroller();
 	let savedScroll: number | null = null;
+	function saveScrollForSheet() {
+		if (phone && !isSheet(openPicker)) savedScroll = scrollerOf()?.scrollTop ?? null;
+	}
 	$effect(() => {
-		const sheetOpen = (picker !== null || itemPicker !== null) && phone;
+		const sheetOpen = isSheet(openPicker) && phone;
 		untrack(() => {
 			const scroller = scrollerOf();
 			if (!scroller) return;
@@ -583,7 +558,7 @@
 	// stacked; on a one-column phone, where those two share a row already, at the
 	// right of its wide head.
 	const statsInHead = $derived(phone && rosterColumns === 1);
-	const pickingSlot = $derived(phone ? null : picker && pickerMember ? picker.slot : itemPicker && itemPickerMember ? itemPicker.slot : null);
+	const pickingSlot = $derived(phone || !openPicker || !isSheet(openPicker) || !pickerMember ? null : openPicker.slot);
 	const pickerAfter = $derived(
 		pickingSlot === null ? null : pickerRowEnd(pickingSlot, rosterColumns, roster.length + Math.max(0, freePlaces)),
 	);
@@ -967,7 +942,7 @@
 									class:implied={member.ability !== null && !member.ability.written}
 									class:empty={member.ability === null}
 									class:illegal={(member.ability?.illegal ?? false) || (member.ability?.unknown ?? false)}
-									aria-expanded={abilityPicker?.path === team.path && abilityPicker.slot === member.slot}
+									aria-expanded={isPickerFor("ability", team, member)}
 									title={abilityTitle(member, team)}
 									aria-label={`Ability: ${abilityTitle(member, team)}`}
 									onclick={() => toggleAbilityPicker(team, member)}
@@ -982,7 +957,7 @@
 								class="set-cell item-cell"
 								class:empty={member.item === null}
 								class:illegal={member.item?.illegal != null}
-								aria-expanded={itemPicker?.path === team.path && itemPicker.slot === member.slot}
+								aria-expanded={isPickerFor("item", team, member)}
 								title={itemTitle(member, team)}
 								aria-label={`Held item: ${itemTitle(member, team)}`}
 								onclick={() => openItemPicker(team, member)}
@@ -1022,13 +997,13 @@
 									class="set-cell move-cell empty"
 									title="Add a move"
 									aria-label={`Add a move to ${memberText(member)}`}
-									onclick={() => openPicker(team, member, null)}
+									onclick={() => openMovePicker(team, member, null)}
 								><Icon name="plus" size={12} strokeWidth={2.25} /></button>
 							{/each}
 						</div>
 						</div>
 						</div>
-						{#if abilityPicker && abilityPicker.path === team.path && abilityPicker.slot === member.slot && team.generation !== null}
+						{#if isPickerFor("ability", team, member) && team.generation !== null}
 							<TeamAbilityPicker
 								memberLabel={memberText(member)}
 								generation={team.generation}
@@ -1037,7 +1012,7 @@
 								getDescription={loadAbilityDescription}
 								onPick={(ability) => writeAbility(team, member, ability)}
 								onRemove={() => writeAbility(team, member, null)}
-								onClose={() => (abilityPicker = null)}
+								onClose={() => (openPicker = null)}
 							/>
 						{/if}
 					</li>
@@ -1060,9 +1035,9 @@
 	{#if phone}
 		{#if openPath === null}
 			{@render teamList()}
-		{:else if open && picker}
+		{:else if open && openPicker?.kind === "move"}
 			{@render movePicker(open.team)}
-		{:else if open && itemPicker}
+		{:else if open && openPicker?.kind === "item"}
 			{@render heldItemPicker(open.team)}
 		{:else if open}
 			{@render openTeam(open.team, open.label)}
@@ -1099,8 +1074,8 @@ box here, and holds no Info popover (src/view/CLAUDE.md). -->
 <!-- A member's move picker: under its row when wide, the whole screen at
 phone width. Keyed by what it picks for, so a new target opens fresh. -->
 {#snippet movePicker(team: TeamNote)}
-	{#if picker && pickerMember && team.generation !== null && teamView?.game}
-		{#key `${picker.slot}:${picker.replacing}`}
+	{#if moveTarget && pickerMember && team.generation !== null && teamView?.game}
+		{#key `${moveTarget.slot}:${moveTarget.replacing}`}
 			<div class="picker-slot" bind:this={pickerEl}>
 				<TeamMovePicker
 					memberLabel={memberText(pickerMember)}
@@ -1111,12 +1086,12 @@ phone width. Keyed by what it picks for, so a new target opens fresh. -->
 					preEvolutions={pickerPreEvolutions}
 					moveDetails={loaded.moveDetails}
 					taken={[...pickerMember.moveNames.map(moveKey), ...writingMoves]}
-					replacing={picker.replacing}
+					replacing={moveTarget.replacing}
 					{useTypeIcons}
 					{useCategoryIcons}
 					sheet={phone}
 					onPick={pickMove}
-					onClose={() => (picker = null)}
+					onClose={() => (openPicker = null)}
 				/>
 			</div>
 		{/key}
@@ -1127,9 +1102,9 @@ phone width. Keyed by what it picks for, so a new target opens fresh. -->
 screen at phone width. Keyed by its member's slot, so a new target opens
 fresh. -->
 {#snippet heldItemPicker(team: TeamNote)}
-	{#if itemPicker && itemPickerMember && team.generation !== null}
-		{@const member = itemPickerMember}
-		{#key itemPicker.slot}
+	{#if openPicker?.kind === "item" && pickerMember && team.generation !== null}
+		{@const member = pickerMember}
+		{#key openPicker.slot}
 			<div class="picker-slot" bind:this={itemPickerEl}>
 				<TeamItemPicker
 					memberLabel={memberText(member)}
@@ -1139,7 +1114,7 @@ fresh. -->
 					{loadItemImage}
 					onPick={(item) => writeItem(team, member, item)}
 					onRemove={() => writeItem(team, member, null)}
-					onClose={() => (itemPicker = null)}
+					onClose={() => (openPicker = null)}
 				/>
 			</div>
 		{/key}
