@@ -1,8 +1,8 @@
-// Pure display-decision half of the Settings tab's per-generation Cache/
-// Refresh/Delete row — the state half (actionKind/status) already lives in
-// GenerationCacheController, tested there. Icon/tooltip is a function of
-// ONLY actionKind: the in-progress callback never recomputes it, so it stays
-// whatever it was before the run started. Status text is a function of all
+// Pure display-decision half of the Settings tab's Generation row (CONTEXT.md)
+// — the state half lives in GenerationCacheRows and GenerationCacheController,
+// tested there. Icon/tooltip is a function of ONLY actionKind, which holds
+// still during a run (a busy row's status isn't re-read until the run's own
+// final read). Status text is a function of all
 // three inputs since it's the one thing that unifies the idle "X/Y cached."
 // template and the in-progress "Caching... X/Y." template that used to be
 // two separate string literals in settings.ts.
@@ -21,6 +21,12 @@ export function describeGenerationStatus(
 		return `${baseDesc} ${running.kind === "refresh" ? "Refreshing" : "Caching"}... ${running.loaded}/${running.total}.`;
 	}
 	return status ? `${baseDesc} ${status.cached}/${status.total} cached.` : baseDesc;
+}
+
+// The Notice a Cache, Refresh or Delete that rejected shows (the cache
+// store's remove can). The row's status is re-read either way.
+export function describeGenerationFailureNotice(genName: string, action: "cache" | "refresh" | "delete"): string {
+	return action === "delete" ? `Pokedex: couldn't delete ${genName}'s cache.` : `Pokedex: couldn't ${action} ${genName}.`;
 }
 
 // The Notice a finished Cache or Refresh run shows. A count, no names: the

@@ -40,7 +40,7 @@ The Svelte components, view-state classes, and table/detail-screen UI. CONTEXT.m
 
 ## Testing
 
-- Vitest has no Svelte plugin or jsdom (ADR-0003), so a `.svelte.ts` rune module can't be tested. Put the branching in `utils/` (`pressHold.ts`) or a plain class the screen mirrors (`TeamLoadState`: loaders passed in, snapshot held in `$state.raw`), and give a DOM-bound module its DOM piece as a parameter so a test passes a fake (`settleEvolutionLayout(…, read, apply)`, `keepTopRow`; fakes in `view/__fixtures__/`; the press bindings stay two, ADR-0013).
+- Vitest has no Svelte plugin or jsdom (ADR-0003), so a `.svelte.ts` rune module can't be tested. Put the branching in `utils/` (`pressHold.ts`) or a plain class the screen mirrors (`TeamLoadState`: loaders passed in, snapshot held in `$state.raw`; the Settings tab's Obsidian closures likewise draw from `GenerationCacheRows`), and give a DOM-bound module its DOM piece as a parameter so a test passes a fake (`settleEvolutionLayout(…, read, apply)`, `keepTopRow`; fakes in `view/__fixtures__/`; the press bindings stay two, ADR-0013).
 - Tests stub `ResizeObserver` with `vi.stubGlobal`, and a global `requestAnimationFrame` that throws, since frames come from the element's own window.
 - An async settle loop that an event starts takes a run counter so a newer event stops the older run, and a superseded unsettled run's target carries to the newer one (two Card size loops once scrolled toward their own anchors in turn, 55px off).
 

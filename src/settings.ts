@@ -7,11 +7,16 @@ import { DEFAULT_CARD_FIELDS, DEFAULT_VISIBLE_FIELDS } from "./utils/fields";
 import { DEFAULT_FONT_ROLE_SETTINGS, fontRoleDefinitions, type FontRole } from "@lhak/style/obsidian-helpers";
 import type { PluginSettings, ViewSettings } from "./data/types";
 import type PokedexPlugin from "./main";
-import { describeGenerationAction, describeGenerationRunNotice, describeGenerationStatus } from "./utils/generationCacheDescription";
+import {
+	describeGenerationAction,
+	describeGenerationFailureNotice,
+	describeGenerationRunNotice,
+	describeGenerationStatus,
+} from "./utils/generationCacheDescription";
 import { formatBytes } from "./utils/formatBytes";
 import { resolveGenerationToggle } from "./utils/generationToggle";
 import { readControlValue, writeControlValue } from "./utils/settingsControlKeys";
-import { GenerationCacheController } from "./view/GenerationCacheController";
+import { GenerationCacheRows } from "./view/GenerationCacheRows";
 
 export const DEFAULT_SETTINGS: PluginSettings = {
 	...DEFAULT_FONT_ROLE_SETTINGS,
@@ -42,26 +47,21 @@ export const DEFAULT_SETTINGS: PluginSettings = {
 type SettingKey = keyof ViewSettings;
 
 export class PokedexSettingTab extends PluginSettingTab {
+	// The Generation rows' cache state (CONTEXT.md), for the tab's life: it
+	// outlives each update() re-render, so a run in flight keeps its row busy.
+	private cacheRows: GenerationCacheRows;
+
 	constructor(app: import("obsidian").App, private plugin: PokedexPlugin) {
 		super(app, plugin);
+		this.cacheRows = new GenerationCacheRows(plugin.repository, GENERATIONS, () => portraitRenderFor(plugin.settings.spriteStyle));
 	}
 
-	// Per-generation cache/refresh runs (see the "Cache"/"Refresh" button in
-	// generationRow) are network-bound and can outlive this tab being open: closing
-	// Settings (or switching to another tab) doesn't stop them by itself.
-	// hide() cancels whatever's in flight so a stale run doesn't keep going in
-	// the background and race a fresh one started after reopening. Only covers
-	// cache/refresh, not the Delete button: clearRange has no isCancelled hook,
-	// since it's a bounded local disk sweep, not a network fetch loop.
-	private cancelActiveRuns: (() => void)[] = [];
-	// Each generation's status re-read, for a Sprite style switch: which large
-	// images count as cached depends on the render (see getCacheStatus), so
-	// "151/151" for artwork reads 0/151 for HOME.
-	private refreshCacheStatuses: (() => void)[] = [];
-
+	// Per-generation Cache/Refresh runs are network-bound and can outlive this
+	// tab being open: closing Settings (or switching to another tab) doesn't
+	// stop them by itself. Cancelling here keeps a stale run from going on in
+	// the background and racing a fresh one started after reopening.
 	hide(): void {
-		for (const cancel of this.cancelActiveRuns) cancel();
-		this.cancelActiveRuns = [];
+		this.cacheRows.cancelAll();
 	}
 
 	// The tab is declarative (Obsidian 1.13+): plain controls bind through
@@ -69,8 +69,6 @@ export class PokedexSettingTab extends PluginSettingTab {
 	// (cache progress, cache size) are `render` rows. update() re-reads all of
 	// this, which is how the Clear cache button refreshes the statuses.
 	getSettingDefinitions(): SettingDefinitionItem<SettingKey>[] {
-		// A render row is rebuilt on every update(), so the registries restart here.
-		this.refreshCacheStatuses = [];
 		return [
 			{ type: "group", heading: "Generations", items: GENERATIONS.map((gen) => this.generationRow(gen)) },
 			{
@@ -195,7 +193,9 @@ export class PokedexSettingTab extends PluginSettingTab {
 	async setControlValue(key: string, value: unknown): Promise<void> {
 		const effects = writeControlValue(this.plugin.settings, key, value);
 		await this.plugin.saveSettings();
-		if (effects.refreshCacheStatuses) for (const refresh of this.refreshCacheStatuses) refresh();
+		// A Sprite style switch changes which large images count as cached (see
+		// getCacheStatus): "151/151" for artwork reads 0/151 for HOME.
+		if (effects.refreshCacheStatuses) this.cacheRows.refreshAll();
 		if (effects.refreshVisibility) this.refreshDomState();
 	}
 
@@ -212,6 +212,9 @@ export class PokedexSettingTab extends PluginSettingTab {
 	// A render row, not controls: enabledGenerations is one array, not a key per
 	// generation, and turning off the last one must flip the toggle back, which
 	// a control does not offer. The row is still found by the settings search.
+	// Its cache state and the rules across rows (who re-reads after a Delete,
+	// busy, cancelling) are GenerationCacheRows'; this draws it and shows the
+	// Notices.
 	private generationRow(gen: (typeof GENERATIONS)[number]): SettingGroupItem<SettingKey> {
 		const baseDesc = `National dex #${gen.start}-${gen.end}.`;
 		return {
@@ -220,66 +223,22 @@ export class PokedexSettingTab extends PluginSettingTab {
 			render: (setting: Setting) => {
 				let actionButton: ButtonComponent | undefined;
 				let deleteButton: ButtonComponent | undefined;
-				const controller = new GenerationCacheController(this.plugin.repository, gen, () =>
-					portraitRenderFor(this.plugin.settings.spriteStyle),
-				);
-				let cancelled = false;
-				const cancel = () => {
-					cancelled = true;
-				};
-				this.cancelActiveRuns.push(cancel);
 
-				const applyActionButtonIcon = () => {
-					const { icon, tooltip } = describeGenerationAction(controller.actionKind);
-					actionButton?.setIcon(icon).setTooltip(tooltip);
-				};
-
-				const applyDesc = () => {
-					setting.setDesc(describeGenerationStatus(baseDesc, controller.status, null));
-					applyActionButtonIcon();
-				};
-
-				// Cache status is a disk-existence check per id (see
-				// getCacheStatus), not free: fetched once on open, again after
-				// this generation's own Cache or Refresh finishes, and for every row
-				// after any row's Delete, not on every re-render of the tab. A Delete
-				// can change another row's count: Delete Gen 7 evicts Alolan Rattata,
-				// which Gen 1's status counts (CONTEXT.md "Regional form", ADR-0006).
-				// A Refresh evicts and re-stores only what its own row counts.
-				const refreshCacheDesc = async () => {
-					await controller.refreshStatus();
-					applyDesc();
-				};
-				void refreshCacheDesc();
-				this.refreshCacheStatuses.push(() => void refreshCacheDesc());
-
-				// Shared disable-during-run bookkeeping for both buttons below:
-				// this is presentation state (ButtonComponent.setDisabled), which is
-				// this caller's job, not the controller's (see its own header comment).
-				const withButtonsDisabled = async (fn: () => Promise<void>) => {
-					actionButton?.setDisabled(true);
-					deleteButton?.setDisabled(true);
-					try {
-						await fn();
-					} finally {
-						actionButton?.setDisabled(false);
-						deleteButton?.setDisabled(false);
-					}
-					applyDesc();
+				const draw = () => {
+					const row = this.cacheRows.row(gen.id);
+					setting.setDesc(describeGenerationStatus(baseDesc, row.status, row.progress));
+					const { icon, tooltip } = describeGenerationAction(row.actionKind);
+					actionButton?.setIcon(icon).setTooltip(tooltip).setDisabled(row.busy);
+					deleteButton?.setDisabled(row.busy);
 				};
 
 				setting.addButton((button) => {
 					actionButton = button;
 					button.setCta().onClick(async () => {
-						const kind = controller.actionKind;
-						await withButtonsDisabled(async () => {
-							const uncached = await controller.run((loaded, total) => {
-								setting.setDesc(describeGenerationStatus(baseDesc, controller.status, { kind, loaded, total }));
-							}, () => cancelled);
-							new Notice(describeGenerationRunNotice(gen.name, kind, uncached));
-						});
+						const result = await this.cacheRows.run(gen.id);
+						if (result.kind === "done") new Notice(describeGenerationRunNotice(gen.name, result.action, result.uncached));
+						else if (result.kind === "failed") new Notice(describeGenerationFailureNotice(gen.name, result.action));
 					});
-					applyActionButtonIcon();
 				});
 
 				setting.addButton((button) => {
@@ -289,11 +248,9 @@ export class PokedexSettingTab extends PluginSettingTab {
 						.setTooltip("Delete this generation's cached data")
 						.setDestructive()
 						.onClick(async () => {
-							await withButtonsDisabled(async () => {
-								await controller.clear();
-								new Notice(`Pokedex: ${gen.name} cache cleared.`);
-							});
-							for (const refresh of this.refreshCacheStatuses) refresh();
+							const result = await this.cacheRows.clear(gen.id);
+							if (result.kind === "done") new Notice(`Pokedex: ${gen.name} cache cleared.`);
+							else if (result.kind === "failed") new Notice(describeGenerationFailureNotice(gen.name, "delete"));
 						});
 				});
 
@@ -312,8 +269,12 @@ export class PokedexSettingTab extends PluginSettingTab {
 						}),
 				);
 
-				// A re-render (update()) drops this row; stop its run with it.
-				return cancel;
+				// Re-reads the row's status (a disk check per id, see getCacheStatus):
+				// on each render, not on every redraw. The detach is the render's
+				// cleanup: a re-render (update()) drops this row and stops its run.
+				const detach = this.cacheRows.attach(gen.id, draw);
+				draw();
+				return detach;
 			},
 		};
 	}

@@ -12,12 +12,12 @@ export type GenerationCacheRepository = Pick<
 	"getCacheStatus" | "cacheRange" | "refreshRange" | "clearRange"
 >;
 
-// Owns the Settings tab's per-generation cache-status/action-button state:
-// which action (cache vs. refresh) the single action button should perform.
-// Plain, non-reactive (same shape as PokedexLoadState) — presentation
-// (ButtonComponent.setDisabled, Notice, icon/desc text, and the
-// disable-during-run bookkeeping for both buttons) stays the caller's job,
-// this class only tracks state and talks to the repository.
+// Owns one Generation row's (CONTEXT.md) cache status and which action
+// (cache vs. refresh) its action button performs, and talks to the
+// repository. Plain, non-reactive (same shape as PokedexLoadState). The rules
+// that cross rows (who re-reads after a Delete, busy, cancelling, failure
+// results) are GenerationCacheRows', which holds one of these per
+// generation; presentation stays the Settings tab's.
 export class GenerationCacheController {
 	status: { cached: number; total: number } | null = null;
 
@@ -38,8 +38,15 @@ export class GenerationCacheController {
 		return this.status.total > 0 && this.status.cached === this.status.total ? "refresh" : "cache";
 	}
 
+	// Of overlapping reads, the latest started wins: a read GenerationCacheRows
+	// starts for another row's Delete can land after a later one (a Sprite
+	// style switch's) and would leave the older count.
+	private reads = 0;
+
 	async refreshStatus(): Promise<void> {
-		this.status = await this.repository.getCacheStatus(this.generation, this.render());
+		const read = ++this.reads;
+		const status = await this.repository.getCacheStatus(this.generation, this.render());
+		if (read === this.reads) this.status = status;
 	}
 
 	// Resolves how many ids the run couldn't store (CacheRunResult's

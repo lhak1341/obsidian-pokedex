@@ -144,6 +144,10 @@ A regional variety of a species shown as a row of its own beside its base Pokém
 
 A Regional form whose own record or sprite failed to load while its base Pokémon's row loaded: Alolan Rattata missing beside a loaded Rattata. It is a Missing entry like a Pokémon that failed outright, so the browse screen's failure banner, its Retry and the load Notices count it, but only when its own generation is enabled (Alolan Rattata counts under Gen 7, not under Rattata's Gen 1). Retrying it asks for its base Pokémon again, which brings the form back with it. A Cache run counts it among what it left uncached.
 
+## Generation row
+
+The Settings row for one generation: its cache status, its Cache/Refresh and Delete buttons, and its enable toggle. A Delete re-reads every Generation row, since it can evict a Regional form another row counts; a Cache or Refresh re-reads only its own.
+
 ## Chain member
 
 One record per id in the evolution chain a detail screen shows: that Pokemon's sprite and its typing for every generation (`typesAllGens`), which `scopeChainMembers` cuts to the Active Gen's types, in slot order, so each card's badges agree with the detail page's. The Entry load's extras stage loads them after the chain (`loadEntryExtras`), by id, whatever range is browsed, so a member outside it (Pichu on Pikachu's screen while browsing Gen 1) still gets its sprite and type badges. A member that fails to load is an empty one (no sprite, no types) and does not blank the others. They travel as one record, keyed by id, from the repository to each Evolution layout card.

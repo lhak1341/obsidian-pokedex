@@ -30,7 +30,7 @@ Fetch, cache and normalization rules for raw PokeAPI data: `PokeApiClient`, `Pok
 
 ## Cache
 
-The store is per device, in IndexedDB, never in the vault (ADR-0011), behind the `CacheStore` port; tests use `MemoryCacheStore`. Only `IndexedDbCacheStore`'s key logic is unit-tested, since vitest has no IndexedDB: check the rest live. A missing database is a cold cache, and writes are best-effort.
+The store is per device, in IndexedDB, never in the vault (ADR-0011), behind the `CacheStore` port; tests use `MemoryCacheStore`. Only `IndexedDbCacheStore`'s key logic is unit-tested, since vitest has no IndexedDB: check the rest live. A missing database is a cold cache. Reads and writes never reject (a failed write is a cache that didn't fill), but `remove`, `listFilesIn` and `clear` do, so `clearRange`, `refreshRange` and `clearAll` can reject: their callers turn that into a failure result or Notice (`GenerationCacheRows`, Clear cache).
 
 **Images** (CONTEXT.md "Image set", "Entry load"):
 

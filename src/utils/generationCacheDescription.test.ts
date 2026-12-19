@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { describeGenerationAction, describeGenerationRunNotice, describeGenerationStatus } from "./generationCacheDescription";
+import {
+	describeGenerationAction,
+	describeGenerationFailureNotice,
+	describeGenerationRunNotice,
+	describeGenerationStatus,
+} from "./generationCacheDescription";
 
 describe("describeGenerationAction", () => {
 	it("shows a download icon/tooltip for cache", () => {
@@ -61,5 +66,13 @@ describe("describeGenerationRunNotice", () => {
 		expect(describeGenerationRunNotice("Gen 1", "refresh", 3)).toBe(
 			"Pokedex: Gen 1 refreshed, 3 couldn't be cached. Run Cache again to retry.",
 		);
+	});
+});
+
+describe("describeGenerationFailureNotice", () => {
+	it("names the action that failed", () => {
+		expect(describeGenerationFailureNotice("Gen 1", "cache")).toBe("Pokedex: couldn't cache Gen 1.");
+		expect(describeGenerationFailureNotice("Gen 1", "refresh")).toBe("Pokedex: couldn't refresh Gen 1.");
+		expect(describeGenerationFailureNotice("Gen 1", "delete")).toBe("Pokedex: couldn't delete Gen 1's cache.");
 	});
 });
