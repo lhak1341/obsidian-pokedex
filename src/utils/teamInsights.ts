@@ -88,8 +88,8 @@ export function attackSplit(members: readonly TeamMemberState[], generation: num
 			const category = attackCategory(move.shown, generation);
 			split[category]++;
 			// Gen 1's one Special stat isn't kept (CONTEXT.md "Active Gen scoping").
-			if (generation === 1 || !member.row || OTHER_STAT_MOVES.has(move.key) || moveRoles(move.key, generation).length > 0) continue;
-			const { attack, specialAttack } = resolveDatedStats(member.row.statsAllGens, generation);
+			if (generation === 1 || !member.stats || OTHER_STAT_MOVES.has(move.key) || moveRoles(move.key, generation).length > 0) continue;
+			const { attack, specialAttack } = member.stats;
 			const [uses, other] = category === "physical" ? [attack, specialAttack] : [specialAttack, attack];
 			if (uses < other * MISMATCH) split.mismatches.push({ slot: member.slot, move: move.label, category, uses, other });
 		}
@@ -184,8 +184,8 @@ const SLOW_BELOW = 80;
 // Fastest first.
 export function speedAndBulk(members: readonly TeamMemberState[], generation: number): { rows: MemberStats[]; slow: number; slowBelow: number } {
 	const rows = members.flatMap((m): MemberStats[] => {
-		if (!isCounted(m) || !m.row) return [];
-		const stats = resolveDatedStats(m.row.statsAllGens, generation);
+		const stats = m.stats;
+		if (!isCounted(m) || !stats) return [];
 		return [{
 			slot: m.slot,
 			speed: stats.speed,
@@ -356,14 +356,14 @@ export function suggestChanges(
 	const hitsOf = (attacks: readonly Attack[]): ReadonlySet<TypeName> =>
 		new Set(era.types.filter((type) => (bestAttack(attacks, (attacking) => typeMultiplier(era, attacking, type))?.multiplier ?? 0) >= 2));
 	const team = counted.flatMap((member) =>
-		member.row
+		member.row && member.stats
 			? [{
 					member,
 					standing: {
 						defence: new Map(defence.map((row) => [row.type, row.multipliers[member.slot] ?? 1])),
 						hits: hitsOf(member.offenceUncounted ? [] : attacksOf(era, member, generation)),
 					},
-					total: totalStat(resolveDatedStats(member.row.statsAllGens, generation)),
+					total: totalStat(member.stats),
 				}]
 			: [],
 	);

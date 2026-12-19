@@ -40,7 +40,7 @@ export interface ActiveEncounterLocation {
 	tradeFor: string | null;
 }
 
-type AllGensField = "abilitiesAllGens" | "typesAllGens" | "statsAllGens" | "evYieldAllGens" | "heldItemsAllGens" | "encounterLocationsAllGens";
+export type AllGensField = "abilitiesAllGens" | "typesAllGens" | "statsAllGens" | "evYieldAllGens" | "heldItemsAllGens" | "encounterLocationsAllGens";
 
 export type ActiveGen<T extends PokedexTableRow> = Omit<T, AllGensField> & {
 	abilities: AbilityEntry[];

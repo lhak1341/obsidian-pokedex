@@ -7,7 +7,6 @@ import { findHoldableItem, HELD_ITEMS_FROM_GEN, type HoldableItem } from "../dat
 import { closestMove, findMove, moveKey, type MoveName } from "../data/moveNames";
 import { averageHits } from "../data/multiHitMoves";
 import type { AbilityEntry, MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
-import { resolveDatedAbilities } from "./abilities";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
 import { matchesGenerations } from "./filterPokemon";
 import { type MoveForGame, resolveMoveForGame } from "./moveForGame";
@@ -394,7 +393,7 @@ function memberMoves(member: RosterMember, generation: number | null, game: stri
 // The member's ability and the picker's list, at the team's generation.
 function memberAbility(member: RosterMember, generation: number | null): Pick<TeamMemberState, "ability" | "abilityOptions"> {
 	if (generation === null || generation < ABILITIES_FROM_GEN) return { ability: null, abilityOptions: [] };
-	const abilityOptions = member.row ? resolveDatedAbilities(member.row.abilitiesAllGens, generation) : [];
+	const abilityOptions = member.abilities ?? [];
 	const names = [...new Set(abilityOptions.map((a) => a.name))];
 	if (member.abilityName !== null) {
 		const ability = abilityAsRead(member.abilityName);

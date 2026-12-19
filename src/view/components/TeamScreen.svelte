@@ -16,7 +16,6 @@
 	import { itemText, itemWarning, memberText, unknownAbilityText, unknownMoveText, warningsRow } from "../../utils/teamWarningsRow";
 	import { shownTeamTab, type TeamTab, teamTabs } from "../../utils/teamTabs";
 	import { indexRowsByPokemonName, pickerRowEnd, teamRoster } from "../../utils/teamRoster";
-	import { resolveDatedStats } from "../../utils/stats";
 	import { teamScreenOutcome } from "../DetailNavigationState";
 	import { provideScreenRoot, windowOf } from "../domPosition";
 	import { lineLearnsets, pickerLearnsets, TeamLoadState, type TeamLoadSnapshot } from "../TeamLoadState";
@@ -868,7 +867,7 @@
 {#snippet rosterCards(team: TeamNote)}
 			<ol class="roster" bind:this={rosterEl}>
 				{#each roster as member (member.slot)}
-					{@const stats = member.row && team.generation !== null ? resolveDatedStats(member.row.statsAllGens, team.generation) : null}
+					{@const stats = member.stats}
 					<li
 						class="member-card"
 						class:picking={pickingSlot === member.slot}

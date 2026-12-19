@@ -11,7 +11,24 @@ const clefairy = makeRow({
 });
 const rattata = makeRow({ id: 19, name: "rattata", pokemonName: "rattata", types: ["normal"] });
 const alolanRattata = makeRegionalFormRow(rattata, { id: 10091, generationId: 7, formLabel: "Alolan", pokemonName: "rattata-alola" });
-const rows: PokedexTableRow[] = [clefairy, rattata, { ...alolanRattata, typesAllGens: { current: ["dark", "normal"], past: [] } }];
+// Butterfree's Special Attack rose from 80 to 90 in Gen 6; Gengar had Levitate
+// through Gen 6 and Cursed Body from Gen 7.
+const butterfree = makeRow({
+	id: 12,
+	name: "butterfree",
+	pokemonName: "butterfree",
+	statsAllGens: { current: { hp: 60, attack: 45, defense: 50, specialAttack: 90, specialDefense: 80, speed: 70 }, past: [{ throughGen: 5, values: { specialAttack: 80 } }] },
+});
+const gengar = makeRow({
+	id: 94,
+	name: "gengar",
+	pokemonName: "gengar",
+	abilitiesAllGens: { current: [{ slot: 1, name: "cursed-body", isHidden: false }], past: [{ throughGen: 6, slots: [{ slot: 1, name: "levitate", isHidden: false }] }] },
+});
+const rows: PokedexTableRow[] = [clefairy, rattata, { ...alolanRattata, typesAllGens: { current: ["dark", "normal"], past: [] } }, butterfree, gengar];
+const rowsByName = indexRowsByPokemonName(rows);
+const member = (name: string, generation: number | null) =>
+	teamRoster({ members: [{ name, ability: null, item: null, moves: [] }], generation }, rowsByName)[0];
 
 const roster = (members: string[], generation: number | null) =>
 	teamRoster({ members: members.map((name) => ({ name, ability: null, item: null, moves: [] })), generation }, indexRowsByPokemonName(rows)).map((m) => [m.name, m.row?.id ?? null, m.types]);
@@ -20,6 +37,17 @@ describe("teamRoster", () => {
 	it("types each member at the team's generation, never today's", () => {
 		expect(roster(["clefairy"], 5)).toEqual([["clefairy", 35, ["normal"]]]);
 		expect(roster(["clefairy"], 6)).toEqual([["clefairy", 35, ["fairy"]]]);
+	});
+
+	it("resolves each member's stats and abilities at the team's generation too", () => {
+		expect([5, 6].map((generation) => member("butterfree", generation).stats?.specialAttack)).toEqual([80, 90]);
+		expect([6, 7].map((generation) => member("gengar", generation).abilities?.map((a) => a.name))).toEqual([["levitate"], ["cursed-body"]]);
+	});
+
+	it("hands on the row without its every-generation values, so nothing resolves them at another generation", () => {
+		const row = member("gengar", 6).row;
+		expect(row?.id).toBe(94);
+		expect(Object.keys(row ?? {}).filter((key) => key.endsWith("AllGens"))).toEqual([]);
 	});
 
 	it("finds a regional form by its own PokeAPI name", () => {
@@ -35,6 +63,7 @@ describe("teamRoster", () => {
 
 	it("shows no typing on a team without a generation, rather than guessing one", () => {
 		expect(roster(["clefairy"], null)).toEqual([["clefairy", 35, null]]);
+		expect([member("butterfree", null).stats, member("gengar", null).abilities]).toEqual([null, null]);
 	});
 
 	it("keeps a member no row answers, by the name written", () => {

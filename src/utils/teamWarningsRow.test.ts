@@ -11,7 +11,7 @@ const STATIC = abilityName("static")!;
 function member(slot: number, name: string, id: number, extra: Partial<TeamMemberState> = {}): TeamMemberState {
 	return {
 		slot, name, moveNames: [], abilityName: null, itemName: null,
-		row: makeRow({ id, name, pokemonName: name }), types: null,
+		row: makeRow({ id, name, pokemonName: name }), types: null, stats: null, abilities: null,
 		moves: [], ability: null, abilityOptions: [], item: null,
 		offenceUncounted: false, uncounted: null, suggestion: null, memberGeneration: 1,
 		...extra,
