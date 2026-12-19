@@ -153,6 +153,83 @@ describe("PokedexLoadState dropped forms", () => {
 	});
 });
 
+// The generation scope crosses every list a load or a retry hands back
+// (scoped). Its predicates reject only once `gate.on` is set, so a retry
+// case loads with everything in scope and turns the rejection on before
+// retrying: retry's own result is then the only one that can be scoped.
+function makeGatedLoadState(
+	range: { start: number; end: number },
+	reject: { row?: (row: PokedexTableRow) => boolean; failedId?: (id: number) => boolean; generation?: (generationId: number) => boolean },
+) {
+	const gate = { on: false };
+	const state = makeLoadState(
+		range,
+		(row) => !(gate.on && (reject.row?.(row) ?? false)),
+		(id) => !(gate.on && (reject.failedId?.(id) ?? false)),
+		(generationId) => !(gate.on && (reject.generation?.(generationId) ?? false)),
+	);
+	return { ...state, gate };
+}
+
+describe("PokedexLoadState scopes every list load() and retry() hand back", () => {
+	it("load() leaves out a row includes() rejects", async () => {
+		const { loadState, gate } = makeGatedLoadState({ start: 1, end: 3 }, { row: (row) => row.id === 2 });
+		gate.on = true;
+		await loadState.load();
+		expect(loadState.rows.map((r) => r.id)).toEqual([1, 3]);
+	});
+
+	it("retry() leaves out a recovered row includes() rejects", async () => {
+		const { client, loadState, gate } = makeGatedLoadState({ start: 1, end: 3 }, { row: (row) => row.id === 2 });
+		client.failIds.add(2);
+		await loadState.load();
+		client.failIds.delete(2);
+		gate.on = true;
+		await loadState.retry();
+		expect(loadState.rows.map((r) => r.id)).toEqual([1, 3]);
+	});
+
+	it("load() leaves out a failed id includesFailedId() rejects", async () => {
+		const { client, loadState, gate } = makeGatedLoadState({ start: 2, end: 3 }, { failedId: (id) => id === 3 });
+		client.failIds.add(2);
+		client.failIds.add(3);
+		gate.on = true;
+		await loadState.load();
+		expect(loadState.failedIds).toEqual([2]);
+	});
+
+	it("retry() leaves out a still-failing id includesFailedId() rejects", async () => {
+		const { client, loadState, gate } = makeGatedLoadState({ start: 2, end: 3 }, { failedId: (id) => id === 3 });
+		client.failIds.add(2);
+		client.failIds.add(3);
+		await loadState.load();
+		expect(loadState.failedIds).toEqual([2, 3]);
+		gate.on = true;
+		await loadState.retry();
+		expect(loadState.failedIds).toEqual([2]);
+	});
+
+	it("load() leaves out a dropped form includesGeneration() rejects", async () => {
+		const { client, cache, loadState, gate } = makeGatedLoadState({ start: 19, end: 19 }, { generation: (generationId) => generationId === 7 });
+		await setUpRattataWithAlolanForm(client, cache);
+		client.failIds.add(10091);
+		gate.on = true;
+		await loadState.load();
+		expect(loadState.droppedForms).toEqual([]);
+	});
+
+	it("retry() leaves out a still-dropped form includesGeneration() rejects", async () => {
+		const { client, cache, loadState, gate } = makeGatedLoadState({ start: 19, end: 19 }, { generation: (generationId) => generationId === 7 });
+		await setUpRattataWithAlolanForm(client, cache);
+		client.failIds.add(10091);
+		await loadState.load();
+		expect(loadState.droppedForms.map((f) => f.id)).toEqual([10091]);
+		gate.on = true;
+		await loadState.retry();
+		expect(loadState.droppedForms).toEqual([]);
+	});
+});
+
 describe("PokedexLoadState", () => {
 	it("load() populates rows and flips loading off", async () => {
 		const { loadState } = makeLoadState({ start: 1, end: 3 });
