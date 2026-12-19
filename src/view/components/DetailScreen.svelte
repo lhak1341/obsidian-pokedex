@@ -190,6 +190,10 @@
 	// must render at this component's own root (see its comment), not nested
 	// inside PortraitPanel. portraitScale is async (it decodes the images), so
 	// PortraitPanel reports it back through a bindable.
+	// Two priority chains on purpose: the portrait reads Mega ?? Gigantamax ??
+	// entry, but types, stats, abilities and the accent read Mega ?? entry,
+	// since a Gigantamax form carries only a portrait (GigantamaxFormDetail).
+	// Merging them would read fields a Gigantamax form lacks.
 	const portraitUri = $derived.by(() => {
 		const source = activeMegaData ?? activeGigantamaxData ?? entryLoad.entry;
 		return source ? resolvePortrait(source, spriteStyle, showShiny) : null;
