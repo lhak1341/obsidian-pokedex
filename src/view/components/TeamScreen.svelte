@@ -9,10 +9,11 @@
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
 	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
-	import { ABILITIES_FROM_GEN, describeTeamWarning, labelTeams, MOVE_SLOTS, type RemovedMember, type TeamNote, teamGames } from "../../utils/teamNote";
+	import { ABILITIES_FROM_GEN, labelTeams, MOVE_SLOTS, type RemovedMember, type TeamNote, teamGames } from "../../utils/teamNote";
 	import type { PreEvolutionLearnset } from "../../utils/movePicker";
-	import { analyseTeam, type MemberItem, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
+	import { analyseTeam, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
 	import type { Suggestion } from "../../utils/teamInsights";
+	import { itemText, itemWarning, memberText, unknownAbilityText, unknownMoveText, warningsRow } from "../../utils/teamWarningsRow";
 	import { shownTeamTab, type TeamTab, teamTabs } from "../../utils/teamTabs";
 	import { indexRowsByPokemonName, pickerRowEnd, teamRoster } from "../../utils/teamRoster";
 	import { resolveDatedStats } from "../../utils/stats";
@@ -149,41 +150,15 @@
 		const members = roster;
 		untrack(() => loads.setRoster(members));
 	});
-	// Members whose fetch failed, moves whose details failed and evolution
-	// lines that failed: one Retry for all of them in the warnings row, like
-	// browse's banner, not one per card. It retries every missing browse row,
-	// these members among them, and asks again for every failed move and line.
-	const failedMembers = $derived(loading ? 0 : roster.filter((m) => m.uncounted === "not-loaded").length);
-	const failedMoveNames = $derived([...new Set((teamView?.failedMoves ?? []).map((f) => f.move))]);
-	// Hand-written moves the table doesn't know: kept, not counted, each named
-	// in the warnings row with its "Did you mean" fix when one is close.
-	const unknownMoves = $derived(
-		(teamView?.unknownMoves ?? []).flatMap((unknown) => {
-			const member = roster[unknown.slot];
-			return member ? [{ member, ...unknown }] : [];
-		}),
+	// The warnings row's lines and what its one Retry asks for again
+	// (utils/teamWarningsRow.ts): one Retry for every member, move and
+	// evolution line that failed, like browse's banner, not one per card.
+	const warnings = $derived(
+		open ? warningsRow({ note: open.team, view: teamView, failedChainIds: loaded.failedChains, loading, gameLabel: gameLabel(open.team, teamView?.game ?? null) }) : null,
 	);
-	// Hand-written moves the member can't learn in the team's game: kept,
-	// counted, and each named in the warnings row (a title has no hover on a
-	// phone).
-	const illegalMoves = $derived(roster.flatMap((m) => m.moves.filter((move) => move.illegal).map((move) => ({ member: m, move }))));
-	// Hand-written abilities the table doesn't know: kept, not counted, each
-	// named in the warnings row with its "Did you mean" fix when one is close.
-	const unknownAbilities = $derived(
-		(teamView?.unknownAbilities ?? []).flatMap((unknown) => {
-			const member = roster[unknown.slot];
-			return member ? [{ member, ...unknown }] : [];
-		}),
-	);
-	// Hand-written abilities the species can't have in the team's generation:
-	// kept, counted, and named in the warnings row the same way.
-	const illegalAbilities = $derived(roster.flatMap((m) => (m.ability?.illegal ? [{ member: m, ability: m.ability.label }] : [])));
-	// Hand-written items that aren't held items, or not yet in the team's
-	// generation: kept, and named in the warnings row the same way.
-	const illegalItems = $derived(roster.flatMap((m) => (m.item?.illegal ? [{ member: m, item: m.item }] : [])));
 
 	function retry() {
-		if (failedMembers > 0) onRetry();
+		if (warnings?.retriesBrowse) onRetry();
 		loads.retry();
 	}
 
@@ -474,22 +449,10 @@
 		return team.generation !== null && team.generation >= HELD_ITEMS_FROM_GEN;
 	}
 
-	// An item's name as the game prints it: the table's, else the slug as
-	// written, split into words.
-	function itemText(item: MemberItem): string {
-		return item.known?.label ?? formatItemName(item.name);
-	}
-
 	function itemTitle(member: TeamMemberState, team: TeamNote): string {
 		const item = member.item;
 		if (!item) return "Choose a held item";
-		return item.illegal ? `${itemText(item)} · ${itemWarning(member, item, team)}` : itemText(item);
-	}
-
-	function itemWarning(member: TeamMemberState, item: MemberItem, team: TeamNote): string {
-		return item.illegal === "unknown"
-			? `${memberText(member)}'s item ${itemText(item)} isn't a held item`
-			: `${memberText(member)} can't hold ${itemText(item)} in Gen ${team.generation ?? ""}: it's from Gen ${item.known?.generation ?? ""}`;
+		return item.illegal ? `${itemText(item)} · ${itemWarning(member, item, team.generation)}` : itemText(item);
 	}
 
 	// The item picker (TeamItemPicker): one member's. Not a View history
@@ -642,16 +605,6 @@
 		});
 	}
 
-	// One "couldn't load" line per failed line, named by its first member on
-	// the roster (a duplicate shares its chain).
-	const failedLines = $derived(
-		[...loaded.failedChains].flatMap((id) => {
-			const member = roster.find((m) => m.row?.id === id);
-			return member ? [{ id, member }] : [];
-		}),
-	);
-	// What Retry asks for again (see failedMembers).
-	const failedCount = $derived(failedMembers + failedMoveNames.length + failedLines.length);
 	const rowsById = $derived(new Map(rows.map((row) => [row.id, row])));
 
 	function stripOf(member: TeamMemberState, team: TeamNote): EvolutionStrip | null {
@@ -692,10 +645,6 @@
 		menu.showAtPosition({ x: rect.left, y: rect.bottom }, anchor.ownerDocument);
 	}
 
-	function unknownMoveText(member: TeamMemberState, label: string): string {
-		return `${memberText(member)}'s move ${label} isn't a move`;
-	}
-
 	// "Did you mean Thunderbolt?": the move menu's Replace, writing the PokeAPI
 	// name into that one entry.
 	function acceptMoveSuggestion(team: TeamNote, member: TeamMemberState, unknown: { move: string; label: string }, suggestion: MoveName) {
@@ -704,20 +653,11 @@
 		});
 	}
 
-	function unknownAbilityText(member: TeamMemberState, label: string): string {
-		return `${memberText(member)}'s ability ${label} isn't an ability`;
-	}
-
 	// "Did you mean pikachu?": rewrites that `members` entry in place.
 	function acceptSuggestion(team: TeamNote, member: TeamMemberState, suggestion: string) {
 		teams.replaceMember(team.path, member.slot, member.name, suggestion).catch((error: unknown) => {
 			new Notice(`Couldn't change ${member.name}: ${error instanceof Error ? error.message : String(error)}`);
 		});
-	}
-
-	// The member's name as text no CSS capitalizes (a warning, a title).
-	function memberText(member: TeamMemberState): string {
-		return member.row ? pokemonNameText(member.row) : member.name;
 	}
 
 	function memberLabel(member: TeamMemberState): string {
@@ -854,63 +794,28 @@
 				</button>
 			{/if}
 		</header>
-		{#if team.warnings.length > 0 || (teamView?.warnings.length ?? 0) > 0 || failedCount > 0 || unknownMoves.length > 0 || illegalMoves.length > 0 || unknownAbilities.length > 0 || illegalAbilities.length > 0 || illegalItems.length > 0}
+		{#if warnings && (warnings.lines.length > 0 || warnings.retryCount > 0)}
 			<ul class="team-warnings">
-				{#each team.warnings as warning, i (i)}
-					<li class="lk-chip lk-chip--warning">{describeTeamWarning(warning)}</li>
-				{/each}
-				{#each teamView?.warnings ?? [] as warning (warning)}
-					<li class="lk-chip lk-chip--warning">{warning}</li>
-				{/each}
-				<!-- Each kind's unknown lines just before its can't-learn lines;
-				couldn't-load lines and Retry last. -->
-				{#each unknownMoves as unknown, i (i)}
-					{@const { member, suggestion } = unknown}
+				{#each warnings.lines as line, i (i)}
 					<li class="lk-chip lk-chip--warning">
-						{unknownMoveText(member, unknown.label)}
-						{#if suggestion}
-							<button type="button" class="lk-button suggestion" onclick={() => acceptMoveSuggestion(team, member, unknown, suggestion)}>
-								Did you mean {suggestion.label}?
+						{line.text}
+						{#if line.fix?.kind === "move"}
+							{@const fix = line.fix}
+							<button type="button" class="lk-button suggestion" onclick={() => acceptMoveSuggestion(team, fix.member, fix, fix.suggestion)}>
+								Did you mean {fix.suggestion.label}?
+							</button>
+						{:else if line.fix?.kind === "ability"}
+							{@const fix = line.fix}
+							<button type="button" class="lk-button suggestion" onclick={() => writeAbility(team, fix.member, fix.suggestion.name)}>
+								Did you mean {fix.suggestion.label}?
 							</button>
 						{/if}
 					</li>
 				{/each}
-				{#each illegalMoves as { member, move }, i (i)}
-					<li class="lk-chip lk-chip--warning">
-						{memberText(member)} can't learn {move.label} in {gameLabel(team, teamView?.game ?? null)}
-					</li>
-				{/each}
-				{#each unknownAbilities as unknown, i (i)}
-					{@const { member, suggestion } = unknown}
-					<li class="lk-chip lk-chip--warning">
-						{unknownAbilityText(member, unknown.label)}
-						{#if suggestion}
-							<button type="button" class="lk-button suggestion" onclick={() => writeAbility(team, member, suggestion.name)}>
-								Did you mean {suggestion.label}?
-							</button>
-						{/if}
-					</li>
-				{/each}
-				{#each illegalAbilities as { member, ability }, i (i)}
-					<li class="lk-chip lk-chip--warning">
-						{memberText(member)} can't have {ability} in Gen {team.generation}
-					</li>
-				{/each}
-				{#each illegalItems as { member, item }, i (i)}
-					<li class="lk-chip lk-chip--warning">{itemWarning(member, item, team)}</li>
-				{/each}
-				{#each teamView?.failedMoves ?? [] as failed, i (i)}
-					<li class="lk-chip lk-chip--warning">
-						{failed.label} ({roster[failed.slot] ? memberText(roster[failed.slot]) : failed.label}) not counted: couldn't load
-					</li>
-				{/each}
-				{#each failedLines as { id, member } (id)}
-					<li class="lk-chip lk-chip--warning">{memberText(member)}'s evolution line couldn't load</li>
-				{/each}
-				{#if failedCount > 0}
+				{#if warnings.retryCount > 0}
 					<li>
 						<button type="button" class="lk-button retry-button" onclick={retry} disabled={retrying}>
-							{retrying ? "Retrying..." : `Retry ${failedCount}`}
+							{retrying ? "Retrying..." : `Retry ${warnings.retryCount}`}
 						</button>
 					</li>
 				{/if}
