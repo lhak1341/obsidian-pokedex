@@ -1,15 +1,13 @@
 <script lang="ts">
 	import { Menu, Notice } from "obsidian";
 	import { onDestroy, onMount, tick, untrack } from "svelte";
-	import { SvelteSet } from "svelte/reactivity";
 	import { FIRST_CATEGORY_GEN, GENERATIONS } from "../../data/constants";
-	import { abilityName } from "../../data/abilityNames";
 	import { HELD_ITEMS_FROM_GEN } from "../../data/holdableItems";
-	import { moveKey, moveName, type MoveName } from "../../data/moveNames";
+	import { moveKey, type MoveName } from "../../data/moveNames";
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
 	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
-	import { formatItemName, formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
-	import { ABILITIES_FROM_GEN, labelTeams, MOVE_SLOTS, type RemovedMember, type TeamNote, teamGames } from "../../utils/teamNote";
+	import { formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
+	import { ABILITIES_FROM_GEN, labelTeams, MOVE_SLOTS, type TeamNote, teamGames } from "../../utils/teamNote";
 	import type { PreEvolutionLearnset } from "../../utils/movePicker";
 	import { analyseTeam, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
 	import type { Suggestion } from "../../utils/teamInsights";
@@ -19,6 +17,7 @@
 	import { teamScreenOutcome } from "../DetailNavigationState";
 	import { provideScreenRoot, windowOf } from "../domPosition";
 	import { lineLearnsets, pickerLearnsets, TeamLoadState, type TeamLoadSnapshot } from "../TeamLoadState";
+	import { type TeamEdit, TeamEdits, type TeamEditsSnapshot, type TeamUndo } from "../TeamEdits";
 	import { isSheet, openPickerMember, type OpenPicker } from "../teamOpenPicker";
 	import type { TeamSource } from "../VaultTeams";
 	import { getScroller, watchSize } from "../viewportWatch";
@@ -217,38 +216,34 @@
 		void tick().then(() => quickAdd?.focus());
 	}
 
-	// The note as it was drawn when a member was taken off it. Until the re-read
-	// hands a fresh one, every card's slot is stale and Remove is off: a second
-	// tap would otherwise take the same Pokémon's next copy too.
-	let removingFrom = $state.raw<TeamNote | null>(null);
-	function removeMember(team: TeamNote, member: TeamMemberState) {
-		removingFrom = team;
-		openPicker = null;
-		const name = memberText(member);
-		teams.removeMember(team.path, member.slot, member.name).then(
-			(removed) => noticeRemoved(team, name, removed),
-			(error: unknown) => {
-				removingFrom = null;
-				new Notice(`Couldn't remove ${name}: ${error instanceof Error ? error.message : String(error)}`);
-			},
-		);
+	// Every change inside a team's note (view/TeamEdits.ts owns which wait for
+	// the note's re-read, the Undo and what a failure says). It re-reads as soon
+	// as an edit can be read back; the list's own re-read is debounced.
+	const edits = new TeamEdits(untrack(() => teams), (reread) => {
+		if (reread) teamNotes = teams.list();
+		editing = edits.snapshot();
+	});
+	let editing = $state.raw<TeamEditsSnapshot>(edits.snapshot());
+
+	// Resolves false when the write failed, for a control that shows its value
+	// before the note has it. The re-read draws what did change.
+	async function edit(team: TeamNote, change: TeamEdit): Promise<boolean> {
+		const result = await edits.run(team, change);
+		if (result.kind === "failed") new Notice(result.message);
+		else if (result.kind === "done" && result.undo) noticeWithUndo(result.undo);
+		return result.kind !== "failed";
 	}
 
 	// Removing is one tap and takes the member's moves, ability and item with
-	// it, so it is undone rather than confirmed.
+	// it, so it is undone rather than confirmed; so is a suggested swap.
 	const UNDO_NOTICE_MS = 8000;
-	function noticeRemoved(team: TeamNote, name: string, removed: RemovedMember) {
-		noticeWithUndo(`Removed ${name} from ${team.name}. `, name, () => teams.restoreMember(team.path, removed));
-	}
-
-	// `name` is the member the Undo puts back.
-	function noticeWithUndo(text: string, name: string, undo: () => Promise<void>) {
+	function noticeWithUndo({ text, run }: TeamUndo) {
 		const content = createFragment((fragment) => {
 			fragment.createSpan({ text });
 			fragment.createEl("button", { text: "Undo" }, (button) => {
 				button.addEventListener("click", () => {
-					undo().catch((error: unknown) => {
-						new Notice(`Couldn't put ${name} back: ${error instanceof Error ? error.message : String(error)}`);
+					void run().then((result) => {
+						if (result.kind === "failed") new Notice(result.message);
 					});
 				}, { once: true });
 			});
@@ -256,26 +251,16 @@
 		new Notice(content, UNDO_NOTICE_MS);
 	}
 
-	// A suggested change (utils/teamInsights.ts): a newcomer joins, or takes a
-	// member's place without its moves, so a swap is undone as a removal is.
-	// Resolves whether it was written.
-	async function applySuggestion(team: TeamNote, { row, replaces }: Suggestion): Promise<boolean> {
-		const name = pokemonNameText(row);
-		const old = replaces === null ? null : roster[replaces];
+	function removeMember(team: TeamNote, member: TeamMemberState) {
 		openPicker = null;
-		try {
-			if (!old) {
-				await teams.addMember(team.path, row.pokemonName);
-				return true;
-			}
-			const oldName = memberText(old);
-			const removed = await teams.swapMember(team.path, old.slot, old.name, row.pokemonName);
-			noticeWithUndo(`${name} took ${oldName}'s place in ${team.name}. `, oldName, () => teams.unswapMember(team.path, removed, row.pokemonName));
-			return true;
-		} catch (error) {
-			new Notice(`Couldn't add ${name}: ${error instanceof Error ? error.message : String(error)}`);
-			return false;
-		}
+		void edit(team, { kind: "remove", member });
+	}
+
+	// A suggested change (utils/teamInsights.ts): a newcomer joins, or takes a
+	// member's place.
+	function applySuggestion(team: TeamNote, { row, replaces }: Suggestion) {
+		openPicker = null;
+		void edit(team, { kind: "suggestion", row, replaces: replaces === null ? null : (roster[replaces] ?? null) });
 	}
 
 	// View state, not saved: kept from one team to the next, to compare them.
@@ -324,32 +309,23 @@
 
 	// The select shows the picked value at once; the note's re-read confirms
 	// it. A failed write puts the select back to what the note still says.
-	function writeGeneration(team: TeamNote, select: HTMLSelectElement) {
+	async function writeGeneration(team: TeamNote, select: HTMLSelectElement) {
 		const generation = Number(select.value);
 		if (!Number.isInteger(generation) || generation === team.generation) return;
-		teams.setGeneration(team.path, generation).catch((error: unknown) => {
-			select.value = team.generation === null ? "" : String(team.generation);
-			new Notice(`Couldn't set the generation: ${error instanceof Error ? error.message : String(error)}`);
-		});
+		if (!(await edit(team, { kind: "generation", generation }))) select.value = team.generation === null ? "" : String(team.generation);
 	}
 
 	// The game pill writes `game` at once, as the generation pill writes
 	// `generation`; a failed write puts the select back.
-	function writeGame(team: TeamNote, select: HTMLSelectElement, shown: string) {
+	async function writeGame(team: TeamNote, select: HTMLSelectElement, shown: string) {
 		const game = select.value;
 		if (game === shown) return;
-		teams.setGame(team.path, game).catch((error: unknown) => {
-			select.value = shown;
-			new Notice(`Couldn't set the game: ${error instanceof Error ? error.message : String(error)}`);
-		});
+		if (!(await edit(team, { kind: "game", game }))) select.value = shown;
 	}
 
 	function gameLabel(team: TeamNote, game: string | null): string {
 		return (team.generation !== null ? teamGames(team.generation).find((g) => g.key === game)?.label : undefined) ?? game ?? "";
 	}
-
-	// A picked move's PokeAPI name as its English name, for a Notice.
-	const moveText = (name: string) => moveName(name)?.label ?? formatItemName(name);
 
 	// "+" for each slot past the member's moves, up to four; none where moves
 	// can't be picked (Gens 1-2, or before the member's row loads).
@@ -389,11 +365,7 @@
 			item
 				.setTitle(`Remove ${move.label}`)
 				.setIcon("trash-2")
-				.onClick(() => {
-					teams.removeMove(team.path, member.slot, member.name, move.name).catch((error: unknown) => {
-						new Notice(`Couldn't remove ${move.label}: ${error instanceof Error ? error.message : String(error)}`);
-					});
-				}),
+				.onClick(() => void edit(team, { kind: "remove-move", member, move: move.name, label: move.label })),
 		);
 		const rect = anchor.getBoundingClientRect();
 		menu.showAtPosition({ x: rect.left, y: rect.bottom }, anchor.ownerDocument);
@@ -437,10 +409,7 @@
 	// The note's re-read draws the new chip.
 	function writeAbility(team: TeamNote, member: TeamMemberState, ability: string | null) {
 		openPicker = null;
-		teams.setAbility(team.path, member.slot, member.name, ability).catch((error: unknown) => {
-			const what = ability === null ? "remove the ability" : `set ${abilityName(ability)?.label ?? formatItemName(ability)}`;
-			new Notice(`Couldn't ${what}: ${error instanceof Error ? error.message : String(error)}`);
-		});
+		void edit(team, { kind: "ability", member, ability });
 	}
 
 	// The item chip shows from the first generation with held items; on a
@@ -465,10 +434,7 @@
 	// The note's re-read draws the new chip.
 	function writeItem(team: TeamNote, member: TeamMemberState, item: string | null) {
 		openPicker = null;
-		teams.setItem(team.path, member.slot, member.name, item).catch((error: unknown) => {
-			const what = item === null ? "remove the item" : `set ${formatItemName(item)}`;
-			new Notice(`Couldn't ${what}: ${error instanceof Error ? error.message : String(error)}`);
-		});
+		void edit(team, { kind: "item", member, item });
 	}
 
 	// The move picker (TeamMovePicker): adding to an empty slot (`replacing`
@@ -482,8 +448,12 @@
 			(stage): PreEvolutionLearnset => ({ id: stage.id, label: pokemonNameText(rowsById.get(stage.id) ?? stage), learnset: stage.learnset }),
 		),
 	);
-	// Moves picked and not yet written: not pickable twice meanwhile.
-	const writingMoves = new SvelteSet<string>();
+	// The member's moves, and those picked for it and not yet drawn on its card:
+	// not pickable twice meanwhile.
+	const takenMoves = $derived([
+		...(pickerMember?.moveNames.map(moveKey) ?? []),
+		...editing.pickedMoves.filter((p) => p.path === openPicker?.path && p.slot === openPicker.slot).map((p) => p.move),
+	]);
 
 	// Moves are picked in a game the cached learnsets hold: none on Gens 1-2.
 	function canPickMoves(team: TeamNote, member: TeamMemberState): boolean {
@@ -507,19 +477,8 @@
 		untrack(() => loads.setPicker(target));
 	});
 
-	function pickMove(move: string) {
-		const target = moveTarget;
-		if (!target) return;
-		writingMoves.add(move);
-		const write =
-			target.replacing === null
-				? teams.addMove(target.path, target.slot, target.name, move)
-				: teams.replaceMove(target.path, target.slot, target.name, target.replacing, move);
-		write
-			.catch((error: unknown) => {
-				new Notice(`Couldn't ${target.replacing === null ? "add" : "swap in"} ${moveText(move)}: ${error instanceof Error ? error.message : String(error)}`);
-			})
-			.finally(() => writingMoves.delete(move));
+	function pickMove(team: TeamNote, move: string) {
+		if (moveTarget) void edit(team, { kind: "pick-move", member: moveTarget, move, replacing: moveTarget.replacing });
 	}
 
 	// At phone width the picker is the whole screen (a full-screen sheet): it
@@ -574,9 +533,7 @@
 	// Quick-add's select: the row's canonical PokeAPI name, at the end. The
 	// note's re-read draws the new card.
 	function addMember(team: TeamNote, row: PokedexTableRow) {
-		teams.addMember(team.path, row.pokemonName).catch((error: unknown) => {
-			new Notice(`Couldn't add ${pokemonNameText(row)}: ${error instanceof Error ? error.message : String(error)}`);
-		});
+		void edit(team, { kind: "add", row });
 	}
 
 	const rowsById = $derived(new Map(rows.map((row) => [row.id, row])));
@@ -598,9 +555,7 @@
 	function replaceWith(team: TeamNote, member: TeamMemberState, stage: StripStage) {
 		const to = stage.pokemonName;
 		if (to === null || stage.current) return;
-		teams.replaceMember(team.path, member.slot, member.name, to).catch((error: unknown) => {
-			new Notice(`Couldn't swap in ${pokemonNameText(stage)}: ${error instanceof Error ? error.message : String(error)}`);
-		});
+		void edit(team, { kind: "stage", member, to, stage });
 	}
 
 	// "+N": the line's other branches, under the chip as the detail screen's
@@ -622,16 +577,12 @@
 	// "Did you mean Thunderbolt?": the move menu's Replace, writing the PokeAPI
 	// name into that one entry.
 	function acceptMoveSuggestion(team: TeamNote, member: TeamMemberState, unknown: { move: string; label: string }, suggestion: MoveName) {
-		teams.replaceMove(team.path, member.slot, member.name, unknown.move, suggestion.name).catch((error: unknown) => {
-			new Notice(`Couldn't change ${unknown.label}: ${error instanceof Error ? error.message : String(error)}`);
-		});
+		void edit(team, { kind: "fix-move", member, move: unknown.move, label: unknown.label, to: suggestion.name });
 	}
 
 	// "Did you mean pikachu?": rewrites that `members` entry in place.
 	function acceptSuggestion(team: TeamNote, member: TeamMemberState, suggestion: string) {
-		teams.replaceMember(team.path, member.slot, member.name, suggestion).catch((error: unknown) => {
-			new Notice(`Couldn't change ${member.name}: ${error instanceof Error ? error.message : String(error)}`);
-		});
+		void edit(team, { kind: "fix-name", member, to: suggestion });
 	}
 
 	function memberLabel(member: TeamMemberState): string {
@@ -859,6 +810,7 @@
 			labelOf={memberText}
 			{suggestFrom}
 			onSuggestFrom={(generations) => (suggestFrom = generations)}
+			applying={editing.suggesting.has(team.path)}
 			onApply={(suggestion) => applySuggestion(team, suggestion)}
 		/>
 	{/if}
@@ -902,7 +854,7 @@
 								class="member-remove"
 								title="Remove from team"
 								aria-label={`Remove ${memberText(member)} from the team`}
-								disabled={removingFrom === team}
+								disabled={editing.movingSlots.has(team.path)}
 								onclick={() => removeMember(team, member)}
 							>
 								<Icon name="x" size={14} strokeWidth={2.25} />
@@ -1084,12 +1036,12 @@ phone width. Keyed by what it picks for, so a new target opens fresh. -->
 					learnset={pickerLearnset}
 					preEvolutions={pickerPreEvolutions}
 					moveDetails={loaded.moveDetails}
-					taken={[...pickerMember.moveNames.map(moveKey), ...writingMoves]}
+					taken={takenMoves}
 					replacing={moveTarget.replacing}
 					{useTypeIcons}
 					{useCategoryIcons}
 					sheet={phone}
-					onPick={pickMove}
+					onPick={(move) => pickMove(team, move)}
 					onClose={() => (openPicker = null)}
 				/>
 			</div>

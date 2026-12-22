@@ -11,7 +11,7 @@
 	import { describePartialLoadOutcome, describeRetryOutcome } from "../utils/loadNotices";
 	import { type DetailNavigationState, type NavRecord, type NavScreen, type ScrollInstruction, TEAMS_RECORD } from "./DetailNavigationState";
 	import type { TeamSource } from "./VaultTeams";
-	import { labelTeams, teamNameFromPath } from "../utils/teamNote";
+	import { appendTeamMember, labelTeams, teamNameFromPath } from "../utils/teamNote";
 	import { pokemonNameText } from "../utils/pokemonDisplay";
 	import { type FavoriteMenuDeps, type MenuItemSpec, openPokemonMenu, teamMenuItems } from "./favoriteMenu";
 	import TeamScreen from "./components/TeamScreen.svelte";
@@ -269,7 +269,7 @@
 		const label = pokemonNameText(row);
 		return teamMenuItems(labelTeams(teams.list()), label, {
 			onAdd: (path, teamLabel) => {
-				teams.addMember(path, row.pokemonName).then(
+				teams.edit(path, (frontmatter) => appendTeamMember(frontmatter, row.pokemonName)).then(
 					() => new Notice(`Added ${label} to ${teamLabel}.`),
 					(error: unknown) => new Notice(`Couldn't add ${label}: ${errorText(error)}`),
 				);

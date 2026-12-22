@@ -14,7 +14,7 @@
 	// panel says is worked out in utils/teamAnalysis.ts and teamInsights.ts; a
 	// $derived runs only while something reads it, so the two that scan every
 	// row cost nothing until their tab shows.
-	let { tab, members, result, generation, rows, loading, places, phone, useTypeIcons, labelOf, suggestFrom, onSuggestFrom, onApply }: {
+	let { tab, members, result, generation, rows, loading, places, phone, useTypeIcons, labelOf, suggestFrom, onSuggestFrom, applying, onApply }: {
 		tab: Exclude<TeamTab, "team">;
 		// By slot: every member, uncounted ones too.
 		members: readonly TeamMemberState[];
@@ -34,8 +34,10 @@
 		// since a phone's tab switch remounts this.
 		suggestFrom: readonly number[];
 		onSuggestFrom: (generations: number[]) => void;
-		// Writes a suggestion to the note, resolving whether it was written.
-		onApply: (suggestion: Suggestion) => Promise<boolean>;
+		// A suggestion is being written: these are for the team before it, until
+		// the note's re-read brings new ones (view/TeamEdits.ts).
+		applying: boolean;
+		onApply: (suggestion: Suggestion) => void;
 	} = $props();
 
 	const uid = $props.id();
@@ -58,20 +60,7 @@
 	const statName = { physical: "Attack", special: "Special Attack" };
 	const otherStat = { physical: "Special Attack", special: "Attack" };
 
-	// The suggestion being written: its buttons wait for the note's re-read,
-	// which brings new suggestions, so a second tap never adds it twice.
-	let applied = $state.raw<Suggestion | null>(null);
-	const applying = $derived(applied !== null && suggestions.includes(applied));
-	async function apply(suggestion: Suggestion) {
-		// Two taps in one frame: the button isn't drawn disabled yet.
-		if (applying) return;
-		applied = suggestion;
-		if (!(await onApply(suggestion))) applied = null;
-	}
-	// Not while one is being written: new suggestions would end `applying`
-	// before the note's re-read does.
 	function toggleFrom(id: number) {
-		if (applying) return;
 		onSuggestFrom(suggestFrom.includes(id) ? suggestFrom.filter((g) => g !== id) : [...suggestFrom, id]);
 	}
 
@@ -337,7 +326,6 @@ sprites. -->
 						type="button"
 						class="lk-chip lk-chip--toggle filter-chip"
 						aria-pressed={suggestFrom.includes(id)}
-						disabled={applying}
 						onclick={() => toggleFrom(id)}
 					>Gen {id}</button>
 				{/each}
@@ -369,7 +357,7 @@ sprites. -->
 								<dd><span>{suggestion.loses.join(", ")}</span></dd>
 							{/if}
 						</dl>
-						<button type="button" class="lk-button" disabled={applying} onclick={() => apply(suggestion)}>
+						<button type="button" class="lk-button" disabled={applying} onclick={() => onApply(suggestion)}>
 							{suggestion.replaces === null ? "Add to team" : "Swap in"}
 						</button>
 					</li>
