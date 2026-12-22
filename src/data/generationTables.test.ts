@@ -13,7 +13,7 @@ import {
 	type TypeName,
 	VERSION_TO_GENERATION,
 } from "./constants";
-import { findHoldableItem, HELD_ITEMS_FROM_GEN, HOLDABLE_ITEMS, holdableItemsIn, itemKey } from "./holdableItems";
+import { findHoldableItem, hasHeldItems, HELD_ITEMS_FROM_GEN, HOLDABLE_ITEMS, holdableItemsIn, itemKey } from "./holdableItems";
 import { ABILITY_NAMES, findAbility } from "./abilityNames";
 import { findMove, MOVE_NAMES } from "./moveNames";
 import { SHARED_ABILITY_KEYS } from "./nameTable";
@@ -206,6 +206,10 @@ describe("holdable items table", () => {
 			expect(typeof category === "string" && category !== "", `${name} category`).toBe(true);
 			expect(typeof effect === "string" && effect.trim() !== "", `${name} effect`).toBe(true);
 		}
+	});
+
+	it("has held items from Gen 2, and none without a generation", () => {
+		expect([null, 1, 2, 9].map(hasHeldItems)).toEqual([false, false, true, true]);
 	});
 
 	it("keys by PokeAPI item names, so a note's item reads straight in", () => {

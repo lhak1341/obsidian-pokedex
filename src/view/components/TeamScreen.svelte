@@ -1,17 +1,17 @@
 <script lang="ts">
 	import { Menu, Notice } from "obsidian";
 	import { onDestroy, onMount, tick, untrack } from "svelte";
-	import { FIRST_CATEGORY_GEN, GENERATIONS } from "../../data/constants";
-	import { HELD_ITEMS_FROM_GEN } from "../../data/holdableItems";
+	import { GENERATIONS } from "../../data/constants";
 	import { moveKey, type MoveName } from "../../data/moveNames";
 	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
-	import { evolutionStrip, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
+	import { evolutionStrip, type EvolutionStrip, stageTitle, type StripStage } from "../../utils/evolutionStrip";
 	import { formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
-	import { ABILITIES_FROM_GEN, labelTeams, MOVE_SLOTS, type TeamNote, teamGames } from "../../utils/teamNote";
+	import { labelTeams, TEAM_SIZE, type TeamNote, teamGames } from "../../utils/teamNote";
 	import type { PreEvolutionLearnset } from "../../utils/movePicker";
 	import { analyseTeam, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
+	import { memberCard } from "../../utils/teamMemberCard";
 	import type { Suggestion } from "../../utils/teamInsights";
-	import { itemText, itemWarning, memberText, unknownAbilityText, unknownMoveText, warningsRow } from "../../utils/teamWarningsRow";
+	import { memberText, warningsRow } from "../../utils/teamWarningsRow";
 	import { shownTeamTab, type TeamTab, teamTabs } from "../../utils/teamTabs";
 	import { indexRowsByPokemonName, pickerRowEnd, teamRoster } from "../../utils/teamRoster";
 	import { teamScreenOutcome } from "../DetailNavigationState";
@@ -149,11 +149,13 @@
 		const members = roster;
 		untrack(() => loads.setRoster(members));
 	});
+	// The open team's game, as the warnings row and the card titles name it.
+	const openGameLabel = $derived(open ? gameLabel(open.team, teamView?.game ?? null) : "");
 	// The warnings row's lines and what its one Retry asks for again
 	// (utils/teamWarningsRow.ts): one Retry for every member, move and
 	// evolution line that failed, like browse's banner, not one per card.
 	const warnings = $derived(
-		open ? warningsRow({ note: open.team, view: teamView, failedChainIds: loaded.failedChains, loading, gameLabel: gameLabel(open.team, teamView?.game ?? null) }) : null,
+		open ? warningsRow({ note: open.team, view: teamView, failedChainIds: loaded.failedChains, loading, gameLabel: openGameLabel }) : null,
 	);
 
 	function retry() {
@@ -296,8 +298,7 @@
 
 	// A party is six: the places still free, drawn after the members. On a
 	// phone, in one column, only the one to tap.
-	const TEAM_PLACES = 6;
-	const freePlaces = $derived(phone ? Math.min(1, TEAM_PLACES - roster.length) : TEAM_PLACES - roster.length);
+	const freePlaces = $derived(Math.max(0, Math.min(phone ? 1 : TEAM_SIZE, TEAM_SIZE - roster.length)));
 
 	const genLabel = (generation: number) => `Gen ${generation}`;
 
@@ -327,33 +328,10 @@
 		return (team.generation !== null ? teamGames(team.generation).find((g) => g.key === game)?.label : undefined) ?? game ?? "";
 	}
 
-	// "+" for each slot past the member's moves, up to four; none where moves
-	// can't be picked (Gens 1-2, or before the member's row loads).
-	function emptySlots(team: TeamNote, member: TeamMemberState): number[] {
-		if (!canPickMoves(team, member)) return [];
-		return Array.from({ length: Math.max(0, MOVE_SLOTS - member.moves.length) }, (_, i) => i);
-	}
-
-	// A move has a category of its own from Gen 4; before, its type decided it
-	// (CONTEXT.md "Move category"), so no badge, as in the move table.
-	function showsCategory(team: TeamNote): boolean {
-		return team.generation !== null && team.generation >= FIRST_CATEGORY_GEN;
-	}
-
-	function moveTitle(move: MemberMove, member: TeamMemberState, team: TeamNote): string {
-		const name = move.label;
-		if (move.status === "unknown") return `${unknownMoveText(member, move.label)} · not counted`;
-		if (move.status === "failed") return `${name} · couldn't load, not counted`;
-		if (move.status === "loading") return `${name} · loading`;
-		const category = move.shown && (showsCategory(team) || move.shown.category === "status") ? `, ${move.shown.category}` : "";
-		const type = move.shown ? ` · ${move.shown.type}${category}` : "";
-		return move.illegal ? `${name}${type} · ${memberText(member)} can't learn it in ${gameLabel(team, teamView?.game ?? null)}` : `${name}${type}`;
-	}
-
 	// A filled slot's menu, under the chip; on a phone Obsidian's bottom sheet.
-	function openMoveMenu(anchor: HTMLElement, team: TeamNote, member: TeamMemberState, move: MemberMove) {
+	function openMoveMenu(anchor: HTMLElement, team: TeamNote, member: TeamMemberState, move: MemberMove, canReplace: boolean) {
 		const menu = new Menu();
-		if (canPickMoves(team, member)) {
+		if (canReplace) {
 			menu.addItem((item) =>
 				item
 					.setTitle(`Replace ${move.label}`)
@@ -369,21 +347,6 @@
 		);
 		const rect = anchor.getBoundingClientRect();
 		menu.showAtPosition({ x: rect.left, y: rect.bottom }, anchor.ownerDocument);
-	}
-
-	// The ability chip shows from the first generation with abilities; on a
-	// Gen 1-2 team a written one is ignored and warned about (readTeamNote).
-	function showsAbility(team: TeamNote): boolean {
-		return team.generation !== null && team.generation >= ABILITIES_FROM_GEN;
-	}
-
-	function abilityTitle(member: TeamMemberState, team: TeamNote): string {
-		const ability = member.ability;
-		if (!ability) return "Choose an ability";
-		const name = ability.label;
-		if (ability.unknown) return `${unknownAbilityText(member, name)} · not counted`;
-		if (ability.illegal) return `${name} · ${memberText(member)} can't have it in Gen ${team.generation ?? ""}`;
-		return ability.written ? name : `${name} · its only ability in Gen ${team.generation ?? ""}`;
 	}
 
 	// The one open picker (view/teamOpenPicker.ts): the move, item or ability
@@ -410,18 +373,6 @@
 	function writeAbility(team: TeamNote, member: TeamMemberState, ability: string | null) {
 		openPicker = null;
 		void edit(team, { kind: "ability", member, ability });
-	}
-
-	// The item chip shows from the first generation with held items; on a
-	// Gen 1 team a written one is ignored and warned about (readTeamNote).
-	function showsItem(team: TeamNote): boolean {
-		return team.generation !== null && team.generation >= HELD_ITEMS_FROM_GEN;
-	}
-
-	function itemTitle(member: TeamMemberState, team: TeamNote): string {
-		const item = member.item;
-		if (!item) return "Choose a held item";
-		return item.illegal ? `${itemText(item)} · ${itemWarning(member, item, team.generation)}` : itemText(item);
 	}
 
 	// The item picker (TeamItemPicker): under its member's row when wide and
@@ -454,11 +405,6 @@
 		...(pickerMember?.moveNames.map(moveKey) ?? []),
 		...editing.pickedMoves.filter((p) => p.path === openPicker?.path && p.slot === openPicker.slot).map((p) => p.move),
 	]);
-
-	// Moves are picked in a game the cached learnsets hold: none on Gens 1-2.
-	function canPickMoves(team: TeamNote, member: TeamMemberState): boolean {
-		return member.row !== null && team.generation !== null && teamGames(team.generation).length > 0;
-	}
 
 	function openMovePicker(team: TeamNote, member: TeamMemberState, replacing: string | null) {
 		const row = member.row;
@@ -518,7 +464,7 @@
 	const statsInHead = $derived(phone && rosterColumns === 1);
 	const pickingSlot = $derived(phone || !openPicker || !isSheet(openPicker) || !pickerMember ? null : openPicker.slot);
 	const pickerAfter = $derived(
-		pickingSlot === null ? null : pickerRowEnd(pickingSlot, rosterColumns, roster.length + Math.max(0, freePlaces)),
+		pickingSlot === null ? null : pickerRowEnd(pickingSlot, rosterColumns, roster.length + freePlaces),
 	);
 	// Brought into view as it opens.
 	let pickerEl = $state<HTMLElement>();
@@ -543,13 +489,6 @@
 		return member.row && chain ? evolutionStrip(chain, member.row.id, rowsById, team.generation) : null;
 	}
 
-	// The stage's name as text no CSS capitalizes (a title, a menu item).
-	function stageTitle(stage: StripStage, team: TeamNote): string {
-		const name = pokemonNameText(stage);
-		if (stage.laterGeneration && team.generation !== null) return `${name} · not in Gen ${team.generation}`;
-		return stage.pokemonName === null ? `${name} · not loaded` : name;
-	}
-
 	// Tapping a stage swaps that member for it in the same slot; the note's
 	// re-read draws the new card.
 	function replaceWith(team: TeamNote, member: TeamMemberState, stage: StripStage) {
@@ -565,7 +504,7 @@
 		for (const stage of branches) {
 			menu.addItem((item) =>
 				item
-					.setTitle(stageTitle(stage, team))
+					.setTitle(stageTitle(stage, team.generation))
 					.setDisabled(stage.pokemonName === null)
 					.onClick(() => replaceWith(team, member, stage)),
 			);
@@ -593,7 +532,7 @@
 	// not there.
 	function sprites(team: TeamNote): (string | null)[] {
 		const drawn = team.members.map((member) => rowsByName.get(member.name)?.spriteDataUri ?? null);
-		return [...drawn, ...Array.from({ length: Math.max(0, TEAM_PLACES - drawn.length) }, () => null)];
+		return [...drawn, ...Array.from({ length: Math.max(0, TEAM_SIZE - drawn.length) }, () => null)];
 	}
 </script>
 
@@ -804,7 +743,7 @@
 			generation={team.generation}
 			{rows}
 			{loading}
-			places={TEAM_PLACES}
+			places={TEAM_SIZE}
 			{phone}
 			{useTypeIcons}
 			labelOf={memberText}
@@ -820,6 +759,7 @@
 			<ol class="roster" bind:this={rosterEl}>
 				{#each roster as member (member.slot)}
 					{@const stats = member.stats}
+					{@const card = memberCard(member, { generation: team.generation, gameLabel: openGameLabel, loading })}
 					<li
 						class="member-card"
 						class:picking={pickingSlot === member.slot}
@@ -860,78 +800,70 @@
 								<Icon name="x" size={14} strokeWidth={2.25} />
 							</button>
 						</div>
-						{#if member.uncounted === "later-generation" && team.generation !== null}
-							<span class="lk-chip lk-chip--warning">not in Gen {team.generation}</span>
-						{:else if member.uncounted === "unknown"}
-							<span class="unknown-label">Unknown Pokémon</span>
-							{#if member.suggestion}
-								{@const suggestion = member.suggestion}
+						{#if card.status?.kind === "later-generation"}
+							<span class="lk-chip lk-chip--warning">{card.status.text}</span>
+						{:else if card.status?.kind === "unknown"}
+							<span class="unknown-label">{card.status.text}</span>
+							{#if card.status.suggestion}
+								{@const suggestion = card.status.suggestion}
 								<button type="button" class="lk-button suggestion" onclick={() => acceptSuggestion(team, member, suggestion)}>
 									Did you mean {suggestion}?
 								</button>
 							{/if}
-						{:else if member.uncounted === "generation-off" && member.memberGeneration !== null}
+						{:else if card.status?.kind === "generation-off"}
 							<button type="button" class="lk-chip lk-chip--warning gen-off-chip" title="Open settings" onclick={onOpenSettings}>
-								Gen {member.memberGeneration} is off
+								{card.status.text}
 							</button>
-						{:else if member.uncounted === "not-loaded"}
-							<span class="lk-chip" class:lk-chip--warning={!loading}>{loading ? "Loading..." : "Couldn't load"}</span>
+						{:else if card.status?.kind === "not-loaded"}
+							<span class="lk-chip" class:lk-chip--warning={!card.status.loading}>{card.status.text}</span>
 						{/if}
 						<div class="member-set-box">
 						<div class="member-set">
-						{#if showsAbility(team) || showsItem(team) || (stats && !statsInHead)}
+						{#if card.ability || card.item || (stats && !statsInHead)}
 						<div class="member-top" class:with-stats={!statsInHead}>
-						{#if showsAbility(team)}
-							<!-- Written, or the species' only ability (muted); "Choose"
-							when there is a choice and none is written. A picker needs
-							the member's row, so before it loads only a written one
-							opens it (to remove). -->
-							{#if member.row || member.ability?.written}
-								<button
-									type="button"
-									class="set-cell ability-cell"
-									class:implied={member.ability !== null && !member.ability.written}
-									class:empty={member.ability === null}
-									class:illegal={(member.ability?.illegal ?? false) || (member.ability?.unknown ?? false)}
-									aria-expanded={isPickerFor("ability", team, member)}
-									title={abilityTitle(member, team)}
-									aria-label={`Ability: ${abilityTitle(member, team)}`}
-									onclick={() => toggleAbilityPicker(team, member)}
-								><span class="cell-label">Ability</span><span class="cell-value">{member.ability ? member.ability.label : "Choose"}</span></button>
-							{/if}
+						{#if card.ability}
+							<button
+								type="button"
+								class="set-cell ability-cell"
+								class:implied={card.ability.state === "implied"}
+								class:empty={card.ability.state === "empty"}
+								class:illegal={card.ability.state === "flagged"}
+								aria-expanded={isPickerFor("ability", team, member)}
+								title={card.ability.title}
+								aria-label={`Ability: ${card.ability.title}`}
+								onclick={() => toggleAbilityPicker(team, member)}
+							><span class="cell-label">Ability</span><span class="cell-value">{card.ability.text}</span></button>
 						{/if}
-						{#if showsItem(team) && (member.item || member.uncounted !== "unknown")}
-							<!-- Needs no row: the items table answers offline. A misspelt
-							name is fixed first, so it is offered nothing to hold. -->
+						{#if card.item}
 							<button
 								type="button"
 								class="set-cell item-cell"
-								class:empty={member.item === null}
-								class:illegal={member.item?.illegal != null}
+								class:empty={card.item.state === "empty"}
+								class:illegal={card.item.state === "flagged"}
 								aria-expanded={isPickerFor("item", team, member)}
-								title={itemTitle(member, team)}
-								aria-label={`Held item: ${itemTitle(member, team)}`}
+								title={card.item.title}
+								aria-label={`Held item: ${card.item.title}`}
 								onclick={() => openItemPicker(team, member)}
 							><span class="cell-label">Item</span>{#if member.item?.known}<ItemImage
 										name={member.item.known.name}
 										size={16}
 										reserve={false}
 										load={loadItemImage}
-									/>{/if}<span class="cell-value">{member.item ? itemText(member.item) : "Choose"}</span></button>
+									/>{/if}<span class="cell-value">{card.item.text}</span></button>
 						{/if}
 						{#if stats && !statsInHead}<div class="set-stats"><TeamMemberStats {stats} /></div>{/if}
 						</div>
 						{/if}
 						<div class="move-slots" role="group" aria-label="Moves">
-							{#each member.moves as move, i (i)}
+							{#each card.moves as { move, title, pending, flagged, category }, i (i)}
 								<button
 									type="button"
 									class="set-cell move-cell"
-									class:pending={move.status === "loading" || move.status === "failed"}
-									class:illegal={move.illegal || move.status === "unknown"}
-									title={moveTitle(move, member, team)}
-									aria-label={moveTitle(move, member, team)}
-									onclick={(e) => openMoveMenu(e.currentTarget, team, member, move)}
+									class:pending
+									class:illegal={flagged}
+									{title}
+									aria-label={title}
+									onclick={(e) => openMoveMenu(e.currentTarget, team, member, move, card.canPickMoves)}
 								><!-- One line: the type in its own solid colour (as a tint of
 									the button, Electric, Rock and Ground read as one olive),
 									the name, the category. Both are icons whatever the
@@ -939,10 +871,10 @@
 									name; the button's title spells them out. -->
 									{#if move.shown}<TypeBadge type={move.shown.type} useIcon compact />{/if}
 									<span class="cell-value">{move.label}</span>
-									{#if move.shown && showsCategory(team)}<CategoryBadge category={move.shown.category} useIcon compact />{/if}
+									{#if category}<CategoryBadge {category} useIcon compact />{/if}
 								</button>
 							{/each}
-							{#each emptySlots(team, member) as i (i)}
+							{#each Array.from({ length: card.emptyMoveSlots }, (_, i) => i) as i (i)}
 								<button
 									type="button"
 									class="set-cell move-cell empty"
@@ -969,7 +901,7 @@
 					</li>
 					{#if pickerAfter === member.slot}{@render pickerRow(team)}{/if}
 				{/each}
-				{#each Array.from({ length: Math.max(0, freePlaces) }, (_, i) => i) as i (i)}
+				{#each Array.from({ length: freePlaces }, (_, i) => i) as i (i)}
 					<li class="free-place">
 						{#if i === 0}
 							<button type="button" class="free-place-add" onclick={focusQuickAdd}>
@@ -1081,7 +1013,7 @@ member's own chip already says it; it can still be chosen. -->
 {#snippet evolutionStripView(team: TeamNote, member: TeamMemberState, strip: EvolutionStrip)}
 	<TeamEvolutionStrip
 		{strip}
-		titleOf={(stage) => stageTitle(stage, team)}
+		titleOf={(stage) => stageTitle(stage, team.generation)}
 		onPick={(stage) => replaceWith(team, member, stage)}
 		onMore={(anchor, stages) => openBranches(anchor, team, member, stages)}
 	/>

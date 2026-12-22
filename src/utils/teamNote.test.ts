@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	appendTeamMember,
 	describeTeamWarning,
+	hasAbilities,
 	newTeamPath,
 	startTeam,
 	teamFolderPath,
@@ -715,6 +716,12 @@ describe("an ability on a team whose generation has none", () => {
 		expect(warnings(team)).toEqual(["gengar's ability levitate is ignored: Gen 2 has no abilities"]);
 		expect(warnings(read({ ...fm, generation: 3 }))).toEqual([]);
 		expect(warnings(read({ ...fm, generation: undefined }))).toEqual([]);
+	});
+});
+
+describe("hasAbilities", () => {
+	it("is true from Gen 3, and false without a generation", () => {
+		expect([null, 2, 3, 9].map(hasAbilities)).toEqual([false, false, true, true]);
 	});
 });
 

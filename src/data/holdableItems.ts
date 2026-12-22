@@ -18,6 +18,11 @@ export const HOLDABLE_ITEMS: Readonly<HoldableItemTable> = itemsData as unknown 
 // is kept, warned about and ignored, and the item chip is hidden.
 export const HELD_ITEMS_FROM_GEN = 2;
 
+// Whether a team of `generation` has held items; false without one.
+export function hasHeldItems(generation: number | null): boolean {
+	return generation !== null && generation >= HELD_ITEMS_FROM_GEN;
+}
+
 export interface HoldableItem {
 	// The PokeAPI item name, as a team note stores it.
 	name: string;
@@ -62,7 +67,7 @@ export function findHoldableItem(written: string): HoldableItem | null {
 
 // Every item that exists in `generation`, by English name; none before Gen 2.
 export function holdableItemsIn(generation: number): HoldableItem[] {
-	if (generation < HELD_ITEMS_FROM_GEN) return [];
+	if (!hasHeldItems(generation)) return [];
 	return Object.entries(HOLDABLE_ITEMS)
 		.filter(([, [first]]) => first <= generation)
 		.map(([name, entry]) => entryOf(name, entry))

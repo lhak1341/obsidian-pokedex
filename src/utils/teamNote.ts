@@ -1,5 +1,5 @@
 import { GENERATIONS, MOVE_VERSION_TABS_BY_GEN } from "../data/constants";
-import { HELD_ITEMS_FROM_GEN } from "../data/holdableItems";
+import { hasHeldItems } from "../data/holdableItems";
 import { moveKey } from "../data/moveNames";
 import { writtenSlug } from "../data/nameTable";
 
@@ -76,7 +76,12 @@ export interface TeamFile {
 
 // The first generation with abilities: an ability on an earlier team's
 // member is kept, warned about and ignored.
-export const ABILITIES_FROM_GEN = 3;
+const ABILITIES_FROM_GEN = 3;
+
+// Whether a team of `generation` has abilities; false without one.
+export function hasAbilities(generation: number | null): boolean {
+	return generation !== null && generation >= ABILITIES_FROM_GEN;
+}
 
 const GENERATION_IDS: ReadonlySet<number> = new Set(GENERATIONS.map((g) => g.id));
 
@@ -204,12 +209,12 @@ export function readTeamNote(file: TeamFile, frontmatter: unknown): TeamNote | n
 	} else if (fm.members !== undefined && fm.members !== null) {
 		warnings.push({ kind: "members-not-a-list" });
 	}
-	if (generation !== null && generation < ABILITIES_FROM_GEN) {
+	if (generation !== null && !hasAbilities(generation)) {
 		for (const m of members) {
 			if (m.ability !== null) warnings.push({ kind: "ability-ignored", name: m.name, ability: m.ability, generation });
 		}
 	}
-	if (generation !== null && generation < HELD_ITEMS_FROM_GEN) {
+	if (generation !== null && !hasHeldItems(generation)) {
 		for (const m of members) {
 			if (m.item !== null) warnings.push({ kind: "item-ignored", name: m.name, item: m.item, generation });
 		}

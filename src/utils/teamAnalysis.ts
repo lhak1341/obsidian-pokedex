@@ -3,7 +3,7 @@ import { knownGeneration, POKEMON_NAMES } from "../data/pokemonNames";
 import { type AbilityName, closestAbility, findAbility } from "../data/abilityNames";
 import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbilities";
 import { type TypeChartUse, typeChartUse } from "../data/fixedDamageMoves";
-import { findHoldableItem, HELD_ITEMS_FROM_GEN, type HoldableItem } from "../data/holdableItems";
+import { findHoldableItem, hasHeldItems, type HoldableItem } from "../data/holdableItems";
 import { closestMove, findMove, moveKey, type MoveName } from "../data/moveNames";
 import { averageHits } from "../data/multiHitMoves";
 import type { AbilityEntry, MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
@@ -11,7 +11,7 @@ import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeCha
 import { matchesGenerations } from "./filterPokemon";
 import { type MoveForGame, resolveMoveForGame } from "./moveForGame";
 import { formatItemName } from "./pokemonDisplay";
-import { ABILITIES_FROM_GEN, isTeamGame, teamGame, type TeamNote } from "./teamNote";
+import { hasAbilities, isTeamGame, teamGame, type TeamNote } from "./teamNote";
 import { type RosterMember, type RowsByPokemonName, teamRoster } from "./teamRoster";
 import { closestName } from "./typoMatch";
 
@@ -392,7 +392,7 @@ function memberMoves(member: RosterMember, generation: number | null, game: stri
 
 // The member's ability and the picker's list, at the team's generation.
 function memberAbility(member: RosterMember, generation: number | null): Pick<TeamMemberState, "ability" | "abilityOptions"> {
-	if (generation === null || generation < ABILITIES_FROM_GEN) return { ability: null, abilityOptions: [] };
+	if (!hasAbilities(generation)) return { ability: null, abilityOptions: [] };
 	const abilityOptions = member.abilities ?? [];
 	const names = [...new Set(abilityOptions.map((a) => a.name))];
 	if (member.abilityName !== null) {
@@ -418,7 +418,7 @@ function abilityAsRead(name: string): Pick<MemberAbility, "name" | "known" | "ke
 
 // Needs no row: the items table answers offline.
 function memberItem(member: RosterMember, generation: number | null): MemberItem | null {
-	if (member.itemName === null || generation === null || generation < HELD_ITEMS_FROM_GEN) return null;
+	if (member.itemName === null || generation === null || !hasHeldItems(generation)) return null;
 	const known = findHoldableItem(member.itemName);
 	const illegal = known === null ? "unknown" : known.generation > generation ? "later-generation" : null;
 	return { name: member.itemName, known, illegal };

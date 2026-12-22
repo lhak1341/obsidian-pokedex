@@ -1,4 +1,5 @@
 import type { EvolutionNode, PokedexTableRow } from "../data/types";
+import { pokemonNameText } from "./pokemonDisplay";
 
 // The evolution-line strip on a Team member's roster card (CONTEXT.md "Team
 // member"): the stages to draw, the member's own ringed, and the branches a
@@ -25,6 +26,14 @@ export interface StripStage {
 	// Introduced after the team's generation: marked "not in Gen N", still
 	// choosable. False when the team has no generation or the row isn't loaded.
 	laterGeneration: boolean;
+}
+
+// The stage's name as text no CSS capitalizes (its title, a "+N" menu item),
+// and why it is dashed or can't be chosen.
+export function stageTitle(stage: StripStage, generation: number | null): string {
+	const name = pokemonNameText(stage);
+	if (stage.laterGeneration) return `${name} · not in Gen ${generation ?? ""}`;
+	return stage.pokemonName === null ? `${name} · not loaded` : name;
 }
 
 export interface EvolutionStrip {

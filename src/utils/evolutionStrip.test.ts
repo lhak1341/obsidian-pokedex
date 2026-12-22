@@ -8,7 +8,7 @@ import {
 	type SpeciesVariety,
 } from "../data/normalize";
 import type { PokedexTableRow, RawEvolutionChain, RawEvolutionChainLink } from "../data/types";
-import { evolutionStrip, preEvolutions, shownBranchCount, type StripStage } from "./evolutionStrip";
+import { evolutionStrip, preEvolutions, shownBranchCount, stageTitle, type StripStage } from "./evolutionStrip";
 import { formatPokemonDisplayName } from "./pokemonDisplay";
 
 // The chain a member's strip is drawn from, made the way the repository's
@@ -130,6 +130,21 @@ describe("evolutionStrip", () => {
 		expect(magnezone?.name).toBe("magnezone");
 		expect(magnezone?.pokemonName).toBeNull();
 		expect(magnezone?.laterGeneration).toBe(false);
+	});
+});
+
+describe("stageTitle", () => {
+	const titles = async (teamGeneration: number | null, rows?: readonly PokedexTableRow[]) =>
+		(await stripFor("magnemite", row("magneton"), teamGeneration, rows))?.stages.map((s) => stageTitle(s, teamGeneration));
+
+	it("names a stage, and says when the team's generation doesn't have it", async () => {
+		expect(await titles(1)).toEqual(["Magnemite", "Magneton", "Magnezone · not in Gen 1"]);
+		expect(await titles(null)).toEqual(["Magnemite", "Magneton", "Magnezone"]);
+	});
+
+	it("says when no row is loaded for it", async () => {
+		const loaded = ROWS.filter((r) => r.pokemonName !== "magnemite");
+		expect(await titles(4, loaded)).toEqual(["Magnemite · not loaded", "Magneton", "Magnezone"]);
 	});
 });
 
