@@ -5,7 +5,7 @@ import type { MoveDetail, MoveEntry } from "../data/types";
 import { analyseTeam } from "./teamAnalysis";
 import { type MemberCard, memberCard } from "./teamMemberCard";
 import type { TeamMember } from "./teamNote";
-import { indexRowsByPokemonName } from "./teamRoster";
+import { indexRowsByPokemonName, teamRoster } from "./teamRoster";
 
 // Every member here comes out of analyseTeam, never written by hand, so no
 // card is tested in a state the analysis can't produce.
@@ -35,16 +35,13 @@ interface Setup extends Partial<TeamMember> {
 }
 
 function card(name: string, { generation = 4, enabled = GENERATIONS.map((g) => g.id), loading = false, learnset, ...set }: Setup = {}): MemberCard {
-	const view = analyseTeam(
-		{ members: [{ name, ability: null, item: null, moves: [], ...set }], generation, game: null },
-		{
-			rows: ROWS,
-			enabledGenerations: enabled,
-			moveDetails: MOVES,
-			learnsets: new Map(learnset ? [[name, learnset]] : []),
-			preEvolutionLearnsets: new Map(),
-		},
-	);
+	const note = { members: [{ name, ability: null, item: null, moves: [], ...set }], generation, game: null };
+	const view = analyseTeam(note, teamRoster(note, ROWS), {
+		enabledGenerations: enabled,
+		moveDetails: MOVES,
+		learnsets: new Map(learnset ? [[name, learnset]] : []),
+		preEvolutionLearnsets: new Map(),
+	});
 	const member = view.members[0];
 	if (!member) throw new Error("no member");
 	return memberCard(member, { generation, gameLabel: "D/P", loading });

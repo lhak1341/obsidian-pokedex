@@ -128,14 +128,18 @@
 	);
 	let loaded = $state.raw<TeamLoadSnapshot>(loads.snapshot());
 	onDestroy(() => loads.cancel());
-	// The roster before any learnset is read (rows and names only), so the
-	// learnsets below don't depend on the analysis they feed.
-	const roster0 = $derived(open ? teamRoster(open.team, rowsByName) : []);
-	const lineLearnsetMaps = $derived(lineLearnsets(roster0.map((m) => m.row), loaded));
+	// One way: the note's roster (rows and names only) says what to load, and the
+	// analysis reads that roster and what has loaded, never the other way.
+	const noteRoster = $derived(open ? teamRoster(open.team, rowsByName) : []);
+	// Untracked, so the effect follows the roster only.
+	$effect(() => {
+		const members = noteRoster;
+		untrack(() => loads.setRoster(members));
+	});
+	const lineLearnsetMaps = $derived(lineLearnsets(noteRoster.map((m) => m.row), loaded));
 	const teamView = $derived(
 		open
-			? analyseTeam(open.team, {
-					rows: rowsByName,
+			? analyseTeam(open.team, noteRoster, {
 					enabledGenerations,
 					moveDetails: loaded.moveDetails,
 					learnsets: lineLearnsetMaps.own,
@@ -143,12 +147,8 @@
 				})
 			: null,
 	);
+	// The same members with what the analysis says of each: what the cards draw.
 	const roster = $derived(teamView?.members ?? []);
-	// Untracked, so the effect follows the roster only.
-	$effect(() => {
-		const members = roster;
-		untrack(() => loads.setRoster(members));
-	});
 	// The open team's game, as the warnings row and the card titles name it.
 	const openGameLabel = $derived(open ? gameLabel(open.team, teamView?.game ?? null) : "");
 	// The warnings row's lines and what its one Retry asks for again

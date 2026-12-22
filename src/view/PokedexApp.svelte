@@ -2,7 +2,7 @@
 	import { Notice, Platform } from "obsidian";
 	import { onDestroy, onMount, setContext, tick, untrack } from "svelte";
 	import type { PokedexRepository } from "../data/PokedexRepository";
-	import type { LocalPreferenceValues, ViewSettings } from "../data/types";
+	import type { LocalPreferenceValues, PokedexTableRow, ViewSettings } from "../data/types";
 	import type { BrowseLayout } from "../utils/browseLayout";
 	import type { CardSize } from "../utils/cardView";
 	import { paneWidth } from "../utils/paneWidth";
@@ -257,26 +257,33 @@
 
 	// The Team items of the Pokémon menu (favoriteMenu.ts): browse's long-press
 	// menu and the detail screen's team button. The teams are read when a menu
-	// opens, so one made a moment ago is listed. Unscoped rows: a member is
-	// stored by its PokeAPI name, whatever the Active Gen.
+	// opens, so one made a moment ago is listed. They take the Pokémon, not an id
+	// to look up in the rows: the detail screen can show one with no browse row
+	// (an evolution card's, or the open one's, whose generation is off), and it
+	// joins a team all the same (CONTEXT.md "Team member").
+	type MenuPokemon = Pick<PokedexTableRow, "id" | "name" | "formLabel" | "pokemonName">;
 	const rowsById = $derived(new Map(view.rows.map((row) => [row.id, row])));
 	const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-	function teamItems(id: number): MenuItemSpec[] {
+	// Browse's menu, by id: every Pokémon it lists has a row.
+	function browseTeamItems(id: number): MenuItemSpec[] {
 		const row = rowsById.get(id);
-		if (!row) return [];
+		return row ? teamItems(row) : [];
+	}
+
+	function teamItems(pokemon: MenuPokemon): MenuItemSpec[] {
 		// Menu titles and Notices are plain text: no capitalize CSS reaches them.
-		const label = pokemonNameText(row);
+		const label = pokemonNameText(pokemon);
 		return teamMenuItems(labelTeams(teams.list()), label, {
 			onAdd: (path, teamLabel) => {
-				teams.edit(path, (frontmatter) => appendTeamMember(frontmatter, row.pokemonName)).then(
+				teams.edit(path, (frontmatter) => appendTeamMember(frontmatter, pokemon.pokemonName)).then(
 					() => new Notice(`Added ${label} to ${teamLabel}.`),
 					(error: unknown) => new Notice(`Couldn't add ${label}: ${errorText(error)}`),
 				);
 			},
 			// At the Active Gen, which the team then keeps (CONTEXT.md "Team").
 			onNewTeam: () => {
-				teams.createTeam(settings.teamFolder, settings.activeGen, row.pokemonName).then(
+				teams.createTeam(settings.teamFolder, settings.activeGen, pokemon.pokemonName).then(
 					(path) => new Notice(`Created ${teamNameFromPath(path)} with ${label}.`),
 					(error: unknown) => new Notice(`Couldn't create a team: ${errorText(error)}`),
 				);
@@ -284,16 +291,15 @@
 		});
 	}
 
-	const pokemonMenuDeps: FavoriteMenuDeps = {
-		isFavorite: (id) => favoriteIds.has(id),
-		onToggle: (id) => toggleFavorite(id),
-		moreItems: (id) => teamItems(id),
-	};
-
 	// The detail screen's team button: the same menu, under the button.
-	function openTeamMenu(id: number, anchor: HTMLElement) {
+	function openTeamMenu(pokemon: MenuPokemon, anchor: HTMLElement) {
 		const rect = anchor.getBoundingClientRect();
-		openPokemonMenu(id, { at: "press", x: rect.left, y: rect.bottom, doc: anchor.ownerDocument }, pokemonMenuDeps);
+		const deps: FavoriteMenuDeps = {
+			isFavorite: (id) => favoriteIds.has(id),
+			onToggle: toggleFavorite,
+			moreItems: () => teamItems(pokemon),
+		};
+		openPokemonMenu(pokemon.id, { at: "press", x: rect.left, y: rect.bottom, doc: anchor.ownerDocument }, deps);
 	}
 </script>
 
@@ -348,7 +354,7 @@
 				onToggleFavorite={toggleFavorite}
 				onSelect={openDetail}
 				onOpenTeams={openTeams}
-				moreMenuItems={teamItems}
+				moreMenuItems={browseTeamItems}
 			/>
 		</div>
 		{#if screen === "detail" && selectedId !== null}

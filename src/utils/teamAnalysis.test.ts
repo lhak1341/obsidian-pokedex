@@ -7,7 +7,7 @@ import type { MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
 import { scopeRowsToActiveGen } from "./activeGenScope";
 import { analyseTeam, formatMultiplier, TEAM_ANALYSIS_FOOTNOTE, type TeamData } from "./teamAnalysis";
 import type { TeamMember } from "./teamNote";
-import { indexRowsByPokemonName } from "./teamRoster";
+import { indexRowsByPokemonName, teamRoster } from "./teamRoster";
 
 // Rows as the browse load stores them: every generation's typing, dated the
 // way PokeAPI dates it (past_types' generation is the last one it applied).
@@ -94,17 +94,15 @@ const analyse = (
 	from: readonly PokedexTableRow[] = rows,
 	enabledGenerations: readonly number[] = ALL_GENERATIONS,
 	extra: Partial<Pick<TeamData, "moveDetails" | "learnsets" | "preEvolutionLearnsets">> & { game?: string | null } = {},
-) =>
-	analyseTeam(
-		{ members: members.map((m) => (typeof m === "string" ? member(m) : m)), generation, game: extra.game ?? null },
-		{
-			rows: indexRowsByPokemonName(from),
-			enabledGenerations,
-			moveDetails: extra.moveDetails ?? new Map(),
-			learnsets: extra.learnsets ?? new Map(),
-			preEvolutionLearnsets: extra.preEvolutionLearnsets ?? new Map(),
-		},
-	);
+) => {
+	const team = { members: members.map((m) => (typeof m === "string" ? member(m) : m)), generation, game: extra.game ?? null };
+	return analyseTeam(team, teamRoster(team, indexRowsByPokemonName(from)), {
+		enabledGenerations,
+		moveDetails: extra.moveDetails ?? new Map(),
+		learnsets: extra.learnsets ?? new Map(),
+		preEvolutionLearnsets: extra.preEvolutionLearnsets ?? new Map(),
+	});
+};
 
 // One member's multiplier against an attacking type, from the defence table.
 function defence(members: (string | TeamMember)[], generation: number, attacking: string, slot = 0): number | null {
@@ -587,12 +585,13 @@ describe("analyseTeam: moves", () => {
 describe("analyseTeam: never Active Gen", () => {
 	it("gives the same result whatever generation browse has scoped the rows to", () => {
 		const team = { members: ["clefairy", "magnemite", "rattata-alola"].map((name) => member(name)), generation: 5, game: null };
-		const data = () => ({ rows: indexRowsByPokemonName(rows), enabledGenerations: ALL_GENERATIONS, moveDetails: new Map(), learnsets: new Map(), preEvolutionLearnsets: new Map() });
-		const before = analyseTeam(team, data());
+		const data = { enabledGenerations: ALL_GENERATIONS, moveDetails: new Map(), learnsets: new Map(), preEvolutionLearnsets: new Map() };
+		const read = () => analyseTeam(team, teamRoster(team, indexRowsByPokemonName(rows)), data);
+		const before = read();
 		for (const activeGen of [1, 6, 9]) {
 			// Browse scopes the same row objects to its Active Gen (a memo per row).
 			scopeRowsToActiveGen(rows, activeGen);
-			expect(analyseTeam(team, data())).toEqual(before);
+			expect(read()).toEqual(before);
 		}
 		// Clefairy stays Normal on this Gen 5 team.
 		expect(before.members[0]?.types).toEqual(["normal"]);

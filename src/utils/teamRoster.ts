@@ -12,8 +12,9 @@ import { resolveDatedTypes } from "./typing";
 // generation scopes them. A member hands on a TeamRow, which has no `*AllGens`
 // field, so a Team reader can't resolve one at another generation; it reads
 // `types`, `stats` and `abilities` instead. Not through scopeToActiveGen,
-// whose per-row memo keeps one generation (src/view/CLAUDE.md). A team with no
-// valid generation gets none of the three, rather than values guessed.
+// whose per-row memo keeps one generation: a Team through it would rescope and
+// redraw all of browse. A team with no valid generation gets none of the
+// three, rather than values guessed.
 
 export interface RosterMember {
 	// 0-based place in the team's members, duplicates each in their own.

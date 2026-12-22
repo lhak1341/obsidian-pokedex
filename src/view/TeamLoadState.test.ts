@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { makeRow } from "../data/__fixtures__/rows";
 import type { EvolutionNode, MoveDetail, MoveEntry } from "../data/types";
-import type { MemberMove } from "../utils/teamAnalysis";
+import { analyseTeam } from "../utils/teamAnalysis";
+import { indexRowsByPokemonName, teamRoster } from "../utils/teamRoster";
+import { warningsRow } from "../utils/teamWarningsRow";
 import { lineLearnsets, pickerLearnsets, TeamLoadState, type TeamLoadMember } from "./TeamLoadState";
 
 // Each loader call waits until the test answers it, so a test says what
@@ -53,12 +56,8 @@ const DITTO_LINE = node(132);
 const detail = (type: string): MoveDetail => ({ type, category: "special", power: 90, accuracy: 100, pp: 15, pastValues: [], description: null });
 const entry = (name: string, versionGroup = "emerald"): MoveEntry => ({ name, levelLearnedAt: 1, learnMethod: "level-up", versionGroup });
 
-function member(id: number, moves: [key: string, status?: MemberMove["status"]][] = []): TeamLoadMember {
-	return {
-		row: { id },
-		moveNames: moves.map(([key]) => key),
-		moves: moves.map(([key, status = "loading"]) => ({ key, status })),
-	};
+function member(id: number, moveNames: string[] = []): TeamLoadMember {
+	return { row: { id }, moveNames };
 }
 
 function setup() {
@@ -83,9 +82,9 @@ function setup() {
 }
 
 describe("TeamLoadState: moves", () => {
-	it("asks for each known move once, by its key, and never for an unknown one", async () => {
+	it("asks for each known move once, by its matched name whatever its spelling, and never for an unknown one", async () => {
 		const { loads, moves } = setup();
-		const roster = [member(25, [["thunderbolt"], ["thunder-bolt-typo", "unknown"]]), member(26, [["thunderbolt"]])];
+		const roster = [member(25, ["thunderbolt", "thunderbolx"]), member(26, ["thunder-bolt"])];
 		loads.setRoster(roster);
 		loads.setRoster(roster);
 		expect(moves.asked).toEqual(["thunderbolt"]);
@@ -99,14 +98,14 @@ describe("TeamLoadState: moves", () => {
 
 	it("keeps a failed move as null, and Retry asks again only for a failed move still on the roster", async () => {
 		const { loads, moves } = setup();
-		loads.setRoster([member(25, [["thunderbolt"], ["surf"]]), member(26, [["tackle"]])]);
+		loads.setRoster([member(25, ["thunderbolt", "surf"]), member(26, ["tackle"])]);
 		moves.fail("thunderbolt");
 		moves.fail("tackle");
 		moves.answer("surf", detail("water"));
 		await settle();
 		expect(loads.snapshot().moveDetails.get("thunderbolt")).toBeNull();
 
-		loads.setRoster([member(25, [["thunderbolt"], ["surf"]])]);
+		loads.setRoster([member(25, ["thunderbolt", "surf"])]);
 		loads.retry();
 		expect(moves.asked).toEqual(["thunderbolt", "surf", "tackle", "thunderbolt"]);
 		// Asked again: loading, so no longer failed.
@@ -118,7 +117,7 @@ describe("TeamLoadState: moves", () => {
 describe("TeamLoadState: learnsets", () => {
 	it("asks for a member's learnset only when it has moves, and its pre-evolutions' once its line lands", async () => {
 		const { loads, chains, learnsets } = setup();
-		loads.setRoster([member(26, [["thunderbolt"]]), member(132)]);
+		loads.setRoster([member(26, ["thunderbolt"]), member(132)]);
 		expect(learnsets.asked).toEqual([26]);
 		expect(chains.asked).toEqual([26, 132]);
 
@@ -129,7 +128,7 @@ describe("TeamLoadState: learnsets", () => {
 
 	it("keeps a failed learnset failed through Retry; an opened picker asks again for the line's failed ones only", async () => {
 		const { loads, chains, learnsets } = setup();
-		loads.setRoster([member(26, [["thunderbolt"]])]);
+		loads.setRoster([member(26, ["thunderbolt"])]);
 		chains.answer(26, PIKACHU_LINE);
 		await settle();
 		learnsets.answer(26, [entry("thunderbolt")]);
@@ -139,7 +138,7 @@ describe("TeamLoadState: learnsets", () => {
 		expect([...loads.snapshot().failedLearnsets]).toEqual([172]);
 
 		loads.retry();
-		loads.setRoster([member(26, [["thunderbolt"]])]);
+		loads.setRoster([member(26, ["thunderbolt"])]);
 		expect(learnsets.asked).toEqual([26, 172, 25]);
 
 		loads.openPicker(26);
@@ -150,7 +149,7 @@ describe("TeamLoadState: learnsets", () => {
 	it("counts a member's learnset for the analysis only once every pre-evolution's has loaded", async () => {
 		const { loads, chains, learnsets } = setup();
 		const rows = [{ id: 26, pokemonName: "raichu" }, null];
-		loads.setRoster([member(26, [["thunderbolt"]])]);
+		loads.setRoster([member(26, ["thunderbolt"])]);
 		learnsets.answer(26, [entry("thunderbolt")]);
 		await settle();
 		// No line yet: its pre-evolutions aren't known.
@@ -208,7 +207,7 @@ describe("TeamLoadState: evolution lines", () => {
 describe("TeamLoadState: the move picker", () => {
 	async function withLine() {
 		const s = setup();
-		s.loads.setRoster([member(26, [["thunderbolt"]])]);
+		s.loads.setRoster([member(26, ["thunderbolt"])]);
 		s.chains.answer(26, PIKACHU_LINE);
 		await settle();
 		return s;
@@ -264,7 +263,7 @@ describe("TeamLoadState: the move picker", () => {
 describe("TeamLoadState: updates", () => {
 	it("hands a new map on every answer, and nothing after cancel()", async () => {
 		const { loads, moves, updates } = setup();
-		loads.setRoster([member(25, [["thunderbolt"], ["surf"]])]);
+		loads.setRoster([member(25, ["thunderbolt", "surf"])]);
 		const before = loads.snapshot().moveDetails;
 		moves.answer("thunderbolt", detail("electric"));
 		await settle();
@@ -278,5 +277,48 @@ describe("TeamLoadState: updates", () => {
 		await settle();
 		expect(updates()).toBe(counted);
 		expect(loads.snapshot().moveDetails.has("surf")).toBe(false);
+	});
+});
+
+// The Team screen's own steps, in its order: the note's roster to the loads,
+// what loaded to the analysis, and both to the warnings row.
+describe("TeamLoadState: load through to the warnings row", () => {
+	it("flags a move only once the whole line loaded, names what failed, and clears it after Retry", async () => {
+		const { loads, chains, learnsets, moves } = setup();
+		const team = { members: [{ name: "raichu", ability: null, item: null, moves: ["thunderbolt", "charm", "surf"] }], generation: 3, game: "emerald" };
+		const roster = teamRoster(team, indexRowsByPokemonName([makeRow({ id: 26, name: "raichu", pokemonName: "raichu", types: ["electric"] })]));
+		const warnings = () => {
+			const loaded = loads.snapshot();
+			const lines = lineLearnsets(roster.map((m) => m.row), loaded);
+			const view = analyseTeam(team, roster, {
+				enabledGenerations: [],
+				moveDetails: loaded.moveDetails,
+				learnsets: lines.own,
+				preEvolutionLearnsets: lines.earlier,
+			});
+			const row = warningsRow({ note: { warnings: [], generation: 3 }, view, failedChainIds: loaded.failedChains, loading: false, gameLabel: "Emerald" });
+			return { texts: row.lines.map((l) => l.text), retryCount: row.retryCount };
+		};
+		loads.setRoster(roster);
+		moves.fail("thunderbolt");
+		moves.answer("charm", detail("normal"));
+		moves.answer("surf", detail("water"));
+		learnsets.answer(26, [entry("thunderbolt")]);
+		chains.answer(26, null);
+		await settle();
+		// The line failed, so nothing is flagged as a move Raichu can't learn.
+		const failed = warnings();
+		expect(failed.retryCount).toBe(2);
+		expect(failed.texts.some((text) => text.includes("can't learn"))).toBe(false);
+		expect(failed.texts.includes("Raichu's evolution line couldn't load")).toBe(true);
+
+		loads.retry();
+		moves.answer("thunderbolt", detail("electric"));
+		chains.answer(26, PIKACHU_LINE);
+		await settle();
+		learnsets.answer(172, [entry("charm")]);
+		learnsets.answer(25, []);
+		await settle();
+		expect(warnings()).toEqual({ texts: ["Raichu can't learn Surf in Emerald"], retryCount: 0 });
 	});
 });

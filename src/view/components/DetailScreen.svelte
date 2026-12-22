@@ -62,7 +62,8 @@
 		isFavorite: boolean;
 		onToggleFavorite: (id: number) => void;
 		// The team button: opens the Pokémon menu (Team items included) under it.
-		onTeamMenu: (id: number, anchor: HTMLElement) => void;
+		// Handed the entry's own names, since it may have no browse row.
+		onTeamMenu: (pokemon: Pick<PokedexTableRow, "id" | "name" | "formLabel" | "pokemonName">, anchor: HTMLElement) => void;
 		onBack: () => void;
 		onSelect: (id: number) => void;
 	} = $props();
@@ -426,7 +427,7 @@
 								type="button"
 								class="team-menu-button"
 								aria-label="Add to a team"
-								onclick={(e) => onTeamMenu(entry.id, e.currentTarget)}
+								onclick={(e) => onTeamMenu(entry, e.currentTarget)}
 							>
 								<Icon name="users" size={16} strokeWidth={2.25} />
 							</button>

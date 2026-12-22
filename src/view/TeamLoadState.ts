@@ -1,6 +1,6 @@
+import { findMove } from "../data/moveNames";
 import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
 import { preEvolutions } from "../utils/evolutionStrip";
-import type { MemberMove } from "../utils/teamAnalysis";
 
 // Owns what the Team screen loads beside the browse rows: each move's
 // details, each learnset (a member's and its pre-evolutions', CONTEXT.md
@@ -29,11 +29,12 @@ export interface TeamLoaders {
 	loadMoveDetails: (names: string[], onResult: (name: string, detail: MoveDetail) => void) => Promise<void>;
 }
 
-// What the loads need of a roster member (TeamMemberState fits).
+// What the loads need of a roster member (RosterMember fits): nothing the
+// analysis works out, since the analysis reads what these loads bring.
 export interface TeamLoadMember {
 	row: Pick<PokedexTableRow, "id"> | null;
+	// As the note has them, in any spelling of a real move.
 	moveNames: readonly string[];
-	moves: readonly Pick<MemberMove, "status" | "key">[];
 }
 
 export interface TeamLoadSnapshot {
@@ -96,7 +97,7 @@ export class TeamLoadState {
 		this.cancelled = true;
 	}
 
-	// The open team's members, as the analysis reads them. Asks for:
+	// The open team's members (teamRoster). Asks for:
 	// - every move's details by its matched name, except an unknown move (never
 	//   asked for, so it never fails or joins Retry);
 	// - the learnsets of each member with moves, and its pre-evolutions' once
@@ -144,7 +145,7 @@ export class TeamLoadState {
 	}
 
 	private wantedMoves(): string[] {
-		return this.roster.flatMap((m) => m.moves.flatMap((move) => (move.status === "unknown" ? [] : [move.key])));
+		return this.roster.flatMap((m) => m.moveNames.flatMap((name) => findMove(name)?.name ?? []));
 	}
 
 	private preEvolutionIds(rowId: number): number[] {

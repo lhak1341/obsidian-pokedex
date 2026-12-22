@@ -12,7 +12,7 @@ import { matchesGenerations } from "./filterPokemon";
 import { type MoveForGame, resolveMoveForGame } from "./moveForGame";
 import { formatItemName } from "./pokemonDisplay";
 import { hasAbilities, isTeamGame, teamGame, type TeamNote } from "./teamNote";
-import { type RosterMember, type RowsByPokemonName, teamRoster } from "./teamRoster";
+import type { RosterMember } from "./teamRoster";
 import { closestName } from "./typoMatch";
 
 // The Team analysis (CONTEXT.md): what the Team screen draws below the
@@ -143,10 +143,9 @@ export interface TeamMemberState extends RosterMember {
 	memberGeneration: number | null;
 }
 
-// What the data layer has for a team: the loaded browse rows, unscoped, and
-// the enabled generations (none means all, as matchesGenerations reads it).
+// What the data layer has for a team beside its roster (teamRoster).
 export interface TeamData {
-	rows: RowsByPokemonName;
+	// None means all, as matchesGenerations reads it.
 	enabledGenerations: readonly number[];
 	// Each move's cached details by PokeAPI name: null when its load failed,
 	// missing while it loads.
@@ -469,9 +468,11 @@ export function stabAttacks(types: readonly string[]): Attack[] {
 
 export const isDamaging = (move: MemberMove) => move.shown !== null && move.shown.category !== "status";
 
-export function analyseTeam(team: Pick<TeamNote, "members" | "generation" | "game">, data: TeamData): TeamView {
+// `roster` is teamRoster's for this same team. The caller builds it, since what
+// the analysis reads (TeamLoadState's loads) is asked for from it first.
+export function analyseTeam(team: Pick<TeamNote, "generation" | "game">, roster: readonly RosterMember[], data: TeamData): TeamView {
 	const game = teamGame(team);
-	const members = teamRoster(team, data.rows).map((m) => memberState(m, team.generation, game, data));
+	const members = roster.map((m) => memberState(m, team.generation, game, data));
 	const failedMoves = members.flatMap((m) => m.moves.flatMap((move) => (move.status === "failed" ? [{ slot: m.slot, move: move.key, label: move.label }] : [])));
 	const unknownMoves = members.flatMap((m) =>
 		m.moves.flatMap((move) => (move.status === "unknown" ? [{ slot: m.slot, move: move.name, label: move.label, suggestion: move.suggestion }] : [])),
