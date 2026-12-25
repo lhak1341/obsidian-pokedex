@@ -13,6 +13,20 @@ describe("memoizeByCachePath", () => {
 		expect(compute).toHaveBeenCalledTimes(1);
 	});
 
+	// Sprite.svelte's first frame: a sprite measured before shows at once.
+	it("answers a settled result at once by path, null included, and undefined until then", async () => {
+		const measure = memoizeByCachePath(async (url: string) => (url === "blob:empty" ? null : url.length));
+
+		const pending = measure("images/6-sprite.png", "blob:a");
+		expect(measure.held("images/6-sprite.png")).toBeUndefined();
+		await pending;
+		await measure("images/7-sprite.png", "blob:empty");
+
+		expect(measure.held("images/6-sprite.png")).toBe(6);
+		expect(measure.held("images/7-sprite.png")).toBeNull();
+		expect(measure.held("images/9-sprite.png")).toBeUndefined();
+	});
+
 	it("forgets a failed computation, so the next URL for that path is tried", async () => {
 		const compute = vi.fn(async (url: string) => {
 			if (url === "blob:revoked") throw new Error("decode failed");

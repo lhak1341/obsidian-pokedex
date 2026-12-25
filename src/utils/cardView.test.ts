@@ -187,6 +187,10 @@ describe("fitSprite", () => {
 		// Room is 156 less 8: 148px for 90px of content, so 2× (180px) does not fit.
 		expect(fitSprite(big, 156, 2).scale).toBeCloseTo(148 / 90);
 	});
+
+	it("centres the whole canvas at the zoom when nothing opaque was measured", () => {
+		expect(fitSprite(null, 156, 2)).toEqual({ scale: 2, left: -18, top: -18, width: 192, height: 192 });
+	});
 });
 
 describe("panelPlacement", () => {

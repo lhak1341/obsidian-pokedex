@@ -350,7 +350,17 @@ export interface SpritePlacement {
 	height: number;
 }
 
-export function fitSprite(bounds: ContentBounds, well: number, zoom = 1): SpritePlacement {
+// PokeAPI's sprite canvas, square.
+const SPRITE_CANVAS = 96;
+
+// `bounds` is null when the measuring found nothing opaque (or had no 2D
+// context): the canvas is centred at the zoom instead.
+export function fitSprite(bounds: ContentBounds | null, well: number, zoom = 1): SpritePlacement {
+	if (!bounds) {
+		const side = SPRITE_CANVAS * zoom;
+		const offset = (well - side) / 2;
+		return { scale: zoom, left: offset, top: offset, width: side, height: side };
+	}
 	const room = well - 2 * WELL_INSET;
 	const scale = Math.min(zoom, room / Math.max(bounds.width, bounds.height));
 	return {

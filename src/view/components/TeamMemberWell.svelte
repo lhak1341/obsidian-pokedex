@@ -64,7 +64,7 @@
 		);
 	}
 	/* !important: Obsidian's `.view-content img { max-width: 100% }` outranks a
-	scoped class (as CardGrid's .tile-sprite). */
+	scoped class (as Sprite.svelte's .placed-sprite). */
 	.member-sprite {
 		position: absolute;
 		max-width: none !important;

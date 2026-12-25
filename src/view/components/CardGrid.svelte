@@ -1,18 +1,15 @@
 <script lang="ts">
 	import { tick, untrack } from "svelte";
-	import { SvelteMap } from "svelte/reactivity";
 	import { STAT_COLORS, TYPE_COLORS } from "../../data/constants";
-	import type { PokedexRepository } from "../../data/PokedexRepository";
 	import {
-		CARD_GRID_GAP, CARD_SIZE_SPECS, cardGrid, cardRowHeights, cardRowTop, type CardRowsInput, type CardSize, cardWindow, type ContentBounds, fitSprite, panelColumns, panelPlacement, SORT_CHIPS,
-		type SpritePlacement, statStrip, tileCorners, tileSortValue,
+		CARD_GRID_GAP, CARD_SIZE_SPECS, cardGrid, cardRowHeights, cardRowTop, type CardRowsInput, type CardSize, cardWindow, panelColumns, panelPlacement, SORT_CHIPS,
+		statStrip, tileCorners, tileSortValue,
 	} from "../../utils/cardView";
 	import { formatEvYield, STAT_LABEL_BY_KEY } from "../../utils/fields";
 	import { formatDexNumber, formatPokemonDisplayName } from "../../utils/pokemonDisplay";
 	import type { SortColumn, SortState } from "../../utils/sortPokemon";
 	import { statBarFraction, totalStat } from "../../utils/stats";
 	import type { ActiveGenRow, HeldItemForGen } from "../../utils/activeGenScope";
-	import { contentBounds } from "../imageBounds";
 	import { getScreenRoot } from "../domPosition";
 	import { getScroller, watchLayout, watchSize, watchViewport } from "../viewportWatch";
 	import { keepTopRow, topRowState } from "../topRowAnchor";
@@ -20,6 +17,7 @@
 	import type { InfoTargetProps } from "../infoPopover.svelte";
 	import CardPanel from "./CardPanel.svelte";
 	import Icon from "./Icon.svelte";
+	import Sprite from "./Sprite.svelte";
 
 	// Card view (CONTEXT.md): the browse screen's rows drawn as a grid of tiles.
 	// It owns its drawing and which tap panel is open, nothing else: rows (already filtered, sorted and Active
@@ -31,7 +29,7 @@
 	// keeps its asterisk toggle. A tile tap opens the tap panel; the panel's
 	// "Open ›" opens the detail screen (onSelect).
 	let {
-		rows, tileFields, size, favoriteIds, familyOnly, sort, repository, onSort, onSelect, onToggleFavorite,
+		rows, tileFields, size, favoriteIds, familyOnly, sort, onSort, onSelect, onToggleFavorite,
 		favoriteMenu, heldItemTarget,
 	}: {
 		rows: ActiveGenRow[];
@@ -44,7 +42,6 @@
 		// Tiles only Family search brought in (familyOnlyIds): drawn faded.
 		familyOnly: ReadonlySet<number>;
 		sort: SortState;
-		repository: PokedexRepository;
 		onSort: (column: SortColumn) => void;
 		onSelect: (id: number) => void;
 		onToggleFavorite: (id: number) => void;
@@ -145,7 +142,10 @@
 	// height) and the open panel's room.
 	function measure() {
 		const el = gridEl;
-		if (!el) return;
+		// Before the grid's width is known a tile has no well, and the short
+		// rows read then would draw twice the window for a frame, each tile
+		// asking for its sprite.
+		if (!el || grid.tileWidth === 0) return;
 		const tiles = [...el.querySelectorAll<HTMLElement>(":scope > .card-tile")];
 		const heights = cardRowHeights(
 			tiles.map((tile) => tile.getBoundingClientRect().height),
@@ -192,32 +192,6 @@
 		if (!el) return;
 		return watchLayout(el, el.children, measure);
 	});
-
-	// Each sprite's opaque box, by URL, so the tile can centre the content
-	// rather than the canvas. Decoded once per cache path (contentBounds'
-	// memo); null is "nothing opaque", a missing key is "not measured yet".
-	const bounds = new SvelteMap<string, ContentBounds | null>();
-	$effect(() => {
-		for (const row of rows) {
-			const uri = row.spriteDataUri;
-			if (!uri || bounds.has(uri)) continue;
-			contentBounds(repository.imagePathOf(uri) ?? uri, uri).then(
-				(b) => bounds.set(uri, b),
-				() => bounds.set(uri, null),
-			);
-		}
-	});
-
-	// The canvas centred at the size's zoom, for a sprite whose box is unknown.
-	// It stays hidden until measured (.measured), so this only holds its place.
-	const NATIVE_SPRITE = 96;
-	function placement(uri: string, well: number): SpritePlacement {
-		const b = bounds.get(uri);
-		if (b) return fitSprite(b, well, zoom);
-		const side = NATIVE_SPRITE * zoom;
-		const offset = (well - side) / 2;
-		return { scale: zoom, left: offset, top: offset, width: side, height: side };
-	}
 
 	// A Card size change re-lays the grid out with a new column count: the Top
 	// row anchor keeps the tile at the top of the viewport there, with the
@@ -303,19 +277,8 @@
 				style:--pkdx-wash-a={TYPE_COLORS[typeA]}
 				style:--pkdx-wash-b={TYPE_COLORS[typeB]}
 			>
-				{#if row.spriteDataUri && grid.tileWidth > 0}
-					{@const fit = placement(row.spriteDataUri, grid.tileWidth)}
-					<img
-						src={row.spriteDataUri}
-						alt=""
-						class="tile-sprite"
-						class:smooth={!Number.isInteger(fit.scale)}
-						class:measured={bounds.has(row.spriteDataUri)}
-						style:left="{fit.left}px"
-						style:top="{fit.top}px"
-						style:width="{fit.width}px"
-						style:height="{fit.height}px"
-					/>
+				{#if grid.tileWidth > 0}
+					<Sprite id={row.id} well={grid.tileWidth} {zoom} />
 				{/if}
 				<!-- The value the list is sorted by, when the tile shows it nowhere
 				else (tileSortValue); the dex number otherwise. -->
@@ -451,25 +414,6 @@
 	}
 	.card-tile:hover .sprite-well {
 		filter: brightness(0.97);
-	}
-	/* !important: Obsidian's `.view-content img { max-width: 100% }` outranks a
-	scoped class (see TableGrid's .sprite-preview). Native or whole-number
-	zoomed pixels (a large Card size's 2×) stay crisp; a sprite scaled down to
-	fit is smoothed. Hidden until its box is measured,
-	so it never jumps from canvas-centred to box-centred. */
-	.tile-sprite {
-		position: absolute;
-		max-width: none !important;
-		max-height: none !important;
-		image-rendering: pixelated;
-		opacity: 0;
-		pointer-events: none;
-	}
-	.tile-sprite.smooth {
-		image-rendering: auto;
-	}
-	.tile-sprite.measured {
-		opacity: 1;
 	}
 	.corner {
 		position: absolute;

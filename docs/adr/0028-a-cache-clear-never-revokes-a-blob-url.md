@@ -12,3 +12,5 @@ An architecture review (2026-12-10, candidate 3) found that a cache clear broke 
 **Rejected:** the repository reporting the image paths a clear dropped and each leaf's `PokedexLoadState` rebuilding those rows. It adds a seam from the repository to every leaf, and for Delete the rebuild goes through `getRowsForIds`, which fetches and re-stores the generation the user just deleted.
 
 **Reopen when** a forgotten URL's memory matters (repeated clears measured to grow memory beyond a few MB on a phone), or open leaves start reloading their rows after a clear anyway, which would let a clear revoke once the reload has replaced every row's URL.
+
+**Note (2026-12-25, #95):** Card view's `contentBounds` no longer keys by URL after a clear: `Sprite.svelte` keys it by the sprite's cache path, taken from the Pokémon's id.

@@ -286,7 +286,6 @@ second row on a Narrow pane. -->
 			{favoriteIds}
 			{familyOnly}
 			{sort}
-			{repository}
 			onSort={setSort}
 			{onSelect}
 			{onToggleFavorite}

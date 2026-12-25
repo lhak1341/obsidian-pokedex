@@ -6,23 +6,35 @@
 // tried. `compute` is injected so the rule is testable without a DOM
 // (imageBounds.ts's contentScale passes its canvas decode).
 //
+// `held` is the same memo read synchronously: the settled result for a path,
+// or undefined while there is none (T itself can be null). Sprite.svelte draws
+// a sprite measured before in its first frame through it.
+//
 // Known gap: nothing clears this on clearRange/clearAll, so an image a
 // Refresh re-downloads to the same path keeps its old result until restart.
 // Only wrong if PokeAPI replaced that artwork; left as is (#21 grilling).
-export function memoizeByCachePath<T>(
-	compute: (url: string) => Promise<T>,
-): (cachePath: string, url: string) => Promise<T> {
+export interface MemoizedByCachePath<T> {
+	(cachePath: string, url: string): Promise<T>;
+	held(cachePath: string): T | undefined;
+}
+
+export function memoizeByCachePath<T>(compute: (url: string) => Promise<T>): MemoizedByCachePath<T> {
 	const memo = new Map<string, Promise<T>>();
-	return (cachePath, url) => {
+	const settled = new Map<string, T>();
+	const ask = (cachePath: string, url: string): Promise<T> => {
 		let pending = memo.get(cachePath);
 		if (!pending) {
 			const started = compute(url);
 			pending = started;
 			memo.set(cachePath, started);
-			started.catch(() => {
-				if (memo.get(cachePath) === started) memo.delete(cachePath);
-			});
+			started.then(
+				(result) => settled.set(cachePath, result),
+				() => {
+					if (memo.get(cachePath) === started) memo.delete(cachePath);
+				},
+			);
 		}
 		return pending;
 	};
+	return Object.assign(ask, { held: (cachePath: string) => settled.get(cachePath) });
 }
