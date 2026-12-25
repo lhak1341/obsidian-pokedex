@@ -25,9 +25,9 @@ In order; each step is independently testable. Tables are in `src/data/constants
    A new generation either joins the last type chart era or starts its own: `generationTables.test.ts` pins the era starts, and a new era needs its own game-data source added to `src/data/__fixtures__/type-chart-references-*.json`, which `typeChart.test.ts` diffs it against. `committed-pack.test.ts` pins the row count, the number of chain members without a row, the one row missing from its own chain (Manaphy) and the images PokeAPI lacks: check each that changed before updating it.
 6. **Curated tables**: PokeAPI has no field for these, so each is silently wrong until re-checked.
    - `FOSSIL_IDS`: a new fossil line.
-   - `ALTERNATE_FORMS` and `DEFAULT_FORM_LABELS` (`scripts/alternate-forms.ts`): new non-regional forms that play differently, again over the whole dex, by the rule in the file's header; nothing reports one that is missing.
+   - `ALTERNATE_FORMS` and `DEFAULT_FORM_LABELS` (`scripts/alternate-forms.ts`): new non-regional forms that play differently, again over the whole dex, by the rule in the file's header; nothing reports one that is missing. An evolution gated on a new one closes to its default form's row, so read the build's chain changes.
    - `REGIONAL_FORMS`: the new region's forms, scanned over the *whole* dex, since forms are added to older species (18 of them for Alola).
-   - `deriveMegaForms`' suffix labels (`-mega`, `-mega-x/-y/-z`), when a game adds Megas.
+   - `deriveMegaForms`' suffix labels (`-mega`, `-mega-x/-y/-z`), when a game adds Megas, and `MEGA_OWNERS` for one whose name doesn't say which row it belongs to (compare HP).
    - `CATEGORY_EXCEPTIONS`: a move whose Physical/Special/Status differs in one of the new games, or that the generation recategorised (PokeAPI then serves the new category for every older game too).
    - `QUIRKS`/`TRAITS` (`src/utils/quirksAndTraits.ts`): a new ability, move or yes/no property worth a filter.
 7. **Sprites**: spot-check that PokeAPI has them for the new range. No code change so far.

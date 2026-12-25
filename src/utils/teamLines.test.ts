@@ -30,6 +30,16 @@ describe("TeamLines", () => {
 		expect(lines.canLearn(4, "wing-attack", "firered-leafgreen")).toBe(false);
 	});
 
+	it("reads Male Basculegion's line from White-Striped Basculin, not the default Red-Striped", () => {
+		const lines = new TeamLines(repository);
+		const MALE_BASCULEGION = 902;
+		expect(lines.preEvolutions(MALE_BASCULEGION).map((stage) => stage.id)).toEqual([10247]);
+		const learns = (move: string) => lines.canLearn(MALE_BASCULEGION, move, "scarlet-violet");
+		// Red-Striped learns these four, White-Striped none.
+		expect(["final-gambit", "reversal", "taunt", "bubble-beam"].filter(learns)).toEqual([]);
+		expect(learns("last-respects")).toBe(true);
+	});
+
 	it("lists the pre-evolutions first stage first, and none for a first stage or a Pokémon outside its own chain", () => {
 		const lines = new TeamLines(repository);
 		expect(lines.preEvolutions(CHARIZARD).map((stage) => stage.name)).toEqual(["charmander", "charmeleon"]);

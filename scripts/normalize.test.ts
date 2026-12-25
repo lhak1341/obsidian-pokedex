@@ -1049,6 +1049,15 @@ describe("deriveMegaForms", () => {
 		expect(deriveMegaForms(pokemonNamed("meowstic-male"), meowstic)).toEqual([{ key: "meowstic-male-mega", label: "Mega" }]);
 	});
 
+	it("gives a Mega whose name doesn't say whose it is to the rows it belongs to (Floette, Zygarde)", () => {
+		const megasOf = (species: string, names: string[]) =>
+			Object.fromEntries(names.map((name) => [name, deriveMegaForms(pokemonNamed(name), speciesWithVarieties(species, [...names, `${species}-mega`])).map((m) => [m.key, m.label])]));
+		expect(megasOf("floette", ["floette", "floette-eternal"])).toEqual({ floette: [], "floette-eternal": [["floette-mega", "Mega"]] });
+		expect(megasOf("zygarde", ["zygarde-50", "zygarde-10", "zygarde-complete"])).toEqual({
+			"zygarde-50": [["zygarde-mega", "Mega"]], "zygarde-10": [["zygarde-mega", "Mega"]], "zygarde-complete": [],
+		});
+	});
+
 	it("ignores a variety that only starts like a Mega name", () => {
 		const species = speciesWithVarieties("gengar", ["gengar-megaphone", "gengar-mega-q"]);
 		expect(deriveMegaForms(pokemonNamed("gengar"), species)).toEqual([]);
@@ -1358,6 +1367,8 @@ describe("sortBySlot", () => {
 // method. See canonicalizeEvolutionChain.
 describe("live evolution chains (2026-11)", () => {
 	const raw = liveChains as unknown as Record<string, RawEvolutionChain>;
+	// Without the builder's chainOfForm before it, so gates on alternate forms are
+	// only dropped here: a row's own chain has one Gourgeist, not these four.
 	const chainOf = (root: string) => canonicalizeEvolutionChain(raw[root]).chain;
 	// Stub for the builder's species-varieties lookup (live 2026-11-21,
 	// Megas and Gigantamax left out): only species with more than one

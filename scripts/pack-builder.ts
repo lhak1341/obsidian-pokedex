@@ -32,7 +32,7 @@ import { byName, englishName, gameMoves, moveRows, type RawAbilityName, type Raw
 import {
 	alternateFormIds,
 	canonicalizeEvolutionChain,
-	chainOfAlternateForm,
+	chainOfForm,
 	deriveGigantamaxForms,
 	deriveMegaForms,
 	deriveRegionalForms,
@@ -83,8 +83,8 @@ type RawPackItem = RawHeldItem & { sprites: { default: string | null } };
 interface Entry {
 	pokemon: FormPokemon;
 	species: RawSpecies;
-	// The species' whole chain, or an alternate form's part of it, with the form
-	// that part starts at (chainOfAlternateForm).
+	// The form's part of its species' chain, with the alternate form that part
+	// starts at (chainOfForm).
 	chain: RawEvolutionChainLink;
 	startsAt: string | null;
 }
@@ -108,17 +108,10 @@ export async function buildPack(
 	const needAll = <T>(kind: string, resources: readonly NamedApiResource[]): T[] =>
 		resources.map((r) => need<T>(`${kind}/${idFromUrl(r.url)}`)).filter((record) => record !== undefined);
 
-	const chains = new Map<number, { raw: RawEvolutionChain; whole: RawEvolutionChainLink } | undefined>();
 	const chainOf = (species: RawSpecies, pokemonName: string): Pick<Entry, "chain" | "startsAt"> | undefined => {
-		const id = idFromUrl(species.evolution_chain.url);
-		if (!chains.has(id)) {
-			const raw = need<RawEvolutionChain>(`evolution-chain/${id}`);
-			chains.set(id, raw && { raw, whole: canonicalizeEvolutionChain(raw).chain });
-		}
-		const chain = chains.get(id);
-		if (!chain) return undefined;
-		if (!alternateForm(pokemonName)) return { chain: chain.whole, startsAt: null };
-		const { raw, startsAt } = chainOfAlternateForm(chain.raw, species.name, pokemonName);
+		const whole = need<RawEvolutionChain>(`evolution-chain/${idFromUrl(species.evolution_chain.url)}`);
+		if (!whole) return undefined;
+		const { raw, startsAt } = chainOfForm(whole, species.name, pokemonName);
 		return { chain: canonicalizeEvolutionChain(raw).chain, startsAt };
 	};
 

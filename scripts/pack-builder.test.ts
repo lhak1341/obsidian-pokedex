@@ -467,21 +467,19 @@ describe("buildPack", () => {
 		expect(parts.flavorTexts.map(([name, texts]) => [name, texts.sword])).toContainEqual(["basculin-white-striped", "White."]);
 	});
 
-	it("shows an alternate form only the evolutions it can take, and the default form's chain as before", async () => {
+	it("counts a gate on a form with a row for every form, the default ones included", async () => {
 		const { parts } = await built(build(basculinRecords()));
 		const shown = (id: number) => {
 			const [, chain] = parts.chains.find(([usedBy]) => usedBy.includes(id)) ?? [];
 			return [chain?.id, chain?.formLabel, (chain?.children ?? []).map((c) => [c.id, c.formLabel])];
 		};
 		const both = [[902, "male"], [10248, "female"]];
-		// The default forms' chain is as PokeAPI gives it, but for the name.
-		expect([shown(550), shown(902)]).toEqual([[550, "Red-Striped", both], [550, "Red-Striped", both]]);
-		// Only the white stripe evolves, so the female's line starts there.
-		expect(shown(10248)).toEqual([10247, "White-Striped", both]);
-		expect(shown(10247)).toEqual([10247, "White-Striped", both]);
+		// Only the white stripe evolves, so both Basculegion's line starts there.
+		for (const id of [10247, 902, 10248]) expect(shown(id)).toEqual([10247, "White-Striped", both]);
+		expect(shown(550)).toEqual([550, "Red-Striped", []]);
 		expect(shown(10016)).toEqual([10016, "Blue-Striped", []]);
 		const stage = (id: number) => parts.rows.filter((r) => r.id === id).map((r) => [r.evolutionStages, r.isFinalStage]);
-		expect([stage(550), stage(10247), stage(10016)]).toEqual([[[1, false]], [[1, false]], [[0, true]]]);
+		expect([550, 10016, 10247, 902].map(stage)).toEqual([[[0, true]], [[0, true]], [[1, false]], [[1, true]]]);
 	});
 
 	it("doesn't count a form as disappeared when it gains a row", async () => {

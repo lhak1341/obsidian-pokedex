@@ -743,8 +743,8 @@
 {"pokemonName":"litleo","eggGroups":["ground"],"genderRate":7,"megaForms":[],"gigantamaxForms":[]}
 {"pokemonName":"pyroar-male","eggGroups":["ground"],"genderRate":7,"megaForms":[],"gigantamaxForms":[]}
 {"pokemonName":"flabebe","eggGroups":["fairy"],"genderRate":8,"megaForms":[],"gigantamaxForms":[]}
-{"pokemonName":"floette","eggGroups":["fairy"],"genderRate":8,"megaForms":[{"key":"floette-mega","label":"Mega","id":10296,"typesAllGens":{"current":["fairy"],"past":[]},"abilitiesAllGens":{"current":[{"slot":1,"name":"fairy-aura","isHidden":false}],"past":[]},"statsAllGens":{"current":{"hp":74,"attack":85,"defense":87,"specialAttack":155,"specialDefense":148,"speed":102},"past":[]}}],"gigantamaxForms":[]}
-{"pokemonName":"floette-eternal","eggGroups":["fairy"],"genderRate":8,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"floette","eggGroups":["fairy"],"genderRate":8,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"floette-eternal","eggGroups":["fairy"],"genderRate":8,"megaForms":[{"key":"floette-mega","label":"Mega","id":10296,"typesAllGens":{"current":["fairy"],"past":[]},"abilitiesAllGens":{"current":[{"slot":1,"name":"fairy-aura","isHidden":false}],"past":[]},"statsAllGens":{"current":{"hp":74,"attack":85,"defense":87,"specialAttack":155,"specialDefense":148,"speed":102},"past":[]}}],"gigantamaxForms":[]}
 {"pokemonName":"florges","eggGroups":["fairy"],"genderRate":8,"megaForms":[],"gigantamaxForms":[]}
 {"pokemonName":"skiddo","eggGroups":["ground"],"genderRate":4,"megaForms":[],"gigantamaxForms":[]}
 {"pokemonName":"gogoat","eggGroups":["ground"],"genderRate":4,"megaForms":[],"gigantamaxForms":[]}
@@ -802,8 +802,8 @@
 {"pokemonName":"noivern","eggGroups":["flying","dragon"],"genderRate":4,"megaForms":[],"gigantamaxForms":[]}
 {"pokemonName":"xerneas","eggGroups":["no-eggs"],"genderRate":-1,"megaForms":[],"gigantamaxForms":[]}
 {"pokemonName":"yveltal","eggGroups":["no-eggs"],"genderRate":-1,"megaForms":[],"gigantamaxForms":[]}
-{"pokemonName":"zygarde-50","eggGroups":["no-eggs"],"genderRate":-1,"megaForms":[],"gigantamaxForms":[]}
-{"pokemonName":"zygarde-10","eggGroups":["no-eggs"],"genderRate":-1,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"zygarde-50","eggGroups":["no-eggs"],"genderRate":-1,"megaForms":[{"key":"zygarde-mega","label":"Mega","id":10301,"typesAllGens":{"current":["dragon","ground"],"past":[]},"abilitiesAllGens":{"current":[],"past":[]},"statsAllGens":{"current":{"hp":216,"attack":70,"defense":91,"specialAttack":216,"specialDefense":85,"speed":100},"past":[]}}],"gigantamaxForms":[]}
+{"pokemonName":"zygarde-10","eggGroups":["no-eggs"],"genderRate":-1,"megaForms":[{"key":"zygarde-mega","label":"Mega","id":10301,"typesAllGens":{"current":["dragon","ground"],"past":[]},"abilitiesAllGens":{"current":[],"past":[]},"statsAllGens":{"current":{"hp":216,"attack":70,"defense":91,"specialAttack":216,"specialDefense":85,"speed":100},"past":[]}}],"gigantamaxForms":[]}
 {"pokemonName":"diancie","eggGroups":["no-eggs"],"genderRate":-1,"megaForms":[{"key":"diancie-mega","label":"Mega","id":10075,"typesAllGens":{"current":["rock","fairy"],"past":[]},"abilitiesAllGens":{"current":[{"slot":1,"name":"magic-bounce","isHidden":false}],"past":[]},"statsAllGens":{"current":{"hp":50,"attack":160,"defense":110,"specialAttack":160,"specialDefense":110,"speed":110},"past":[]}}],"gigantamaxForms":[]}
 {"pokemonName":"hoopa","eggGroups":["no-eggs"],"genderRate":-1,"megaForms":[],"gigantamaxForms":[]}
 {"pokemonName":"hoopa-unbound","eggGroups":["no-eggs"],"genderRate":-1,"megaForms":[],"gigantamaxForms":[]}

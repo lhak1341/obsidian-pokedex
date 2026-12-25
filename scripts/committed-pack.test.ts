@@ -224,6 +224,32 @@ describe("the committed Data pack", () => {
 		expect(only(chains, ([usedBy]) => usedBy.includes(10030))[0]).toEqual([10027, 10030]);
 	});
 
+	it("counts an evolution gate on a form with a row, and leaves one on a form without a row open", () => {
+		// Each line's members, under the ids that show it.
+		const line = (id: number) => {
+			const [usedBy, chain] = only(chains, ([ids]) => ids.includes(id));
+			return [usedBy, chainNodes(chain).map((node) => node.id)];
+		};
+		expect(line(550)).toEqual([[550], [550]]);
+		expect([row("basculin-red-striped").evolutionStages, row("basculin-red-striped").isFinalStage]).toEqual([0, true]);
+		// White-Striped Basculin's, into Male and Female Basculegion.
+		expect(line(902)).toEqual([[902, 10247, 10248], [10247, 902, 10248]]);
+		expect([row("basculin-white-striped").evolutionStages, row("basculin-white-striped").isFinalStage]).toEqual([1, false]);
+		// Average Pumpkaboo and Gourgeist.
+		expect(line(710)).toEqual([[710, 711], [710, 711]]);
+		// Dusk Lycanroc's gate is Own Tempo Rockruff, Florges' are Floette's colours.
+		expect(line(744)[1]).toEqual([744, 745, 10126, 10152]);
+		expect(line(670)).toEqual([[669, 670, 671], [669, 670, 671]]);
+	});
+
+	it("gives a Mega to the rows it belongs to, whose HP it keeps but for Zygarde's (Complete's)", () => {
+		const megas = (name: string) => only(forms, (f) => f.pokemonName === name).megaForms.map((m) => [m.key, m.id, m.statsAllGens.current.hp]);
+		const names = ["floette", "floette-eternal", "zygarde-50", "zygarde-10"];
+		expect(names.map(megas)).toEqual([[], [["floette-mega", 10296, 74]], [["zygarde-mega", 10301, 216]], [["zygarde-mega", 10301, 216]]]);
+		expect(names.map((name) => row(name).canMegaEvolve)).toEqual([false, true, true, true]);
+		expect(row("floette-eternal").statsAllGens.current.hp).toBe(74);
+	});
+
 	it("holds known facts about learnsets, texts, chains and forms", () => {
 		expect(learned("bulbasaur", "emerald", "level-up")).toContainEqual([7, "leech-seed"]);
 		expect(learned("pikachu", "emerald", "machine")).toContain("thunderbolt");

@@ -1,9 +1,10 @@
 // The alternate forms that get a browse row of their own (CONTEXT.md "Alternate
 // form"), and the default forms named to tell them from those. Both are keyed
 // by the full PokeAPI pokemon name: REGIONAL_FORMS' name endings would not do,
-// since "-female" alone spans three generations, and that table also decides how
-// evolution chains split. Only the pack's builder reads these; a row carries the
-// answer as formLabel and generationId.
+// since "-female" alone spans three generations. Only the pack's builder reads
+// these; a row carries the answer as formLabel and generationId. A form here also
+// keeps the evolutions PokeAPI gates on it to itself, so adding one can cut its
+// default form's chain (chainOfForm in normalize.ts).
 //
 // A form is here when all four hold (#112, every variety compared on data
 // 2026-12-26):

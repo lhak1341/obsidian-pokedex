@@ -156,8 +156,10 @@ describe("evolutionStrip, from the pack", () => {
 		expect(show(stripOf(10126)?.stages ?? [])).toEqual(["rockruff", "Midnight lycanroc*"]);
 	});
 
-	it("follows an alternate form's own line, and has none for one that nothing evolves into", () => {
+	it("follows a form's own line, the default form's too, and has none for one that nothing evolves into", () => {
 		expect(show(stripOf(10027)?.stages ?? [])).toEqual(["Small pumpkaboo*", "Small gourgeist"]);
+		expect(show(stripOf(711)?.stages ?? [])).toEqual(["Average pumpkaboo", "Average gourgeist*"]);
+		expect([stripOf(710)?.branches, stripOf(711)?.branches]).toEqual([[], []]);
 		expect([10272, 10009].map(stripOf)).toEqual([null, null]);
 	});
 
