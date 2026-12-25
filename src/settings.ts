@@ -1,4 +1,5 @@
 import { Notice, PluginSettingTab, type Setting, type SettingDefinitionItem, type SettingGroupItem } from "obsidian";
+import { BUNDLED_PACK_DATE } from "./data/bundledPack";
 import { DEFAULT_ENABLED_GENERATIONS, GENERATIONS } from "./data/constants";
 import { DEFAULT_LAYOUT_BY_WIDTH_CLASS } from "./utils/browseLayout";
 import { DEFAULT_CARD_SIZE_BY_WIDTH_CLASS } from "./utils/cardView";
@@ -7,6 +8,7 @@ import { DEFAULT_FONT_ROLE_SETTINGS, fontRoleDefinitions, type FontRole } from "
 import type { PluginSettings, ViewSettings } from "./data/types";
 import type PokedexPlugin from "./main";
 import { formatBytes } from "./utils/formatBytes";
+import { formatDay } from "./utils/formatDay";
 import { resolveGenerationToggle } from "./utils/generationToggle";
 import { readControlValue, writeControlValue } from "./utils/settingsControlKeys";
 
@@ -45,8 +47,8 @@ export class PokedexSettingTab extends PluginSettingTab {
 
 	// The tab is declarative (Obsidian 1.13+): plain controls bind through
 	// getControlValue/setControlValue below, and the rows that need more (the
-	// generation toggles, the cache size) are `render` rows. update() re-reads
-	// all of this, which is how the Clear cache button refreshes the size.
+	// generation toggles, the stored images) are `render` rows. update() re-reads
+	// all of this, which is how the Clear images button refreshes the size.
 	getSettingDefinitions(): SettingDefinitionItem<SettingKey>[] {
 		return [
 			{ type: "group", heading: "Generations", items: GENERATIONS.map((gen) => this.generationRow(gen)) },
@@ -123,24 +125,19 @@ export class PokedexSettingTab extends PluginSettingTab {
 			},
 			{
 				type: "group",
-				heading: "Cache",
+				heading: "Data and images",
 				items: [
+					{ name: "Pokémon data", desc: `From ${formatDay(BUNDLED_PACK_DATE)}. Updates with the plugin.` },
 					{
-						name: "Cached data",
+						name: "Cached images",
 						desc: "Loading...",
 						render: (setting) => {
-							void this.plugin.cache.getSizeBytes().then((bytes) => {
-								setting.setDesc(`${formatBytes(bytes)} of PokeAPI JSON and images cached on this device.`);
-							}, () => setting.setDesc("Couldn't read the cache size."));
-						},
-					},
-					{
-						name: "Clear cache",
-						desc: "Deletes all cached PokeAPI JSON and images; they'll be re-fetched next time you browse.",
-						render: (setting) => {
+							void this.plugin.cache.getImageBytes().then((bytes) => {
+								setting.setDesc(`${formatBytes(bytes)} on this device. Images are saved as you view them.`);
+							}, () => setting.setDesc("Couldn't read the size of the stored images."));
 							setting.addButton((button) =>
 								button
-									.setButtonText("Clear cache")
+									.setButtonText("Clear images")
 									.setDestructive()
 									.onClick(async () => {
 										// Disabled at once, so a second click can't start a second
@@ -148,9 +145,9 @@ export class PokedexSettingTab extends PluginSettingTab {
 										button.setDisabled(true);
 										try {
 											await this.plugin.repository.clearAll();
-											new Notice("Pokedex: cache cleared.");
+											new Notice("Pokedex: images cleared.");
 										} catch {
-											new Notice("Pokedex: couldn't clear the cache.");
+											new Notice("Pokedex: couldn't clear the images.");
 										} finally {
 											this.update();
 										}

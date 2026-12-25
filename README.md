@@ -40,14 +40,15 @@ Obsidian mobile gets the same Pokedex, laid out for a narrow screen: Card view a
 - **Move browser** with per-version move-list toggles (S/V, Legends: Z-A, Champions).
 - **Mega Evolution and Gigantamax.** Toggle alternate forms where available, including split Mega X/Y variants and Legends: Z-A Megas.
 - **Regional forms.** Alolan, Galarian, Hisuian, and Paldean forms appear alongside their base species.
+- **Data works offline.** All Pokemon data ships with the plugin and updates with it. Only images are downloaded, and they are saved on your device as you view Pokemon.
 - **Shiny toggle** on sprites and artwork.
 - **View history** with prev/next navigation between viewed Pokemon.
 - **Reduce motion** setting, also following the OS preference.
 
 ## Disclosures
 
-- **Network use**: this plugin fetches Pokemon data from `pokeapi.co` (a free, public, third-party API) on demand, and sprites, artwork, and item images from `raw.githubusercontent.com`, where PokeAPI hosts them. No other network requests are made.
-- **Caching**: fetched JSON and images are cached in a per-device IndexedDB database so repeat browsing doesn't re-fetch from PokeAPI. The cache is never written to your vault and does not sync between devices. Versions before 0.2.0 cached to a `cache` folder inside the plugin's folder; it is deleted once on first start after updating.
+- **Network use**: this plugin downloads only images: sprites, artwork, and item images from `raw.githubusercontent.com`, where PokeAPI hosts them, as you view Pokemon. All Pokemon data ships inside the plugin, so `pokeapi.co` is no longer contacted. No other network requests are made.
+- **Caching**: images are saved in a per-device IndexedDB database as you view them, so each is downloaded once. They are never written to your vault and do not sync between devices. **Clear images** in settings removes them all. The buttons that cached one generation at a time are gone: the data they downloaded now comes with the plugin. Pokemon data saved by older versions is deleted when the plugin starts, and saved images are kept. Versions before 0.2.0 cached to a `cache` folder inside the plugin's folder; it is deleted once on first start after updating.
 - **Your vault**: the plugin writes only Team notes, when you create or edit a team: one Markdown note per team, in the folder set in settings (`Pokédex teams` by default). Renaming or deleting a team renames or deletes its note.
 - **No telemetry**: this plugin does not collect or transmit any usage analytics.
 - **No account or payment required.**
@@ -56,7 +57,7 @@ Obsidian mobile gets the same Pokedex, laid out for a narrow screen: Card view a
 
 ## Usage
 
-Open the Pokedex view via the ribbon icon or the "Pokedex: Open" command. Configure which generations to browse, sprite style, grid density, and cache in the plugin settings tab.
+Open the Pokedex view via the ribbon icon or the "Pokedex: Open" command. Configure which generations to browse, sprite style, and grid density in the plugin settings tab. It also shows the date of the Pokemon data and how much space saved images take, with a button to clear them.
 
 ## Installation
 

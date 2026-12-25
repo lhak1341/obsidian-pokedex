@@ -62,14 +62,17 @@ export class MemoryCacheStore implements CacheStore {
 		this.entries.set(key, buffer);
 	}
 
-	// Not part of the port, like remove and listFilesIn: how a test sets up or
-	// checks what is stored.
+	// Not part of the port, like listFilesIn: how a test checks what is stored.
 	async exists(key: string): Promise<boolean> {
 		return this.entries.has(key);
 	}
 
-	async remove(key: string): Promise<void> {
-		this.entries.delete(key);
+	async keys(): Promise<string[]> {
+		return [...this.entries.keys()];
+	}
+
+	async remove(keys: string[]): Promise<void> {
+		for (const key of keys) this.entries.delete(key);
 	}
 
 	async listFilesIn(dir: string): Promise<string[]> {

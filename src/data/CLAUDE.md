@@ -25,7 +25,7 @@
 
 ## Cache
 
-The store is per device, in IndexedDB, never in the vault (ADR-0011), behind the `CacheStore` port; tests use `MemoryCacheStore`. `IndexedDbCacheStore` has no unit test, since vitest has no IndexedDB: check it live. A missing database is a cold cache. Reads and writes never reject (a failed write is a cache that didn't fill), but `clear` does, so `clearAll` can reject: Clear cache turns that into a Notice.
+The store is per device, in IndexedDB, never in the vault (ADR-0011), behind the `CacheStore` port; tests use `MemoryCacheStore`. `IndexedDbCacheStore` has no unit test, since vitest has no IndexedDB: check it live. A missing database is a cold cache. `readBinary` and `writeBinary` never reject (a failed write is a cache that didn't fill), but `keys`, `remove` and `clear` do: Clear images turns `clearAll`'s rejection into a Notice, and `main.ts` drops `removeOldRecords`'s, since the next start tries again.
 
 **Images** (CONTEXT.md "Image set"):
 
@@ -36,7 +36,7 @@ The store is per device, in IndexedDB, never in the vault (ADR-0011), behind the
 
 **Keys and clearing**:
 
-- An image is stored by id for a Pokémon or regional form (`images/10229-artwork.png`, Hisuian Growlithe) and by PokeAPI name for a Mega or Gigantamax form (`images/venusaur-mega-artwork.png`): changing either orphans every stored image. The JSON records older versions stored are unread, and removed only by Clear cache.
+- An image is stored by id for a Pokémon or regional form (`images/10229-artwork.png`, Hisuian Growlithe) and by PokeAPI name for a Mega or Gigantamax form (`images/venusaur-mega-artwork.png`): changing either orphans every stored image. Every key ends in `.png`: `removeOldRecords` deletes any other at each start (the JSON records older versions stored), so a new kind of stored entry must be let through there first. The database version stays 1, so 0.6.0 can still open the store (ADR-0032).
 - A row's `generationId` is its own generation (CONTEXT.md "Regional form"): only the builder (`deriveRegionalForms`, `toPackRow`) reads one from `REGIONAL_FORMS`.
 - The one clear is `PokedexRepository.clearAll()`, never `CacheStore.clear()` alone (why: `clearAll`'s comment). A new memory cache is cleared there and read in the "clearAll empties the store and memory, so every image is asked for again" test, since no other test notices a missing one.
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { FakePokeApiClient, fixturePack, MemoryCacheStore, RecordingObjectUrls } from "./__fixtures__/fakes";
 import { makePackRow } from "./__fixtures__/rows";
+import { imagePath, type ImageSuffix, itemImagePath } from "./cachePaths";
 import { imageUrl } from "./imageSet";
 import type { PackChain, PackForms } from "./packParts";
 import { type LargeImages, PokedexRepository } from "./PokedexRepository";
@@ -303,6 +304,33 @@ describe("stored images", () => {
 		expect(await stored()).toEqual([]);
 		await viewAll();
 		expect(await stored()).toEqual(before);
+	});
+
+	// main.ts runs this at every start: versions before the Data pack stored
+	// PokeAPI's records beside the images, under .json keys.
+	it("removeOldRecords deletes every key that isn't a .png and keeps every image", async () => {
+		const { cache, repository } = makeRepository();
+		// Built by the templates, so a new extension there fails here.
+		const suffixes: ImageSuffix[] = ["sprite", "artwork", "shiny", "shiny-artwork", "home", "shiny-home"];
+		const images = [...suffixes.flatMap((suffix) => [imagePath(25, suffix), imagePath("venusaur-mega", suffix)]), itemImagePath("oran-berry")];
+		const records = ["pokemon/25.json", "species/25.json", "evolution-chain/10.json", "moves/tackle.json", "png", "images/25-sprite.png.json"];
+		for (const key of [...images, ...records]) await cache.writeBinary(key, new ArrayBuffer(4));
+
+		await repository.removeOldRecords();
+
+		expect((await cache.keys()).sort()).toEqual([...images].sort());
+	});
+
+	it("removeOldRecords leaves what it couldn't delete to the next start", async () => {
+		const { cache, repository } = makeRepository();
+		await cache.writeBinary("pokemon/25.json", new ArrayBuffer(4));
+		vi.spyOn(cache, "remove").mockRejectedValueOnce(new Error("fake failure deleting"));
+
+		await expect(repository.removeOldRecords()).rejects.toThrow("fake failure deleting");
+		expect(await cache.keys()).toEqual(["pokemon/25.json"]);
+		await repository.removeOldRecords();
+
+		expect(await cache.keys()).toEqual([]);
 	});
 });
 

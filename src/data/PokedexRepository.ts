@@ -326,7 +326,17 @@ export class PokedexRepository {
 		return bundle;
 	}
 
-	// Settings page's "Clear cache": the images in memory and the store go
+	// At each start: deletes the PokeAPI records that versions before 0.7.0
+	// stored beside the images, which nothing reads now. Every stored image's key
+	// ends in .png, and no record's does. No "done" flag: with none left this only
+	// lists the keys, and records an older version writes later go at the next
+	// start of this one. Rejects when it fails, leaving the rest to the next start.
+	async removeOldRecords(): Promise<void> {
+		const old = (await this.cache.keys()).filter((key) => !key.endsWith(".png"));
+		await this.cache.remove(old);
+	}
+
+	// Settings page's "Clear images": the images in memory and the store go
 	// together, since a later read is served from memory without writing the store
 	// again — clearing the store alone would leave it empty for the rest of the
 	// session. A download already in flight when this runs isn't cancelled

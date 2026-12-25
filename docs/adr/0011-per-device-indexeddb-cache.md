@@ -13,3 +13,5 @@ The PokeAPI cache used to live in `{manifest.dir}/cache`, inside the vault's `.o
 **Consequences:** every device fills its own cache from PokeAPI, so a new device's first load is a cold one. The store is untested by convention, like `PokeApiClient`: vitest has no IndexedDB. Repository behaviour is tested against `MemoryCacheStore`, and the store itself is checked live.
 
 **Reopen when** a device's cold fill proves too slow or too heavy to accept (the spec's device checks, #18), or Obsidian ships a per-device, unsynced file location that plugins can write to.
+
+**Note (2026-12-25, #107):** the store now holds only images, since Pokémon data ships in the plugin (ADR-0031). The JSON records older versions stored are deleted at each start (`PokedexRepository.removeOldRecords`), with no "done" flag, as the old folder is. The database version stays at 1, so 0.6.0 can still open the store: it finds its images and downloads its records again. A new device's first open is no longer a cold one for data, only for the images it shows. The old folder's Notice now says that only images are stored on each device.

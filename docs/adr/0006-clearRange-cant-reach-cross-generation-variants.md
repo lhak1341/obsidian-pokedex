@@ -1,5 +1,7 @@
 # clearRange can't evict a regional-form variant via any per-generation Delete when its own generation differs from its base species' range
 
+> **Superseded by [ADR-0032](0032-images-load-when-shown-and-are-stored-as-viewed.md)** (#107): the per-generation Cache, Refresh and Delete controls are gone, and images are cleared all together.
+
 An architecture review (candidate 2, 6th round) flagged `getCacheStatus`/`clearRange`/`cacheRange` (`src/data/PokedexRepository.ts`) as reasoning about regional-form generation membership inconsistently: `clearRange`'s eviction swept a discovered variant regardless of whether the variant's own `generationId` matched the generation range being cleared — a real bug, confirmed live: deleting Gen 1's cache silently evicted Alolan Rattata's Gen 7-tagged data, since its base species (dex #19) sits in Gen 1's range even though `REGIONAL_FORMS.alola.generationId` is 7.
 
 **Fix applied:** `clearRange` now gates the eviction on `REGIONAL_FORMS[form.suffix].generationId === generation.id`, closing the silent-wrong-generation-deletion bug (`getCacheStatus`'s comment and CLAUDE.md's cache gotcha updated to match).

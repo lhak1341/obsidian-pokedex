@@ -17,8 +17,8 @@ const DB_VERSION = 1;
 
 // Images are ArrayBuffer plus a MIME type, never Blob records: WebKit has
 // long-standing bugs storing Blobs in IndexedDB. The JSON entries are
-// Pokémon records older versions stored: nothing reads them, but they count in
-// getSizeBytes and go with clear.
+// Pokémon records versions before 0.7.0 stored: nothing reads them, and
+// PokedexRepository.removeOldRecords deletes them at the next start.
 type Entry =
 	| { kind: "json"; value: unknown }
 	| { kind: "binary"; bytes: ArrayBuffer; mime: string };
@@ -141,15 +141,26 @@ export class IndexedDbCacheStore implements CacheStore {
 		await this.put(key, { kind: "binary", bytes: buffer, mime: mimeOf(key) });
 	}
 
+	async keys(): Promise<string[]> {
+		return (await this.run("readonly", (s) => s.getAllKeys())) as string[];
+	}
+
+	// One transaction: all of them go, or none. Requests in it finish in order,
+	// so the last one's result stands for the rest.
+	async remove(keys: string[]): Promise<void> {
+		if (keys.length === 0) return;
+		await this.run("readwrite", (s) => keys.map((key) => s.delete(key))[keys.length - 1]);
+	}
+
 	async clear(): Promise<void> {
 		await this.run("readwrite", (s) => s.clear());
 	}
 
-	// For the settings tab's "Cached data" line: image bytes plus the JSON's
-	// serialized length, close to what the old disk folder reported. Walks a
-	// cursor rather than getAll(), which would hold the whole cache (~150 MB
-	// for a full dex, measured live) in memory at once just to add up sizes.
-	async getSizeBytes(): Promise<number> {
+	// For the settings tab's "Cached images" line: images only, so an old JSON
+	// record not deleted yet doesn't count. Walks a cursor rather than getAll(),
+	// which would hold every stored image (67 MB in the test vault, 2026-12) in
+	// memory at once just to add up sizes.
+	async getImageBytes(): Promise<number> {
 		const db = await this.open();
 		return new Promise((resolve, reject) => {
 			let total = 0;
@@ -158,7 +169,7 @@ export class IndexedDbCacheStore implements CacheStore {
 				const cursor = req.result;
 				if (!cursor) return resolve(total);
 				const entry = cursor.value as Entry;
-				total += entry.kind === "binary" ? entry.bytes.byteLength : (JSON.stringify(entry.value)?.length ?? 0);
+				if (entry.kind === "binary") total += entry.bytes.byteLength;
 				cursor.continue();
 			};
 			req.onerror = () => reject(req.error ?? new Error("IndexedDB cursor failed"));

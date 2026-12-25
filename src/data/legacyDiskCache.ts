@@ -6,7 +6,7 @@ import type { DataAdapter, PluginManifest } from "obsidian";
 // and would carry stale JSON with untrimmed `moves`.
 
 export const LEGACY_CACHE_NOTICE =
-	"Pokedex: the cache now lives on each device and refills as you browse.";
+	"Pokedex: the old synced cache folder was deleted. Only images are stored on each device now.";
 
 // `{manifest.dir}/cache` is where the last DiskCache wrote. The id-keyed
 // folder is where it wrote before it switched to manifest.dir (its migration

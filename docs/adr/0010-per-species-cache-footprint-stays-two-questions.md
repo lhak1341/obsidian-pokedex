@@ -1,5 +1,7 @@
 # A species' cache footprint stays two questions, not one shared description
 
+> **Superseded by [ADR-0032](0032-images-load-when-shown-and-are-stored-as-viewed.md)** (#107): nothing reports how much of a generation is stored or evicts one, so neither question is asked any more.
+
 An architecture review flagged that "what a species owns in the cache" is enumerated in three places in `PokedexRepository`: the status check (`isIdCached`, `isExtrasCached`), eviction (`clearRange` via `evictVarietyForms`, `evictPokemonAssets`, `evictImages`) and `clearAll`. It suggested one description of the footprint consumed by status, evict and prefetch.
 
 On inspection these are not three copies of one list:

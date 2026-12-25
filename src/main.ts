@@ -31,8 +31,12 @@ export default class PokedexPlugin extends Plugin {
 
 		this.cache = IndexedDbCacheStore.forVault(this.app);
 		this.repository = new PokedexRepository(new PokeApiClient(), this.cache, bundledPack);
-		// After layout, so deleting a large synced folder never delays startup.
-		this.app.workspace.onLayoutReady(() => void this.removeSyncedCache());
+		// After layout, so deleting what older versions left never delays startup.
+		this.app.workspace.onLayoutReady(() => {
+			void this.removeSyncedCache();
+			// Said to nobody: the user has nothing to do, and the next start tries again.
+			this.repository.removeOldRecords().catch(() => undefined);
+		});
 
 		this.registerView(
 			VIEW_TYPE_POKEDEX,

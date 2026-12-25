@@ -19,3 +19,6 @@ import { DataPack } from "./DataPack";
 export const bundledPack = new DataPack({
 	abilities, chains, encounters, flavorTexts, forms, items, learnsets, moves, rowlessForms, rows, typeChart,
 }, info.imageExceptions);
+
+// The Data pack's label: the ISO day of the PokeAPI data it was built from.
+export const BUNDLED_PACK_DATE = info.date;

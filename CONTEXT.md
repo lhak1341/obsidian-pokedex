@@ -110,7 +110,7 @@ The two checkbox groups in FilterBar. Each option is one entry in `src/utils/qui
 
 ## Data pack
 
-The versioned, prebuilt Pokémon data the plugin ships: everything it shows that comes from PokeAPI, except images. It holds finished data, ready to show, with values that changed kept for every generation. Tables kept by hand (move roles, defence abilities) are not part of it. It travels inside the plugin and has no version of its own: the plugin version is the pack version, and a new pack means a new plugin release. Its label is the date of the PokeAPI data it was built from. What PokeAPI has wrong is wrong in the pack too, unless a correction kept by hand in the builder covers it (`WRONG_PAST_EV_YIELDS`). "Cache" means only images stored on a device: nothing downloads them ahead of time, and they are cleared all together, not by generation.
+The versioned, prebuilt Pokémon data the plugin ships: everything it shows that comes from PokeAPI, except images. It holds finished data, ready to show, with values that changed kept for every generation. Tables kept by hand (move roles, defence abilities) are not part of it. It travels inside the plugin and has no version of its own: the plugin version is the pack version, and a new pack means a new plugin release. Its label is the date of the PokeAPI data it was built from. What PokeAPI has wrong is wrong in the pack too, unless a correction kept by hand in the builder covers it (`WRONG_PAST_EV_YIELDS`).
 
 `bun run build:pack` writes its eleven parts (`PackParts`, `src/data/packParts.ts`) to `src/data/pack/`, the build compresses them into `main.js`, and `DataPack` (`src/data/DataPack.ts`) unpacks a part the first time something asks for it.
 
@@ -130,7 +130,11 @@ Every member's card opens its detail screen. Most members have a browse row; 14 
 
 The up-to-four images a Pokemon (or a Mega/Gigantamax variety) can own: `sprite`, `artwork`, `shiny`, `shiny-artwork`. `IMAGE_SET` in `src/data/imageSet.ts` is their single table.
 
-`PokedexRepository` hands images out as blob URLs (`ImageMemory`) and stores each one's bytes as it is viewed; nothing downloads them ahead of time. Each image fails on its own, to `null`. No row or detail screen needs an image: browse rows carry none, and a Pokemon's own sprite is asked for by id when something draws it (`getSprite`: memory, the store, then the network), where a failure leaves an empty box and the next draw asks again. An image's URL follows from the Pokémon's or form's PokeAPI id (`imageUrl`), except for the few the Data pack lists (`imageExceptions`). A Sprite style switch asks again only for the large images of the open Pokémon and its selected form. `ImageBundle` is the fetched shape; `PortraitImageSource` (`types.ts`) is the `*DataUri` shape the portrait is chosen from and is intentionally separate.
+Every image is optional, the sprite included. Each is asked for when a screen that uses it is drawn (memory, the Image cache, then the network) and fails on its own: nothing else waits for it, and the next draw asks again. A failed one's space stays empty, except that the portrait falls back to another image it has and a team's evolution stage shows two letters. Browse rows carry no image; a Pokemon's sprite is asked for by id (`getSprite`), its large images, shiny ones included, with its detail screen (`getLargeImages`) and a form's when it is selected (`getFormImages`), all handed out as blob URLs (`ImageMemory`). An image's URL follows from the Pokémon's or form's PokeAPI id (`imageUrl`), except for the few the Data pack lists (`imageExceptions`). A Sprite style switch asks again only for the large images of the open Pokémon and its selected form. `ImageBundle` is the fetched shape; `PortraitImageSource` (`types.ts`) is the `*DataUri` shape the portrait is chosen from and is intentionally separate.
+
+## Image cache
+
+The images stored on this device as they are viewed: sprites, artwork and item images, never downloaded ahead of time and cleared all together (Settings' Clear images), not by generation. Pictures on screen stay after a clear. Plain "cache" in the UI and docs always means this. It is per device and never synced (`IndexedDbCacheStore`, ADR-0011, ADR-0032), and holds nothing else: records that older versions stored are deleted at each start.
 
 ## Browse screen
 

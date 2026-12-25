@@ -16,3 +16,5 @@ An architecture review (2026-12-10, candidate 3) found that a cache clear broke 
 **Note (2026-12-25, #95):** Card view's `contentBounds` no longer keys by URL after a clear: `Sprite.svelte` keys it by the sprite's cache path, taken from the Pokémon's id.
 
 **Note (2026-12-25, #97):** table rows no longer hold a sprite URL, so a reload replaces none. `Sprite.svelte` and the detail portrait ask by id and keep the URL while they are drawn, which is what a revoke would still break.
+
+**Note (2026-12-25, #107):** Settings' Clear images (`clearAll`) is the only clear left, and the decision stands for it. The points above about Delete, Refresh, `clearRange` and reloading rows no longer apply: a row holds no image, and its data can't go stale while the plugin runs.
