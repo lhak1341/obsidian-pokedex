@@ -1,232 +1,149 @@
 import { describe, expect, it, vi } from "vitest";
-import { bulbasaur, FakePokeApiClient, fixturePack, MemoryCacheStore, RecordingObjectUrls } from "../data/__fixtures__/fakes";
+import { FakePokeApiClient, fixturePack, MemoryCacheStore, RecordingObjectUrls } from "../data/__fixtures__/fakes";
+import { imageUrl } from "../data/imageSet";
 import { PokedexRepository } from "../data/PokedexRepository";
 import { VarietyToggleState } from "./VarietyToggleState";
 
+const MEGA_X = { key: "charizard-mega-x", id: 10034 };
+const GMAX = { key: "charizard-gmax", id: 10196 };
+
 function makeState(imageBudgetBytes?: number) {
 	const client = new FakePokeApiClient();
-	const cache = new MemoryCacheStore();
 	const objectUrls = new RecordingObjectUrls();
-	const repository = new PokedexRepository(client, cache, fixturePack(), { objectUrls, imageBudgetBytes });
-	return { client, objectUrls, repository, toggle: new VarietyToggleState(repository) };
+	const repository = new PokedexRepository(client, new MemoryCacheStore(), fixturePack(), { objectUrls, imageBudgetBytes });
+	const toggle = new VarietyToggleState(repository);
+	const portrait = () => {
+		const { activeKey, images } = toggle.snapshot();
+		return [activeKey, images && repository.imagePathOf(images.artworkDataUri ?? "")];
+	};
+	return { client, objectUrls, repository, toggle, portrait };
 }
 
 function tick(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-// Opens `id`'s large images as a detail screen's extras stage does, stopping
-// once they land, so no chain member is fetched.
-async function openLargeImages(repository: PokedexRepository, id: number): Promise<void> {
-	let landed = false;
-	await repository.loadEntryExtras(id, "official-artwork", {
-		isCancelled: () => landed,
-		onExtras: () => (landed = true),
+// Holds the client's answer to the first fetch of `url` until the returned
+// release() is called; every other fetch answers at once.
+function holdFirstImage(client: FakePokeApiClient, url: string): () => void {
+	const fetchImageBinary = client.fetchImageBinary.getMockImplementation()!;
+	let release!: () => void;
+	const held = new Promise<void>((resolve) => (release = resolve));
+	let first = true;
+	client.fetchImageBinary.mockImplementation(async (requested) => {
+		if (requested === url && first) {
+			first = false;
+			await held;
+		}
+		return fetchImageBinary(requested);
 	});
+	return release;
 }
 
 describe("VarietyToggleState", () => {
-	it("selectMega sets activeMegaKey and clears an active Gigantamax selection", () => {
-		const { client, toggle } = makeState();
-		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
-		toggle.selectGigantamax("charizard-gmax", "official-artwork");
+	it("selects a form at once, and its images land after", async () => {
+		const { toggle, portrait } = makeState();
+		const seen: unknown[] = [];
 
-		toggle.selectMega("charizard-mega-x", "official-artwork");
+		toggle.select(MEGA_X, "official-artwork", () => seen.push(portrait()));
+		expect(seen).toEqual([["charizard-mega-x", null]]);
+		await tick();
 
-		expect(toggle.activeMegaKey).toBe("charizard-mega-x");
-		expect(toggle.activeGigantamaxKey).toBeNull();
+		expect(seen).toEqual([["charizard-mega-x", null], ["charizard-mega-x", "images/charizard-mega-x-artwork.png"]]);
 	});
 
-	it("selectGigantamax sets activeGigantamaxKey and clears an active Mega selection", () => {
-		const { client, toggle } = makeState();
-		client.variantPokemon.set("charizard-gmax", { ...bulbasaur });
-		toggle.selectMega("charizard-mega-x", "official-artwork");
+	it("selecting a Gigantamax form leaves the Mega form, whose late images are dropped", async () => {
+		const { client, toggle, portrait } = makeState();
+		const release = holdFirstImage(client, imageUrl(MEGA_X.id, "artwork"));
+		toggle.select(MEGA_X, "official-artwork");
+		toggle.select(GMAX, "official-artwork");
+		await tick();
+		expect(portrait()).toEqual(["charizard-gmax", "images/charizard-gmax-artwork.png"]);
 
-		toggle.selectGigantamax("charizard-gmax", "official-artwork");
+		release();
+		await tick();
 
-		expect(toggle.activeGigantamaxKey).toBe("charizard-gmax");
-		expect(toggle.activeMegaKey).toBeNull();
+		expect(portrait()).toEqual(["charizard-gmax", "images/charizard-gmax-artwork.png"]);
 	});
 
-	it("selecting null clears the selection without calling the repository", () => {
-		const { client, toggle } = makeState();
+	it("a new form starts without the last one's images", async () => {
+		const { toggle, portrait } = makeState();
+		toggle.select(MEGA_X, "official-artwork");
+		await tick();
 
-		toggle.selectMega(null, "official-artwork");
-		toggle.selectGigantamax(null, "official-artwork");
+		toggle.select(GMAX, "official-artwork");
 
-		expect(toggle.activeMegaKey).toBeNull();
-		expect(toggle.activeGigantamaxKey).toBeNull();
-		expect(client.fetchPokemon).not.toHaveBeenCalled();
+		expect(portrait()).toEqual(["charizard-gmax", null]);
 	});
 
-	it("re-selecting a cached form refreshes it from the repository without refetching, so an image the LRU evicted meanwhile comes back live", async () => {
-		const { client, objectUrls, repository, toggle } = makeState(600);
+	it.each(["select(null)", "resetSelection()"])("%s goes back to the base Pokémon, and drops images still on their way", async (how) => {
+		const { client, toggle, portrait } = makeState();
+		const release = holdFirstImage(client, imageUrl(MEGA_X.id, "artwork"));
+		toggle.select(MEGA_X, "official-artwork");
+
+		if (how === "select(null)") toggle.select(null, "official-artwork");
+		else toggle.resetSelection();
+		release();
+		await tick();
+
+		expect(portrait()).toEqual([null, null]);
+	});
+
+	it("stays selected offline, with no images", async () => {
+		const { client, toggle } = makeState();
+		client.fetchImageBinary.mockRejectedValue(new Error("offline"));
+
+		toggle.select(MEGA_X, "official-artwork");
+		await tick();
+
+		const none = { spriteDataUri: null, artworkDataUri: null, shinyDataUri: null, shinyArtworkDataUri: null };
+		expect(toggle.snapshot()).toEqual({ activeKey: "charizard-mega-x", images: none });
+	});
+
+	// The large images are blob URLs, and a revoked one never loads.
+	it("selecting a form again shows live URLs after the image LRU evicted its last ones", async () => {
+		const { client, objectUrls, repository, toggle } = makeState(300);
 		client.imageSize = 100;
-		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
-		client.variantPokemon.set("charizard-gmax", { ...bulbasaur });
-		toggle.selectMega("charizard-mega-x", "official-artwork");
-		toggle.selectGigantamax("charizard-gmax", "official-artwork");
+		toggle.select(MEGA_X, "official-artwork");
 		await tick();
-		await openLargeImages(repository, 2);
-		await openLargeImages(repository, 3);
+		const first = toggle.snapshot().images?.artworkDataUri ?? "";
+		toggle.select(null, "official-artwork");
+		await repository.getLargeImages(2, "official-artwork");
+		expect(objectUrls.live.has(first)).toBe(false);
 
-		toggle.selectMega("charizard-mega-x", "official-artwork");
-		toggle.selectGigantamax("charizard-gmax", "official-artwork");
+		toggle.select(MEGA_X, "official-artwork");
 		await tick();
 
-		expect(client.fetchPokemon).toHaveBeenCalledTimes(4);
-		for (const detail of [toggle.megaFormCache["charizard-mega-x"], toggle.gigantamaxFormCache["charizard-gmax"]]) {
-			expect(objectUrls.live.has(detail?.artworkDataUri ?? "")).toBe(true);
-		}
+		expect(objectUrls.live.has(toggle.snapshot().images?.artworkDataUri ?? "")).toBe(true);
 	});
 
-	it("selecting a new key fetches, fills the cache, and fires onUpdate for the sync selection and the async cache-fill", async () => {
-		const { client, toggle } = makeState();
-		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
-		const updates: number[] = [];
-
-		toggle.selectMega("charizard-mega-x", "official-artwork", () => updates.push(Object.keys(toggle.megaFormCache).length));
-		expect(updates).toEqual([0]);
-
+	it("reselect() keeps the images shown until the new render's land, and drops an older request", async () => {
+		const { client, toggle, portrait } = makeState();
+		toggle.select(MEGA_X, "official-artwork");
 		await tick();
-
-		expect(updates).toEqual([0, 1]);
-		expect(toggle.megaFormCache["charizard-mega-x"]).toBeDefined();
-	});
-
-	// No variety pokemon set on the fake client: fetching the form rejects.
-	it("a failed load clears the selection and reports it once, so one more click retries", async () => {
-		const { toggle } = makeState();
-		const failed: string[] = [];
-		const updates: (string | null)[] = [];
-
-		toggle.selectMega("charizard-mega-x", "official-artwork", () => updates.push(toggle.activeMegaKey), (key) => failed.push(key));
-		await tick();
-
-		expect(toggle.activeMegaKey).toBeNull();
-		expect(toggle.megaFormCache["charizard-mega-x"]).toBeUndefined();
-		expect(failed).toEqual(["charizard-mega-x"]);
-		expect(updates).toEqual(["charizard-mega-x", null]);
-	});
-
-	// The answer for `name` waits for the returned release, then rejects.
-	function holdFailing(client: FakePokeApiClient, name: string): () => void {
-		const fetchPokemon = client.fetchPokemon.getMockImplementation()!;
-		let release!: () => void;
-		const held = new Promise<void>((resolve) => (release = resolve));
-		client.fetchPokemon.mockImplementation(async (idOrName) => {
-			if (idOrName !== name) return fetchPokemon(idOrName);
-			await held;
-			throw new Error(`fake failure fetching ${name}`);
-		});
-		return release;
-	}
-
-	it("a render switch while a failing form is in flight reverts once and reports once", async () => {
-		const { client, toggle } = makeState();
-		const release = holdFailing(client, "charizard-mega-x");
-		const failed: string[] = [];
-		const onFailed = (key: string) => failed.push(key);
-
-		toggle.selectMega("charizard-mega-x", "official-artwork", undefined, onFailed);
-		toggle.reselect("home", undefined, onFailed);
-		release();
-		await tick();
-
-		expect(toggle.activeMegaKey).toBeNull();
-		expect(failed).toEqual(["charizard-mega-x"]);
-	});
-
-	it("a failure that lands after a switch to the other form changes nothing and reports nothing", async () => {
-		const { client, toggle } = makeState();
-		client.variantPokemon.set("charizard-gmax", { ...bulbasaur });
-		const release = holdFailing(client, "charizard-mega-x");
-		const failed: string[] = [];
-		const onFailed = (key: string) => failed.push(key);
-
-		toggle.selectMega("charizard-mega-x", "official-artwork", undefined, onFailed);
-		toggle.selectGigantamax("charizard-gmax", "official-artwork", undefined, onFailed);
-		release();
-		await tick();
-
-		expect(toggle.activeGigantamaxKey).toBe("charizard-gmax");
-		expect(toggle.gigantamaxFormCache["charizard-gmax"]).toBeDefined();
-		expect(failed).toEqual([]);
-	});
-
-	it("a Gigantamax failure clears its selection and reports it", async () => {
-		const { toggle } = makeState();
-		const failed: string[] = [];
-
-		toggle.selectGigantamax("charizard-gmax", "official-artwork", undefined, (key) => failed.push(key));
-		await tick();
-
-		expect(toggle.activeGigantamaxKey).toBeNull();
-		expect(failed).toEqual(["charizard-gmax"]);
-	});
-
-	it("reselect() asks again for the selected form only, in the new render", async () => {
-		const { client, repository, toggle } = makeState();
-		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
-		toggle.selectMega("charizard-mega-x", "official-artwork");
-		await tick();
-		expect(repository.imagePathOf(toggle.megaFormCache["charizard-mega-x"].artworkDataUri!)).toBe(
-			"images/charizard-mega-x-artwork.png",
-		);
+		const release = holdFirstImage(client, imageUrl(MEGA_X.id, "home"));
 
 		toggle.reselect("home");
 		await tick();
-
-		expect(repository.imagePathOf(toggle.megaFormCache["charizard-mega-x"].artworkDataUri!)).toBe(
-			"images/charizard-mega-x-home.png",
-		);
-	});
-
-	it("reselect() with nothing selected asks the repository for nothing", () => {
-		const { repository, toggle } = makeState();
-		const getMegaForm = vi.spyOn(repository, "getMegaForm");
-		const getGigantamaxForm = vi.spyOn(repository, "getGigantamaxForm");
-		toggle.reselect("home");
-		expect(getMegaForm).not.toHaveBeenCalled();
-		expect(getGigantamaxForm).not.toHaveBeenCalled();
-	});
-
-	// The race a render on the repository used to lose: the first select's
-	// artwork answer landed after the switch's HOME one and overwrote it.
-	it("a render switch while the selected form is in flight keeps the new render's form", async () => {
-		const { client, repository, toggle } = makeState();
-		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
-		const getMegaForm = repository.getMegaForm.bind(repository);
-		let release!: () => void;
-		const held = new Promise<void>((resolve) => (release = resolve));
-		vi.spyOn(repository, "getMegaForm").mockImplementation(async (key, render) => {
-			const answer = getMegaForm(key, render);
-			if (render === "official-artwork") await held;
-			return answer;
-		});
-
-		toggle.selectMega("charizard-mega-x", "official-artwork");
-		toggle.reselect("home");
-		await tick();
+		expect(portrait()).toEqual(["charizard-mega-x", "images/charizard-mega-x-artwork.png"]);
+		toggle.reselect("official-artwork");
 		release();
 		await tick();
+		expect(portrait()).toEqual(["charizard-mega-x", "images/charizard-mega-x-artwork.png"]);
 
-		expect(repository.imagePathOf(toggle.megaFormCache["charizard-mega-x"].artworkDataUri!)).toBe(
-			"images/charizard-mega-x-home.png",
-		);
+		toggle.reselect("home");
+		await tick();
+		expect(portrait()).toEqual(["charizard-mega-x", "images/charizard-mega-x-home.png"]);
 	});
 
-	it("resetSelection clears both keys but leaves both caches untouched", async () => {
+	it("reselect() asks nothing with no form selected", async () => {
 		const { client, toggle } = makeState();
-		client.variantPokemon.set("charizard-mega-x", { ...bulbasaur });
-		toggle.selectMega("charizard-mega-x", "official-artwork");
+		const onUpdate = vi.fn();
+
+		toggle.reselect("home", onUpdate);
 		await tick();
-		expect(toggle.megaFormCache["charizard-mega-x"]).toBeDefined();
 
-		toggle.resetSelection();
-
-		expect(toggle.activeMegaKey).toBeNull();
-		expect(toggle.activeGigantamaxKey).toBeNull();
-		expect(toggle.megaFormCache["charizard-mega-x"]).toBeDefined();
+		expect(client.fetchImageBinary).not.toHaveBeenCalled();
+		expect(onUpdate).not.toHaveBeenCalled();
 	});
 });

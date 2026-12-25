@@ -5,8 +5,8 @@ import pastAbilities from "../data/__fixtures__/past-abilities-2026-12.json";
 import pastStats from "../data/__fixtures__/past-stats-2026-12.json";
 import pastTypes from "../data/__fixtures__/past-types-2026-12.json";
 import { makeRow } from "../data/__fixtures__/rows";
-import { toChainMember, toEntry, toMegaFormDetail, toStoredPokemon, toTableRow } from "../data/normalize";
-import type { PokedexTableRow } from "../data/types";
+import { toStoredPokemon, toTableRow } from "../data/normalize";
+import type { MegaForm, PokedexTableRow, RawPokemon } from "../data/types";
 import { offeredAbilities } from "./abilityOptions";
 import { scopeChainMembers, scopeMegaForm, scopeRowsToActiveGen, scopeToActiveGen } from "./activeGenScope";
 import { FIELDS, formatEvYield } from "./fields";
@@ -192,7 +192,7 @@ describe("scopeToActiveGen: typing", () => {
 	it("gives the badges, the Type filter and the evolution card one typing", () => {
 		const pokemon = toStoredPokemon({ ...bulbasaur, ...pastTypes.togetic });
 		const row = toTableRow(pokemon, bulbasaurSpecies);
-		const members = { [row.id]: toChainMember(pokemon) };
+		const members = { [row.id]: { typesAllGens: row.typesAllGens, hasEntry: true } };
 		for (const [gen, typing] of [[5, ["normal", "flying"]], [6, ["fairy", "flying"]]] as const) {
 			const [scoped] = scopeRowsToActiveGen([row], gen);
 			const matchedBy = (type: string) => filterPokemon([scoped], { ...EMPTY_FILTERS, types: [type] }).length === 1;
@@ -275,9 +275,8 @@ describe("scopeToActiveGen: abilities", () => {
 	// The Abilities panel draws the scoped entry's abilities; the Ability
 	// filter, its list and the Quirks read the scoped row's.
 	it("gives the Abilities panel, the Ability filter, its list and the Compound Eyes quirk one set of abilities", () => {
-		const noImages = { artwork: null, shiny: null, shinyArtwork: null };
-		const entry = toEntry(abilityPokemon("dustox"), bulbasaurSpecies, null, noImages);
 		const row = abilityRow("dustox");
+		const entry = { ...row };
 		const compoundEyes = QUIRKS.find((q) => q.key === "compound-eyes");
 		if (!compoundEyes) throw new Error("no Compound Eyes quirk");
 		for (const [gen, names] of [[4, ["shield-dust"]], [5, ["shield-dust", "compound-eyes"]]] as const) {
@@ -293,8 +292,12 @@ describe("scopeToActiveGen: abilities", () => {
 });
 
 describe("scopeMegaForm", () => {
-	const noImages = { sprite: null, artwork: null, shiny: null, shinyArtwork: null };
-	const megaAlakazam = toMegaFormDetail({ ...bulbasaur, ...pastStats["alakazam-mega"] }, noImages);
+	// The dated fields the Data pack's builder reads from the variety's record.
+	const megaForm = (raw: RawPokemon): MegaForm => {
+		const { abilitiesAllGens, typesAllGens, statsAllGens } = toTableRow(toStoredPokemon(raw), bulbasaurSpecies);
+		return { key: raw.name, label: "Mega", id: raw.id, abilitiesAllGens, typesAllGens, statsAllGens };
+	};
+	const megaAlakazam = megaForm({ ...bulbasaur, ...pastStats["alakazam-mega"] });
 
 	it("shows Mega Alakazam's old Sp. Def through Gen 6, and below Gen 6 as the oldest known value", () => {
 		for (const gen of [1, 3, 6]) expect(scopeMegaForm(megaAlakazam, gen).stats.specialDefense, `Gen ${gen}`).toBe(95);
@@ -304,12 +307,12 @@ describe("scopeMegaForm", () => {
 	});
 
 	it("keeps Mega Gardevoir's Fairy typing below Gen 6, where its base form is Psychic", () => {
-		const megaGardevoir = toMegaFormDetail({ ...bulbasaur, ...pastTypes["gardevoir-mega"] }, noImages);
+		const megaGardevoir = megaForm({ ...bulbasaur, ...pastTypes["gardevoir-mega"] });
 		expect(scopeMegaForm(megaGardevoir, 3).types).toEqual(["psychic", "fairy"]);
 	});
 
 	it("shows a Mega form's abilities, which PokeAPI dates in no generation", () => {
-		const megaGengar = toMegaFormDetail({ ...bulbasaur, ...pastAbilities["gengar-mega"] }, noImages);
+		const megaGengar = megaForm({ ...bulbasaur, ...pastAbilities["gengar-mega"] });
 		expect(scopeMegaForm(megaGengar, 3).abilities).toEqual([{ name: "shadow-tag", isHidden: false }]);
 	});
 

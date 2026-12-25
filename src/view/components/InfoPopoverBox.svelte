@@ -10,9 +10,8 @@
 
 	// Shared by AbilitiesPanel, HeldItemsPanel and MoveBrowser: the box
 	// itself (position, box chrome, above/below flip), leaving content to
-	// the caller via `children` — the three panels' content differs (a
-	// fetch-driven loading/error/text status vs. a plain prefetched
-	// description), only the box around it was ever identical. Because this
+	// the caller via `children` — the panels' content differs, only
+	// the box around it is identical. Because this
 	// is a real component (not infoPopover.svelte.ts's bare runes module),
 	// it can own its own scoped styles for markup it renders itself — the
 	// above/below position rule no longer needs a per-caller copy.

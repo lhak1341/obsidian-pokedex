@@ -309,12 +309,15 @@
 		<TeamScreen
 			{teams}
 			{rows}
-			loadEvolutionChain={(id) => repository.getScopedEvolutionChain(id)}
-			loadLearnset={(id) => repository.getLearnset(id)}
-			loadMoveDetail={(name) => repository.getMoveDetails(name)}
-			loadAbilityDescription={(name) => repository.getAbilityDescription(name)}
+			loadEvolutionChain={async (id) => repository.getEvolutionChain(id)}
+			loadLearnset={async (id) => repository.getLearnset(id)}
+			loadMoveDetail={async (name) => repository.getMoveDetails(name)}
+			getAbilityDescription={(name) => repository.getAbilityDescription(name)}
 			loadItemImage={(name) => repository.getItemImage(name)}
-			loadMoveDetails={(names, onResult) => repository.getMoveDetailsForMoves(names, onResult)}
+			loadMoveDetails={async (names, onResult) => {
+				await tick();
+				for (const name of names) onResult(name, repository.getMoveDetails(name));
+			}}
 			{enabledGenerations}
 			onOpenSettings={openSettings}
 			useTypeIcons={settings.useTypeIcons}

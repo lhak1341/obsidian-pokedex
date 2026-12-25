@@ -54,10 +54,9 @@ describe("resolveTabsForGen", () => {
 
 	// The actual bug this covers: Active Gen defaults to LATEST_GEN for every
 	// fresh install, so falling back to "LATEST_GEN's tabs" specifically used
-	// to be a no-op whenever activeGen was already LATEST_GEN — a moves/
-	// flavor-text cache trimmed before that generation's support existed (see
-	// PokedexRepository's isStale comments) would show zero tabs/rows forever,
-	// with no fallback actually firing. Falling back to the nearest *other*
+	// to be a no-op whenever activeGen was already LATEST_GEN — an entry that
+	// generation's games leave out showed zero tabs and rows, with no fallback
+	// actually firing. Falling back to the nearest *other*
 	// generation instead fixes this.
 	it("falls back to an older generation when the active gen is already the latest and has no data", () => {
 		const versionsWithMoves = new Set(["firered-leafgreen"]);

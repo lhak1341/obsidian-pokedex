@@ -60,8 +60,12 @@ describe("the committed Data pack", () => {
 
 	it("reads the same, in every part, once compressed into main.js", () => {
 		const compressed = Object.fromEntries(PACK_PARTS.map((part) => [part, compressPart(packFile(`${part}.jsonl`))])) as CompressedPack;
-		const pack = new DataPack(compressed);
+		const pack = new DataPack(compressed, {});
 		for (const part of PACK_PARTS) expect(pack.records(part)).toEqual(parsePart(packFile(`${part}.jsonl`)));
+		// Read by name, which finds only records that stand together.
+		for (const part of ["learnsets", "flavorTexts"] as const) {
+			expect(rowNames.flatMap((name): unknown[] => pack.recordsNamed(part, name)), part).toEqual(pack.records(part));
+		}
 	});
 
 	it("lists its rows by dex number, a regional form after its base Pokémon", () => {

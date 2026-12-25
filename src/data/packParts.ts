@@ -1,5 +1,5 @@
 import type { TypeChartEra } from "./typeChart";
-import type { DatedTypes, EvolutionNode, GigantamaxFormSummary, MegaFormDetail, MegaFormSummary, MoveDetail, PokedexEntry, PokedexTableRow, PortraitImageSource } from "./types";
+import type { DatedTypes, EvolutionNode, GigantamaxForm, MegaForm, MoveDetail, PokedexEntry, PokedexTableRow } from "./types";
 
 // The Data pack's parts (CONTEXT.md "Data pack"), as `bun run build:pack`
 // writes them to src/data/pack/: one file each, one JSON record per line.
@@ -45,16 +45,11 @@ export type PackChain =
 	| [usedBy: number[], chain: PackChainNode]
 	| [usedBy: number[], chain: PackChainNode, rowlessTypes: Record<string, DatedTypes>];
 
-// The id is the variety's PokeAPI id, which its image URLs follow from; the
-// key names its stored images.
-export type PackMegaForm = MegaFormSummary & { id: number } & Omit<MegaFormDetail, keyof PortraitImageSource>;
-export type PackGigantamaxForm = GigantamaxFormSummary & { id: number };
-
 // What a detail screen shows of a Pokémon's forms and breeding past its row.
 export interface PackForms extends Pick<PokedexEntry, "eggGroups" | "genderRate"> {
 	pokemonName: string;
-	megaForms: PackMegaForm[];
-	gigantamaxForms: PackGigantamaxForm[];
+	megaForms: MegaForm[];
+	gigantamaxForms: GigantamaxForm[];
 }
 
 interface PackNamed {

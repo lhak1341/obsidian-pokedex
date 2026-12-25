@@ -58,9 +58,9 @@ Implemented by `PokedexView`, whose `getState`/`setState` carry a `NavRecord`, o
 
 ## Variety toggle
 
-The detail screen's Mega/Gigantamax display state: which variety (if any) is currently shown in place of the base species, and the session-lifetime cache of forms already fetched. In-game, Mega and Gigantamax/Dynamax are mutually exclusive on the same Pokemon — selecting one always deactivates the other, even for a species (e.g. Venusaur) with both available to toggle independently.
+Which Mega or Gigantamax form (if any) a detail screen shows in place of the base Pokémon. In-game the two are mutually exclusive on the same Pokémon, so one form is selected at a time, even for a species with both (Venusaur). A change of Pokémon clears it.
 
-Implemented as `VarietyToggleState` (`src/view/VarietyToggleState.ts`, tested). A change of Pokémon clears the selection, never the form cache. The form is fetched on the click, or read from the store when it was viewed before. A failed load clears the selection and reports it, so a selected badge always means its form loaded and one more click retries; a failure that a newer click, a switch to the other form or a deselect has superseded is dropped silently. A Gigantamax form changes only the portrait, never types, stats or abilities (verified live, Gengar vs. gengar-gmax), so the portrait and the rest read two different priority chains on purpose (see `DetailScreen.svelte`'s `portraitUri`).
+Selecting a form can't fail: its typing, stats and abilities are already in the entry, from the Data pack. Its images load on their own, and the portrait stays the base Pokémon's until one lands, so also for a form never seen before while offline. A Gigantamax form changes only the portrait, never types, stats or abilities (verified live, Gengar vs. gengar-gmax). `VarietyToggleState` (`src/view/VarietyToggleState.ts`, tested) holds the selection and its images.
 
 ## Evolution stage
 
@@ -114,11 +114,7 @@ The versioned, prebuilt Pokémon data the plugin ships: everything it shows that
 
 `bun run build:pack` writes its ten parts (`PackParts`, `src/data/packParts.ts`) to `src/data/pack/`, the build compresses them into `main.js`, and `DataPack` (`src/data/DataPack.ts`) unpacks a part the first time something asks for it.
 
-Half read (spec #93): browse rows and capture places come from it. A detail screen's and a Team's other data is still fetched from PokeAPI and cached per device, as Entry load describes.
-
-## Entry load
-
-What opening one Pokemon's detail screen loads, in order: the core (pokemon, species, a regional form's own text), then the move pool and the extras side by side (large images in the chosen render, the evolution chain with its variety ids), then the chain members' types. No image can keep the screen from opening. No sprite is part of it: the portrait and each evolution card ask for theirs by id (`getSprite`), as a table row does. Defined once, as `PokedexRepository.loadEntry` (its comment holds the rules), and stored as it loads, so a Pokémon opened once opens again with no network. Mega and Gigantamax forms are not part of it (Variety toggle), and nor are ability and held-item descriptions, which load on hover. A Sprite style switch re-runs only the extras stage, `loadEntryExtras`.
+Browse rows and detail screens come from it, whole and at once: `PokedexRepository.getEntry` waits for nothing. A Team's data does too, though its screen still has the loading and failed states from when it was fetched, and its type chart and name tables are still separate files (spec #93).
 
 ## Regional form
 
@@ -126,13 +122,15 @@ A regional variety of a species shown as a row of its own beside its base Pokém
 
 ## Chain member
 
-One record per id in the evolution chain a detail screen shows: that Pokemon's typing for every generation (`typesAllGens`), which `scopeChainMembers` cuts to the Active Gen's types, in slot order, so each card's badges agree with the detail page's. The Entry load's extras stage loads them after the chain (`loadEntryExtras`), by id, whatever range is browsed, so a member outside it (Pichu on Pikachu's screen while browsing Gen 1) still gets its type badges. A member that fails to load is an empty one (no types) and does not blank the others. It carries no sprite: its card asks for one by the same id, in a box that keeps its size while the sprite loads and when it fails.
+One Pokémon or form in the evolution chain a detail screen shows, whichever generations are enabled (Pichu on Pikachu's screen while browsing Gen 1). Its card shows its typing, which `scopeChainMembers` cuts to the Active Gen's, so it agrees with the badges on that Pokémon's own screen, and a sprite it asks for by id, in a box that keeps its size while the sprite loads and when it fails.
+
+Most members have a browse row, and their card opens their detail screen. 14 are forms without one (Midnight Lycanroc, Low Key Toxtricity): the Data pack holds only their types, so their card can't be opened (`ChainMember.hasEntry`).
 
 ## Image set
 
 The up-to-four images a Pokemon (or a Mega/Gigantamax variety) can own: `sprite`, `artwork`, `shiny`, `shiny-artwork`. `IMAGE_SET` in `src/data/imageSet.ts` is their single table.
 
-`PokedexRepository` hands images out as blob URLs (`ImageMemory`) and stores each one's bytes as it is viewed; nothing downloads them ahead of time. Each image fails on its own, to `null`. No row or detail screen needs an image: browse rows carry none, and a Pokemon's own sprite is asked for by id when something draws it (`getSprite`: memory, the store, then the network), where a failure leaves an empty box and the next draw asks again. `ImageBundle` is the fetched shape; `PortraitImageSource` (`types.ts`) is the entry-side `*DataUri` shape and is intentionally separate.
+`PokedexRepository` hands images out as blob URLs (`ImageMemory`) and stores each one's bytes as it is viewed; nothing downloads them ahead of time. Each image fails on its own, to `null`. No row or detail screen needs an image: browse rows carry none, and a Pokemon's own sprite is asked for by id when something draws it (`getSprite`: memory, the store, then the network), where a failure leaves an empty box and the next draw asks again. An image's URL follows from the Pokémon's or form's PokeAPI id (`imageUrl`), except for the few the Data pack lists (`imageExceptions`). A Sprite style switch asks again only for the large images of the open Pokémon and its selected form. `ImageBundle` is the fetched shape; `PortraitImageSource` (`types.ts`) is the `*DataUri` shape the portrait is chosen from and is intentionally separate.
 
 ## Browse screen
 

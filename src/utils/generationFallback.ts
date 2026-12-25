@@ -63,14 +63,11 @@ export function resolveTabsForGen<T extends { key: string }>(
 	if (primary.length > 0) return pick(primary, activeGen);
 	// Falling back to LATEST_GEN specifically used to be a no-op whenever
 	// activeGen was already LATEST_GEN (the default Active Gen for every
-	// fresh install, and the common case) — this entry's cached data simply
-	// doesn't cover the active generation's version group/version (e.g. a
-	// moves/flavor-text cache trimmed before this generation's support
-	// existed, see PokedexRepository's isStale comments), and retrying the
-	// exact same failed lookup just re-fails identically, leaving the panel
-	// showing zero tabs and zero rows. Search every other generation instead,
-	// nearest to activeGen first (ties broken toward the later generation),
-	// so a stale/incomplete cache still surfaces whichever data it actually
+	// fresh install, and the common case): retrying the exact same failed
+	// lookup just re-fails identically, leaving the panel showing zero tabs and
+	// zero rows for an entry the active generation's games leave out. Search
+	// every other generation instead, nearest to activeGen first (ties broken
+	// toward the later generation), so the entry still shows whichever data it
 	// has rather than going blank.
 	const candidates = Object.keys(tabsByGen)
 		.map(Number)

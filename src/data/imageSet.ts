@@ -1,9 +1,9 @@
 import { imagePath, type ImageSuffix } from "./cachePaths";
 import type { RawPokemon } from "./types";
 
-// The four images a Pokemon (or a Mega/Gigantamax variety) can own, keyed by
-// the field name normalize.ts's builders and PokedexEntry-side code read them
-// under. Named once here; it used to be written inline at four sites.
+// The four images a Pokemon (or a Mega/Gigantamax variety) can own, as the
+// repository loads them. Named once here; it used to be written inline at four
+// sites.
 export interface ImageBundle {
 	sprite: string | null;
 	artwork: string | null;
@@ -14,8 +14,7 @@ export interface ImageBundle {
 // Single source of truth for "which RawPokemon.sprites field feeds which cache
 // suffix". A Record over ImageSuffix, so adding a suffix to that union without
 // a row here fails typecheck; ALL_IMAGE_SUFFIXES is derived from it.
-// The RawPokemon.sprites fields IMAGE_SET reads — all a variety form's cached
-// record keeps (PokedexRepository's VarietyFormSource).
+// The RawPokemon.sprites fields IMAGE_SET reads.
 export type ImageSources = Pick<RawPokemon["sprites"], "front_default" | "front_shiny" | "other">;
 
 const IMAGE_SET: Record<ImageSuffix, { field: keyof ImageBundle; url: (s: ImageSources) => string | null }> = {
@@ -67,6 +66,11 @@ export function portraitRenderFor(style: "official-artwork" | "home" | "sprite")
 	return style === "home" ? "home" : "official-artwork";
 }
 
+// The bundle field an image fills: artwork and HOME share theirs.
+export function imageField(suffix: ImageSuffix): keyof ImageBundle {
+	return IMAGE_SET[suffix].field;
+}
+
 // The images a detail screen loads past its sprite, for the chosen render.
 // Only these are fetched and stored, never both renders.
 export function largeImageSuffixes(render: PortraitRender): ImageSuffix[] {
@@ -82,9 +86,8 @@ export interface ImageRequest {
 	relPath: string;
 }
 
-// The (url, cache path, bundle field) triple for each requested suffix. Pure:
-// the repository owns the actual fetch (and its mem cache), so this stays
-// testable without a cache or client.
+// The (url, cache path, bundle field) triple for each requested suffix, from
+// the URLs PokeAPI lists: what the Data pack's builder checks imageUrl against.
 export function imageRequests(
 	key: number | string,
 	sprites: ImageSources,

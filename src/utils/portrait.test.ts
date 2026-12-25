@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PortraitImageSource } from "../data/types";
-import { resolvePortrait, resolvePortraitScale } from "./portrait";
+import { portraitSourceOf, resolvePortrait, resolvePortraitScale } from "./portrait";
 
 const full: PortraitImageSource = {
 	spriteDataUri: "sprite",
@@ -58,6 +58,21 @@ describe("resolvePortrait", () => {
 		};
 		expect(resolvePortrait(empty, "official-artwork", false)).toBeNull();
 		expect(resolvePortrait(empty, "official-artwork", true)).toBeNull();
+	});
+});
+
+describe("portraitSourceOf", () => {
+	const own = { ...full, artworkDataUri: "own-artwork" };
+	const none: PortraitImageSource = { spriteDataUri: null, artworkDataUri: null, shinyDataUri: null, shinyArtworkDataUri: null };
+
+	it("takes the form's images once it has a sprite or an artwork", () => {
+		for (const form of [full, { ...none, spriteDataUri: "sprite" }, { ...none, artworkDataUri: "artwork" }]) {
+			expect(portraitSourceOf(form, own)).toBe(form);
+		}
+	});
+
+	it("keeps the Pokémon's own while a form's load, when they all failed, and when only a shiny one came", () => {
+		for (const form of [null, none, { ...none, shinyDataUri: "shiny-sprite" }]) expect(portraitSourceOf(form, own)).toBe(own);
 	});
 });
 

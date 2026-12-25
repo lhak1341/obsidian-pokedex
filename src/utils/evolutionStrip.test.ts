@@ -11,8 +11,8 @@ import type { PokedexTableRow, RawEvolutionChain, RawEvolutionChainLink } from "
 import { evolutionStrip, preEvolutions, shownBranchCount, stageTitle, type StripStage } from "./evolutionStrip";
 import { formatPokemonDisplayName } from "./pokemonDisplay";
 
-// The chain a member's strip is drawn from, made the way the repository's
-// getScopedEvolutionChain makes it: the live chain, scoped to the member's own
+// The chain a member's strip is drawn from, made the way the Data pack's
+// builder makes it: the live chain, scoped to the member's own
 // variety, with variety ids resolved from its species' varieties.
 const raw = liveChains as unknown as Record<string, RawEvolutionChain>;
 const varieties: Record<number, [string, number][]> = {

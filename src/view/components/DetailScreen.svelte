@@ -1,15 +1,14 @@
 <script lang="ts">
-	import { Notice } from "obsidian";
 	import { getContext, onDestroy, onMount, untrack } from "svelte";
 	import { TYPE_COLORS } from "../../data/constants";
 	import { getAdjacentDexEntries } from "../../utils/dexNav";
 	import { nextEvolutionLevels } from "../../data/normalize";
-	import type { PokedexRepository } from "../../data/PokedexRepository";
-	import type { MoveDetail, PokedexTableRow, PortraitImageSource, ViewSettings } from "../../data/types";
+	import type { LargeImages, PokedexRepository } from "../../data/PokedexRepository";
+	import type { PokedexTableRow, PortraitImageSource, ViewSettings } from "../../data/types";
 	import AbilitiesPanel from "./AbilitiesPanel.svelte";
 	import EvChips from "./EvChips.svelte";
 	import FavoriteToggle from "./FavoriteToggle.svelte";
-	import { DetailLoadState, type DetailEntrySnapshot } from "../DetailLoadState";
+	import { DetailLoadState } from "../DetailLoadState";
 	import { artPreviewPosition } from "../../utils/overlayPosition";
 	import { measureOverlay, provideScreenRoot } from "../domPosition";
 	import { LEAF_COMMANDS_CONTEXT, type LeafCommandRegistry } from "../LeafCommandRegistry";
@@ -29,7 +28,7 @@
 	import StatBars from "./StatBars.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
 	import { describeEncounters } from "../../utils/encounters";
-	import { resolvePortrait } from "../../utils/portrait";
+	import { portraitSourceOf, resolvePortrait } from "../../utils/portrait";
 	import { portraitRenderFor } from "../../data/imageSet";
 	import { scopeChainMembers, scopeMegaForm, scopeToActiveGen } from "../../utils/activeGenScope";
 	import { formatDexNumber, formatHeight, formatPokemonDisplayName, formatWeight } from "../../utils/pokemonDisplay";
@@ -69,12 +68,15 @@
 		onSelect: (id: number) => void;
 	} = $props();
 
-	// DetailLoadState is a plain, non-reactive class (tested with plain
-	// vitest, see DetailLoadState.test.ts) — Svelte 5's $state only
-	// deep-proxies plain objects/arrays, not class instances, so mutations
-	// to its fields wouldn't be visible to the template. entryLoad is the
-	// reactive boundary instead, reassigned wholesale from loadState.snapshot()
-	// on every onUpdate callback.
+	// Everything shown but the images, from the Data pack: whole and at once,
+	// so no panel waits or fails. Null for an id with no page of its own (a
+	// saved tab can hold one: a form that is only a Chain member).
+	const entry = $derived(repository.getEntry(id));
+
+	// Its large images arrive after it. DetailLoadState is a plain,
+	// non-reactive class (tested with plain vitest, see DetailLoadState.test.ts)
+	// — Svelte 5's $state only deep-proxies plain objects/arrays, not class
+	// instances, so `largeImages` mirrors its answer on every onUpdate.
 	// $derived (not a plain const) so Svelte doesn't warn about capturing the
 	// `repository` prop outside a reactive scope — it never actually changes
 	// across this component's lifetime (see PokedexApp's template, which
@@ -82,18 +84,9 @@
 	// `repository`), so this evaluates exactly once in practice.
 	const loadState = $derived(new DetailLoadState(repository));
 	onDestroy(() => loadState.cancel());
-
-	// chainMembers: the Chain members (CONTEXT.md), keyed by id, filled in
-	// after the evolution chain arrives. A member outside the browsed range
-	// is fetched then, so this can take a real request.
-	let entryLoad = $state<DetailEntrySnapshot>({
-		entry: null,
-		loading: true,
-		error: null,
-		chainMembers: {},
-	});
+	let largeImages = $state.raw<LargeImages | null>(null);
 	function mirror() {
-		entryLoad = loadState.snapshot();
+		largeImages = loadState.images;
 	}
 
 	// The phone (#32) and rail (#33) tabs. One selection across both bands:
@@ -108,79 +101,40 @@
 
 	// The Remembered tabs (CONTEXT.md): move method, move game, flavor
 	// version. Held here rather than in MoveBrowser/FlavorTextPanel because
-	// both panels are unmounted on every prev/next load (the loading branch
-	// below) and every phone or rail tab switch; like selectedTab, they outlive
+	// both panels are remounted on every prev/next (the {#key} below) and
+	// every phone or rail tab switch; like selectedTab, they outlive
 	// those and reset only with this screen, on a return to the list.
 	let remembered = $state<RememberedTabs>({ ...DEFAULT_REMEMBERED_TABS });
 	function remember(patch: Partial<RememberedTabs>) {
 		remembered = { ...remembered, ...patch };
 	}
 
-	// Reset per-entry (see startLoad below) so switching Pokemon never
+	// Reset per entry (see startLoad below) so switching Pokemon never
 	// leaves a previous one's shiny toggle silently applied.
 	let showShiny = $state(false);
 
-	// loadState.moveDetails is the real accumulator (not reset on id change —
-	// moves repeat heavily across species, nearly everything learns Tackle or
-	// Growl — see DetailLoadState.ts's own comment) and the only place that
-	// invariant is unit-tested (DetailLoadState.test.ts). This is a bare
-	// mirror of it, reassigned wholesale by reference in startLoad's
-	// onMoveDetail callback below — not a second accumulator. Fed streaming,
-	// one move at a time (not part of entryLoad's wholesale mirror, since
-	// DetailLoadState.load() already fetches the whole movepool up front),
-	// and passed down to MoveBrowser as a read-only snapshot; MoveBrowser
-	// takes its tabs from `remembered` below and never triggers a fetch itself.
-	let moveDetails = $state<Record<string, MoveDetail>>({});
-
-	// Owns which Mega/Gigantamax variety (if any) is currently displayed and
-	// the session-lifetime cache of forms already fetched — see
-	// VarietyToggleState's own comment for why it stays a plain class
-	// (same "mirror into $state" reasoning as loadState/entryLoad above).
-	// $derived for the same never-changes-across-lifetime reason as
-	// loadState above.
+	// Which Mega or Gigantamax form (if any) is shown, and its images: mirrored
+	// into $state, and $derived, as loadState is above.
 	const varietyToggle = $derived(new VarietyToggleState(repository));
-	let varietySnapshot = $state<VarietyToggleSnapshot>({
-		activeMegaKey: null,
-		activeGigantamaxKey: null,
-		megaFormCache: {},
-		gigantamaxFormCache: {},
-	});
+	let variety = $state.raw<VarietyToggleSnapshot>({ activeKey: null, images: null });
 	function mirrorVariety() {
-		varietySnapshot = varietyToggle.snapshot();
+		variety = varietyToggle.snapshot();
 	}
-	const activeMegaData = $derived(
-		varietySnapshot.activeMegaKey ? varietySnapshot.megaFormCache[varietySnapshot.activeMegaKey] ?? null : null,
-	);
-	const scopedMega = $derived(activeMegaData && scopeMegaForm(activeMegaData, activeGen));
+	const activeMega = $derived(entry?.megaForms.find((form) => form.key === variety.activeKey) ?? null);
+	const scopedMega = $derived(activeMega && scopeMegaForm(activeMega, activeGen));
 	// The typing the hero's badges and the accent colour show: the selected
 	// Mega form's, else the entry's, at the Active Gen (scopeToActiveGen is
 	// memoized, so this and the template's scopedEntry are one scoping).
-	const heroTypes = $derived(
-		scopedMega?.types ?? (entryLoad.entry ? scopeToActiveGen(entryLoad.entry, activeGen).types : []),
-	);
+	const heroTypes = $derived(scopedMega?.types ?? (entry ? scopeToActiveGen(entry, activeGen).types : []));
 	// The evolution cards' typing, scoped the same way so they agree with the
 	// badges above them.
-	const chainMembers = $derived(scopeChainMembers(entryLoad.chainMembers, activeGen));
-	const activeGigantamaxData = $derived(
-		varietySnapshot.activeGigantamaxKey
-			? varietySnapshot.gigantamaxFormCache[varietySnapshot.activeGigantamaxKey] ?? null
-			: null,
-	);
+	const chainMembers = $derived(entry ? scopeChainMembers(entry.chainMembers, activeGen) : {});
 	// Which large render the detail screen loads (artwork or HOME): passed
 	// with every load and select, never set on the repository.
 	const portraitRender = $derived(portraitRenderFor(spriteStyle));
-	function selectMegaForm(key: string | null) {
-		varietyToggle.selectMega(key, portraitRender, mirrorVariety, reportFormFailure);
-	}
-	function selectGigantamaxForm(key: string | null) {
-		varietyToggle.selectGigantamax(key, portraitRender, mirrorVariety, reportFormFailure);
-	}
-	// The toggle has already cleared the selection (VarietyToggleState), so
-	// the badge reads unselected and one click retries; this says why.
-	function reportFormFailure(key: string) {
-		const forms = [...(entryLoad.entry?.megaForms ?? []), ...(entryLoad.entry?.gigantamaxForms ?? [])];
-		const label = forms.find((form) => form.key === key)?.label ?? "variety";
-		new Notice(`Pokedex: couldn't load the ${label} form.`);
+	function selectForm(key: string | null) {
+		const forms = entry ? [...entry.megaForms, ...entry.gigantamaxForms] : [];
+		varietyToggle.select(forms.find((form) => form.key === key) ?? null, portraitRender, mirrorVariety);
 	}
 
 	// The entry's own sprite, which its load doesn't fetch: asked for by id when
@@ -208,16 +162,13 @@
 	// must render at this component's own root (see its comment), not nested
 	// inside PortraitPanel. portraitScale is async (it decodes the images), so
 	// PortraitPanel reports it back through a bindable.
-	// Two priority chains on purpose: the portrait reads Mega ?? Gigantamax ??
-	// entry, but types, stats, abilities and the accent read Mega ?? entry,
-	// since a Gigantamax form carries only a portrait (GigantamaxFormDetail).
-	// Merging them would read fields a Gigantamax form lacks.
-	const portraitSource = $derived.by((): PortraitImageSource | null => {
-		const form = activeMegaData ?? activeGigantamaxData;
-		if (form) return form;
-		return entryLoad.entry && { ...entryLoad.entry, spriteDataUri };
-	});
-	const portraitUri = $derived(portraitSource && resolvePortrait(portraitSource, spriteStyle, showShiny));
+	// The portrait is the selected form's, Mega or Gigantamax (portraitSourceOf); types, stats, abilities and the accent read the Mega form
+	// only, since a Gigantamax form changes nothing but the portrait.
+	const NO_LARGE_IMAGES: LargeImages = { artworkDataUri: null, shinyDataUri: null, shinyArtworkDataUri: null };
+	const portraitSource = $derived<PortraitImageSource>(
+		portraitSourceOf(variety.images, { ...(largeImages ?? NO_LARGE_IMAGES), spriteDataUri }),
+	);
+	const portraitUri = $derived(resolvePortrait(portraitSource, spriteStyle, showShiny));
 	let portraitScale = $state(1);
 	// A touch held on the portrait (#31; PortraitPanel runs the hold): below
 	// a 760px leaf the identity overlay fades with the toggles.
@@ -255,7 +206,7 @@
 	// -1 means genderless. Eighths of 100 (12.5, 37.5, ...) are exact in
 	// binary floating point, so no rounding needed for display.
 	const femalePct = $derived(
-		entryLoad.entry && entryLoad.entry.genderRate >= 0 ? (entryLoad.entry.genderRate / 8) * 100 : null,
+		entry && entry.genderRate >= 0 ? (entry.genderRate / 8) * 100 : null,
 	);
 	const malePct = $derived(femalePct === null ? null : 100 - femalePct);
 
@@ -271,61 +222,41 @@
 	// the chain root's own level, see nextEvolutionLevels. Empty for a
 	// final-stage member or one whose next evolution is item/trade-driven
 	// (no level threshold to show).
-	const evolvesAtLevels = $derived(
-		entryLoad.entry?.evolutionChain
-			? nextEvolutionLevels(entryLoad.entry.evolutionChain, entryLoad.entry.id)
-			: [],
-	);
+	const evolvesAtLevels = $derived(entry ? nextEvolutionLevels(entry.evolutionChain, entry.id) : []);
 
 	function startLoad(currentId: number) {
 		showShiny = false;
-		// A hold cut short by a remount (the grid swaps out while loading)
-		// sends no lift, so the next entry must not open with its overlay hidden.
+		// A hold cut short by the panels' remount ({#key} below) sends no lift, so
+		// the next entry must not open with its overlay hidden.
 		artPreview = false;
 		varietyToggle.resetSelection();
 		mirrorVariety();
 		askForSprite(currentId);
 		// Untracked: startLoad runs inside the id effect, and a render switch
-		// is the effect below (new images, not a whole new load).
-		const render = untrack(() => portraitRender);
-		const result = loadState.load(currentId, render, mirror, () => {
-			moveDetails = loadState.moveDetails;
-		});
-		// The synchronous prefix of load() (up to its first await) has
-		// already run by the time it returns a pending promise, so this
-		// captures the "loading, nothing rendered yet" reset immediately
-		// rather than waiting a tick.
+		// is the effect below (new images, not another Pokémon).
+		void loadState.load(currentId, untrack(() => portraitRender), mirror);
+		// load() has already dropped the last Pokémon's images.
 		mirror();
-		// `id !== currentId` guards against a stale response landing after
-		// the user has since clicked through to another entry (e.g. from
-		// the evolution chain) before this one settled — load() itself
-		// never rejects, it records failure on `error` instead.
-		void result.then(() => {
-			if (id !== currentId || loadState.cancelled || !loadState.error) return;
-			new Notice(`Pokedex: couldn't load #${currentId} (${loadState.error})`);
-		});
 	}
 
-	$effect(() => {
+	// Before the DOM updates, or the new entry would be drawn once with the last
+	// one's form, shiny toggle and artwork.
+	$effect.pre(() => {
 		startLoad(id);
 	});
 
 	// A style switch between artwork and HOME: the open entry and the
 	// selected form ask again in the new render, and each state class drops
-	// whatever it still had in flight for the old one. Both ignore the render
-	// they already have, so the first run (and "sprite" ⇄ artwork, the same
-	// render) asks nothing.
+	// whatever it still had in flight for the old one. The first run asks
+	// nothing: the load has this render and no form is selected ("sprite" ⇄
+	// artwork is the same render, so it never runs for that).
 	$effect(() => {
 		const render = portraitRender;
 		untrack(() => {
 			void loadState.setRender(render, mirror);
-			varietyToggle.reselect(render, mirrorVariety, reportFormFailure);
+			varietyToggle.reselect(render, mirrorVariety);
 		});
 	});
-
-	function retry() {
-		startLoad(id);
-	}
 
 	// Prev/next by National Dex number — stays on the same regional-form line
 	// (e.g. Hisuian Growlithe -> Hisuian Arcanine) when the currently viewed
@@ -334,8 +265,8 @@
 	// `rows` only holds whatever generations are currently enabled/loaded, so
 	// a disabled generation's gap is skipped rather than surfaced as a target.
 	const adjacent = $derived(
-		entryLoad.entry
-			? getAdjacentDexEntries(rows, entryLoad.entry.dexNumber, entryLoad.entry.formLabel)
+		entry
+			? getAdjacentDexEntries(rows, entry.dexNumber, entry.formLabel)
 			: { prev: null, next: null },
 	);
 
@@ -389,17 +320,10 @@
 			<QuickSearch {rows} {onSelect} />
 		</div>
 
-		{#if entryLoad.loading}
-			<!-- `rows` (already in hand — the browse table that got us here) has
-			this row's dexNumber before the entry itself finishes loading; a
-			regional-form row's own `id` (e.g. 10091) would otherwise flash as
-			the "No." briefly, which isn't what a user typed/clicked to get here. -->
-			<p>Loading #{formatDexNumber(rows.find((r) => r.id === id)?.dexNumber ?? id)}...</p>
-		{:else if entryLoad.error && !entryLoad.entry}
-			<p class="error">Couldn't load this Pokemon: {entryLoad.error}</p>
-			<button onclick={retry}>Retry</button>
-		{:else if entryLoad.entry}
-			{@const entry = entryLoad.entry}
+		{#if entry}
+			<!-- Every panel mounts anew for another Pokémon, so a popover or a scroll
+			position inside one never carries over. -->
+			{#key entry.id}
 			<!-- The Active Gen row's fields (CONTEXT.md "Active Gen row",
 			activeGenScope.ts): the same scoping the table's rows get. -->
 			{@const scopedEntry = scopeToActiveGen(entry, activeGen)}
@@ -421,10 +345,8 @@
 						{spriteStyle}
 						{showShiny}
 						onToggleShiny={() => (showShiny = !showShiny)}
-						activeMegaKey={varietySnapshot.activeMegaKey}
-						onSelectMega={selectMegaForm}
-						activeGigantamaxKey={varietySnapshot.activeGigantamaxKey}
-						onSelectGigantamax={selectGigantamaxForm}
+						activeFormKey={variety.activeKey}
+						onSelectForm={selectForm}
 						onHoverPortrait={showPortraitPreview}
 						onLeavePortrait={hidePortraitPreview}
 						measure={measurePortrait}
@@ -480,18 +402,16 @@
 			{/snippet}
 
 			{#snippet evolution(compact: boolean)}
-				{#if entry.evolutionChain}
-					<section class="panel">
-						<h3 class="section-heading">Evolution</h3>
-						<EvolutionTree
-							chain={entry.evolutionChain}
-							{onSelect}
-							{chainMembers}
-							{useTypeIcons}
-							{compact}
-						/>
-					</section>
-				{/if}
+				<section class="panel">
+					<h3 class="section-heading">Evolution</h3>
+					<EvolutionTree
+						chain={entry.evolutionChain}
+						{onSelect}
+						{chainMembers}
+						{useTypeIcons}
+						{compact}
+					/>
+				</section>
 			{/snippet}
 
 			{#snippet baseStats()}
@@ -553,7 +473,7 @@
 
 			{#snippet moves()}
 				<section class="panel moves-panel">
-					<MoveBrowser moves={entry.moves} {moveDetails} {useTypeIcons} {useCategoryIcons} {evolvesAtLevels} {activeGen} {remembered} onRemember={remember} />
+					<MoveBrowser moves={entry.moves} detailsOf={(name) => repository.getMoveDetails(name)} {useTypeIcons} {useCategoryIcons} {evolvesAtLevels} {activeGen} {remembered} onRemember={remember} />
 				</section>
 			{/snippet}
 
@@ -603,11 +523,7 @@
 							{@render flavor()}
 							{@render abilities()}
 						{:else if shownTab === "evolution"}
-							{#if entry.evolutionChain}
-								{@render evolution(true)}
-							{:else}
-								<p class="phone-empty">Doesn't evolve.</p>
-							{/if}
+							{@render evolution(true)}
 						{:else if shownTab === "stats"}
 							{@render pairedStats(false)}
 						{:else if shownTab === "moves"}
@@ -658,6 +574,7 @@
 					</div>
 				</div>
 			{/if}
+			{/key}
 
 		{#if portraitPreviewPos && portraitUri}
 			<img
@@ -667,6 +584,8 @@
 				style="top: {portraitPreviewPos.top}px; left: {portraitPreviewPos.left}px; transform: translateY(-50%) scale({portraitScale});"
 			/>
 		{/if}
+		{:else}
+			<p class="no-entry">This form has no page of its own.</p>
 		{/if}
 	</div>
 </div>
@@ -1099,9 +1018,6 @@
 	.capture-locations li {
 		margin: 0;
 	}
-	.error {
-		color: var(--lk-danger);
-	}
 
 	/* Phone layout (#32). Rendered only below a 760px leaf (the `band` prop),
 	so these need no container query. */
@@ -1159,7 +1075,7 @@
 		flex-direction: column;
 		gap: 16px;
 	}
-	.phone-empty {
+	.no-entry {
 		margin: 0;
 		color: var(--lk-text-muted);
 	}

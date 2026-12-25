@@ -1,15 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { imagePath, pokemonPath, speciesPath } from "./cachePaths";
+import { imagePath } from "./cachePaths";
 
 describe("cachePaths", () => {
-	it("builds a pokemon path from a numeric id", () => {
-		expect(pokemonPath(4)).toBe("pokemon/4.json");
-	});
-
-	it("builds a species path", () => {
-		expect(speciesPath(19)).toBe("species/19.json");
-	});
-
 	it("builds an image path for each suffix", () => {
 		expect(imagePath(4, "sprite")).toBe("images/4-sprite.png");
 		expect(imagePath(4, "artwork")).toBe("images/4-artwork.png");

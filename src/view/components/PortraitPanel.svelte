@@ -31,10 +31,8 @@
 		spriteStyle,
 		showShiny,
 		onToggleShiny,
-		activeMegaKey,
-		onSelectMega,
-		activeGigantamaxKey,
-		onSelectGigantamax,
+		activeFormKey,
+		onSelectForm,
 		onHoverPortrait,
 		onLeavePortrait,
 		measure,
@@ -42,19 +40,17 @@
 		artPreview = $bindable(false),
 	}: {
 		entry: PokedexEntry;
-		// Which image set renders: the active Mega/Gigantamax form's, else the
-		// entry's own with its sprite (Mega and Gigantamax are mutually
-		// exclusive, enforced by VarietyToggleState) — chosen once in
-		// DetailScreen. Null only while no entry has loaded.
-		portraitSource: PortraitImageSource | null;
+		// Which image set renders: the selected Mega/Gigantamax form's once it
+		// has landed, else the entry's own with its sprite — chosen once in
+		// DetailScreen.
+		portraitSource: PortraitImageSource;
 		portraitUri: string | null;
 		spriteStyle: ViewSettings["spriteStyle"];
 		showShiny: boolean;
 		onToggleShiny: () => void;
-		activeMegaKey: string | null;
-		onSelectMega: (key: string | null) => void;
-		activeGigantamaxKey: string | null;
-		onSelectGigantamax: (key: string | null) => void;
+		// The selected Mega or Gigantamax form (one at a time, VarietyToggleState).
+		activeFormKey: string | null;
+		onSelectForm: (key: string | null) => void;
 		onHoverPortrait: (target: EventTarget | null) => void;
 		onLeavePortrait: () => void;
 		// imageBounds.ts's contentScale, keyed by the image's cache path —
@@ -65,7 +61,7 @@
 		artPreview?: boolean;
 	} = $props();
 
-	const hasShiny = $derived(Boolean(portraitSource?.shinyDataUri || portraitSource?.shinyArtworkDataUri));
+	const hasShiny = $derived(Boolean(portraitSource.shinyDataUri || portraitSource.shinyArtworkDataUri));
 
 	// Press and hold to see the art alone, any width, touch only (rules:
 	// stepPortraitPress in utils/pressHold.ts).
@@ -78,9 +74,7 @@
 	// point regardless of the toggle. See imageBounds.ts's comment: some
 	// official-artwork shiny PNGs crop tighter than their non-shiny
 	// counterpart, so this is what the scale effect below normalizes against.
-	const basePortraitUri = $derived(
-		portraitSource ? resolvePortrait(portraitSource, spriteStyle, false) : null,
-	);
+	const basePortraitUri = $derived(resolvePortrait(portraitSource, spriteStyle, false));
 
 	// 1 unless the currently-shown render's own artwork crops noticeably
 	// tighter than basePortraitUri's (rule and rationale: resolvePortraitScale
@@ -142,15 +136,15 @@ that would otherwise open it, and touch has the hold instead. -->
 	{/if}
 	<VarietyFormToggle
 		forms={entry.megaForms}
-		activeKey={activeMegaKey}
-		onSelect={onSelectMega}
+		activeKey={activeFormKey}
+		onSelect={onSelectForm}
 		badgeText={(label) => (label === "Mega" ? "M" : label.slice(-1))}
 		corner="left"
 	/>
 	<VarietyFormToggle
 		forms={entry.gigantamaxForms}
-		activeKey={activeGigantamaxKey}
-		onSelect={onSelectGigantamax}
+		activeKey={activeFormKey}
+		onSelect={onSelectForm}
 		badgeText={() => "G"}
 		corner="right"
 	/>

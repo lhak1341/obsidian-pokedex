@@ -13,3 +13,5 @@ On inspection:
 **Rejected:** a Detail session class owning entry, Variety toggle and render (above), and `VarietyToggleState` holding the render the way `DetailLoadState` does.
 
 **Reopen when** a bug's cause is the order or presence of the calls between the two classes (a Sprite style switch reaching only one, a new id not resetting the toggle), or a third state class joins the detail screen's composition.
+
+**Note (2026-12-25, #104):** a detail screen's data comes whole from the Data pack, so neither class loads it any more. Both now hold only images and one request counter, `reportFormFailure` and `retry` are gone, and one `selectForm` replaced the two selects. `DetailLoadState` still keeps its render, now only to ignore a switch to the one it has. The decision is unchanged.

@@ -1,170 +1,50 @@
 import type { PortraitRender } from "../data/imageSet";
-import type { EntryExtras, PokedexRepository } from "../data/PokedexRepository";
-import type { ChainMember, MoveDetail, PokedexEntry } from "../data/types";
+import type { LargeImages, PokedexRepository } from "../data/PokedexRepository";
 
-// Owns the fetch/retry lifecycle for a single detail-screen entry: the
-// pokemon/species core, move details, evolution-chain members, and
-// error state. Presentation concerns (e.g. showing a Notice) are the
-// caller's job — this class only tracks state and talks to
-// PokedexRepository (see TeamLoadState, the same pattern for the Team
-// screen).
+// The open Pokémon's large images: the one part of a detail screen that isn't
+// in the Data pack (PokedexRepository.getEntry has the rest, at once). There is
+// no failure to report: an image that can't load arrives as null, and the
+// portrait falls back (utils/portrait.ts).
 //
 // One instance is reused across id changes — clicking a row, or an
-// evolution-chain partner, doesn't remount DetailScreen, it just changes
-// the `id` prop — rather than constructing a fresh instance per id:
-// `load(id)` supersedes whatever load is still in flight via an internal
-// generation counter, so a stale response from a superseded load can never
-// clobber newer state. A retry is just calling `load(id)` again — there's
-// no separate retry() method like TeamLoadState's, since a failed
-// detail load has no partial-success set to narrow a retry down to.
-//
-// The large render (artwork or HOME) is part of what a load asks for, and a
-// Sprite style switch is `setRender`: a newer extras request for the open
-// entry that supersedes the extras stage of any load still in flight (its own
-// counter, so the move details that load is streaming keep landing). Nothing
-// about the render lives on the repository, so an answer for the old render
-// is dropped here, never shown.
-export interface DetailEntrySnapshot {
-	entry: PokedexEntry | null;
-	loading: boolean;
-	error: string | null;
-	chainMembers: Record<number, ChainMember>;
-}
-
+// evolution-chain partner, doesn't remount DetailScreen, it just changes the
+// `id` prop — so only the newest request's answer is kept: a load for another
+// Pokémon, or a Sprite style switch (`setRender`), drops whatever was still in
+// flight. The render is an argument, never held on the repository, so an answer
+// in the old one can't land here.
 export class DetailLoadState {
-	entry: PokedexEntry | null = null;
-	loading = true;
-	error: string | null = null;
-	// The Chain members (CONTEXT.md), keyed by id, as the repository hands
-	// them over. Kept beside the entry, not folded into PokedexEntry: they
-	// land in their own stage, after the chain, and cover members outside the
-	// browsed dex range, which never get a PokedexTableRow of their own.
-	chainMembers: Record<number, ChainMember> = {};
-	// Not reset per load() call, unlike the fields above — moves repeat
-	// heavily across species (nearly everything learns Tackle or Growl), so
-	// this accumulates across every entry viewed this session rather than
-	// discarding what's already been fetched each time `id` changes.
-	moveDetails: Record<string, MoveDetail> = {};
-	cancelled = false;
+	// Null until a Pokémon's first answer lands.
+	images: LargeImages | null = null;
+	private id: number | null = null;
+	private render: PortraitRender | null = null;
+	private request = 0;
 
-	private generation = 0;
-	// Bumped by load() and by setRender(): only the newest extras request (the
-	// large images, evolution chain and its members) writes its answer.
-	private extrasGeneration = 0;
-	private render: PortraitRender = "official-artwork";
+	constructor(private repository: Pick<PokedexRepository, "getLargeImages">) {}
 
-	constructor(private repository: PokedexRepository) {}
-
-	cancel(): void {
-		this.cancelled = true;
+	// Opens a Pokémon: the last one's images go before anything is drawn.
+	load(id: number, render: PortraitRender, onUpdate?: () => void): Promise<void> {
+		this.id = id;
+		this.images = null;
+		return this.ask(id, render, onUpdate);
 	}
 
-	// A Sprite style switch. With an entry showing, its extras are asked for
-	// again in the new render: the images shown stay until the new ones land,
-	// and any extras request still in flight (load()'s, or an earlier switch's)
-	// is dropped. Before the core lands, the load in flight reads the new
-	// render when it reaches its extras stage. A failure keeps what shows.
+	// A Sprite style switch: the images shown stay until the new ones land. Asks
+	// nothing for the render it already has.
 	async setRender(render: PortraitRender, onUpdate?: () => void): Promise<void> {
-		if (render === this.render) return;
+		if (this.id !== null && render !== this.render) await this.ask(this.id, render, onUpdate);
+	}
+
+	// The screen closed: an answer still in flight is dropped.
+	cancel(): void {
+		this.request++;
+	}
+
+	private async ask(id: number, render: PortraitRender, onUpdate?: () => void): Promise<void> {
 		this.render = render;
-		const entry = this.entry;
-		if (!entry) return;
-		const gen = this.generation;
-		try {
-			await this.repository.loadEntryExtras(entry.id, render, {
-				isCancelled: this.newExtrasRequest(() => this.cancelled || gen !== this.generation),
-				onExtras: (extras) => this.applyExtras(extras, onUpdate),
-				onChainMembers: (members) => this.applyChainMembers(members, onUpdate),
-			});
-		} catch {
-			// the entry and its previous images stay
-		}
-	}
-
-	// Wholesale-refresh shape: a Svelte caller re-assigns
-	// its own $state object from this after every onUpdate, since $state
-	// only deep-proxies plain objects/arrays, not class instances.
-	snapshot(): DetailEntrySnapshot {
-		return {
-			entry: this.entry,
-			loading: this.loading,
-			error: this.error,
-			chainMembers: this.chainMembers,
-		};
-	}
-
-	// onUpdate fires whenever entry/loading/error/chainMembers changes —
-	// a caller (e.g. a Svelte component, whose $state can't see mutations on
-	// a plain class instance) re-mirrors all of them wholesale each time.
-	// onMoveDetail is a separate channel because moves stream in one at a
-	// time (see PokedexRepository.getMoveDetailsForMoves) and the move table
-	// should render each as it settles, not wait for the whole movepool.
-	async load(
-		id: number,
-		render: PortraitRender,
-		onUpdate?: () => void,
-		onMoveDetail?: (name: string, detail: MoveDetail) => void,
-	): Promise<void> {
-		const gen = ++this.generation;
-		const stale = () => this.cancelled || gen !== this.generation;
-		this.render = render;
-
-		this.entry = null;
-		this.loading = true;
-		this.error = null;
-		this.chainMembers = {};
-
-		// Supersedes only the extras stage once the core has landed: a later
-		// setRender drops this load's images and chain, while its move details
-		// keep landing.
-		let extrasStale = stale;
-		try {
-			// The order lives in the repository's detail-open plan (loadEntry).
-			// The core lands and renders before the slower parts.
-			await this.repository.loadEntry(id, {
-				render: () => this.render,
-				isCancelled: stale,
-				isExtrasCancelled: () => extrasStale(),
-				onCore: (core) => {
-					this.entry = core;
-					this.loading = false;
-					onUpdate?.();
-					extrasStale = this.newExtrasRequest(stale);
-				},
-				onMove: (name, detail) => {
-					this.moveDetails = { ...this.moveDetails, [name]: detail };
-					onMoveDetail?.(name, detail);
-				},
-				onExtras: (extras) => this.applyExtras(extras, onUpdate),
-				onChainMembers: (members) => this.applyChainMembers(members, onUpdate),
-			});
-		} catch (err) {
-			// A superseded load's failure is not this entry's error. Only the
-			// core can reject here: past it, the extras stage fails to nulls
-			// (PokedexRepository.loadEntryExtras) and a move is skipped.
-			if (extrasStale()) return;
-			this.error = err instanceof Error ? err.message : String(err);
-			this.loading = false;
-			onUpdate?.();
-		}
-	}
-
-	// Starts an extras request (load()'s once its core lands, or a render
-	// switch's): every older one is superseded from now on. Returns the new
-	// request's check, which the repository asks before each callback.
-	private newExtrasRequest(superseded: () => boolean): () => boolean {
-		const extrasGen = ++this.extrasGeneration;
-		return () => superseded() || extrasGen !== this.extrasGeneration;
-	}
-
-	private applyExtras(extras: EntryExtras, onUpdate?: () => void): void {
-		if (this.entry === null) return;
-		this.entry = { ...this.entry, ...extras };
-		onUpdate?.();
-	}
-
-	private applyChainMembers(members: Record<number, ChainMember>, onUpdate?: () => void): void {
-		this.chainMembers = members;
+		const request = ++this.request;
+		const images = await this.repository.getLargeImages(id, render);
+		if (request !== this.request) return;
+		this.images = images;
 		onUpdate?.();
 	}
 }

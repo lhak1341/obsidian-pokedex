@@ -134,7 +134,7 @@ export function createInfoPopover(offsetY = 6) {
 
 	// Spread onto each target element: `<span class="pkdx-info-target"
 	// {...popover.target(name)}>`. `onOpen` runs each time this target's
-	// popover opens (a fetch, or per-target content like a held item's rarity).
+	// popover opens (per-target content like a held item's rarity).
 	function target(name: string, onOpen?: () => void): InfoTargetProps {
 		const info: OpenInfo = { owner, name, root, scroller, offsetY, onOpen };
 		return {

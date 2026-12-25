@@ -121,9 +121,8 @@
 	}
 
 	// Re-measure whenever the chain changes (a different Pokemon), its Chain
-	// members arrive (the type badges change a card's height; a sprite
-	// doesn't), or the container itself
-	// resizes (a pane width change within a band,
+	// members' typing does (another Active Gen: the type badges change a card's
+	// height; a sprite doesn't), or the container itself resizes (a pane width change within a band,
 	// or a branch wraps to a new line) — all of these move card centers
 	// without necessarily remounting this component. The newest of these runs
 	// wins (settleEvolutionLayout).

@@ -5,7 +5,7 @@ import { pokemonNameText } from "./pokemonDisplay";
 // member"): the stages to draw, the member's own ringed, and the branches a
 // "+N" chip opens. Tapping a stage rewrites that member's slot in place
 // (teamNote's replaceTeamMember), so a stage carries the PokeAPI name it
-// writes. DOM-free: the chain is the repository's getScopedEvolutionChain, already
+// writes. DOM-free: the chain is the repository's getEvolutionChain, already
 // scoped to the member's own variety, so a regional form follows its own
 // line (Alolan Rattata to Alolan Raticate).
 

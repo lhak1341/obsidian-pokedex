@@ -1,7 +1,6 @@
 <script lang="ts">
-	// Purely presentational — fetch/cache state for the selected form lives
-	// in DetailScreen (unlike AbilitiesPanel/HeldItemsPanel's self-contained
-	// hover popovers), since a Mega/Gigantamax selection needs to drive
+	// Purely presentational — the selection lives in DetailScreen (unlike
+	// AbilitiesPanel/HeldItemsPanel's self-contained hover popovers), since a Mega/Gigantamax selection needs to drive
 	// sibling panels (StatBars, AbilitiesPanel, the portrait itself) outside
 	// this component's own tree, not just itself.
 	//

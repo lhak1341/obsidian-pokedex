@@ -1,5 +1,5 @@
 import { STAT_COLUMNS } from "../data/constants";
-import type { AbilityEntry, ChainMember, DatedStats, EvYieldEntry, MegaFormDetail, PokedexTableRow, StatBlock } from "../data/types";
+import type { AbilityEntry, ChainMember, DatedStats, EvYieldEntry, MegaForm, PokedexTableRow, StatBlock } from "../data/types";
 import { resolveDatedAbilities } from "./abilities";
 import { resolveDatedStats } from "./stats";
 import { resolveDatedTypes } from "./typing";
@@ -107,7 +107,7 @@ export function scopeToActiveGen<T extends PokedexTableRow>(row: T, activeGen: n
 	return scoped;
 }
 
-export type ActiveGenMegaForm = Omit<MegaFormDetail, "abilitiesAllGens" | "typesAllGens" | "statsAllGens"> & {
+export type ActiveGenMegaForm = Omit<MegaForm, "abilitiesAllGens" | "typesAllGens" | "statsAllGens"> & {
 	abilities: AbilityEntry[];
 	types: string[];
 	stats: StatBlock;
@@ -116,7 +116,7 @@ export type ActiveGenMegaForm = Omit<MegaFormDetail, "abilitiesAllGens" | "types
 // The same step for a Mega form, which is a detail of its base species and not
 // a row. Below Gen 6 it shows the form's oldest known values.
 export function scopeMegaForm(
-	{ abilitiesAllGens, typesAllGens, statsAllGens, ...rest }: MegaFormDetail,
+	{ abilitiesAllGens, typesAllGens, statsAllGens, ...rest }: MegaForm,
 	activeGen: number,
 ): ActiveGenMegaForm {
 	return {

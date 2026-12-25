@@ -8,8 +8,7 @@ import { preEvolutions } from "../utils/evolutionStrip";
 // picker's batch of details. It decides what is asked for, asks for each once
 // while the screen is open, keeps what failed, and says what Retry and an
 // opened picker ask for again. Presentation (the warnings row, Retry's count,
-// Notices) is the caller's (see DetailLoadState, the same pattern for
-// the detail screen).
+// Notices) is the caller's.
 //
 // One instance per mounted Team screen, kept across a switch between teams, so
 // moves and learnsets loaded for one are there for the next. Every map and set
@@ -18,14 +17,13 @@ import { preEvolutions } from "../utils/evolutionStrip";
 // onUpdate (one per answer, as the screen's own maps once updated).
 export interface TeamLoaders {
 	// A member's evolution chain, scoped to its variety (the repository's
-	// getScopedEvolutionChain); null on failure.
+	// getEvolutionChain); null on failure.
 	loadEvolutionChain: (id: number) => Promise<EvolutionNode | null>;
 	// A learnset by its row's id (the repository's getLearnset); null on failure.
 	loadLearnset: (id: number) => Promise<MoveEntry[] | null>;
 	// One move's details (the repository's getMoveDetails); rejects on failure.
 	loadMoveDetail: (name: string) => Promise<MoveDetail>;
-	// Many moves' details, each reported as it lands (the repository's
-	// getMoveDetailsForMoves); a failure is skipped.
+	// Many moves' details, each reported as it lands; a failure is skipped.
 	loadMoveDetails: (names: string[], onResult: (name: string, detail: MoveDetail) => void) => Promise<void>;
 }
 

@@ -11,10 +11,8 @@
 	let { node, onSelect, chainMembers, useTypeIcons, evolveLabel, compact = false, splitLabels = false, pairBranches = false, inPairedRow = false, stageWidths = [], depth = 0 }: {
 		node: EvolutionNode;
 		onSelect: (id: number) => void;
-		// The Chain members (CONTEXT.md), keyed by id: each card's type badges,
-		// from the Entry load's chain-members stage rather than a per-node
-		// fetch. No loading state of its own: until they land (or for a member
-		// that failed) a card shows no badges.
+		// The Chain members (CONTEXT.md), one for every id in the chain: each
+		// card's type badges, and whether it opens a detail screen.
 		chainMembers: Record<number, ActiveGenChainMember>;
 		useTypeIcons: boolean;
 		// The level/item/trigger that led INTO this node — computed by the
@@ -46,7 +44,6 @@
 
 	const canPair = $derived(canPairBranches(node));
 	const member = $derived(chainMembers[node.id]);
-
 </script>
 
 <div class="evo-node" class:compact class:split-labels={splitLabels} class:in-paired-row={inPairedRow}>
@@ -58,6 +55,7 @@
 		class="evo-card"
 		data-evo-id={node.id}
 		style:--pkdx-evo-stage-width={stageWidths[depth] ? `${stageWidths[depth]}px` : null}
+		disabled={!member.hasEntry}
 		onclick={() => onSelect(node.id)}
 	>
 		<!-- Its box is full size in every state, so no card or connector moves
@@ -77,7 +75,7 @@
 			<span class="evo-name">{formatPokemonDisplayName(node)}</span></span
 		>
 		<span class="evo-types">
-			{#each member?.types ?? [] as type (type)}
+			{#each member.types as type (type)}
 				<TypeBadge {type} useIcon={useTypeIcons} compact />
 			{/each}
 		</span>
@@ -139,8 +137,14 @@
 		z-index: 1;
 		transition: background-color var(--lk-duration-fast) ease-out;
 	}
-	.evo-card:hover {
+	.evo-card:hover:not(:disabled) {
 		background: var(--lk-surface-hover);
+	}
+	/* A form with no detail screen of its own, not a failure: without Obsidian's
+	dimming. */
+	.evo-card:disabled {
+		opacity: 1;
+		cursor: default;
 	}
 	.evo-method {
 		font-size: 0.84em;

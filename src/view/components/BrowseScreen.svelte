@@ -61,10 +61,8 @@
 		moreMenuItems: (id: number) => MenuItemSpec[];
 	} = $props();
 
-	// Same fetch-once-and-cache-per-name hook as DetailScreen's HeldItemsPanel
-	// (see infoDescription.svelte.ts) — shared across every row/cell instead
-	// of a per-cell instance, so hovering "oran-berry" on row 4 doesn't
-	// re-fetch it after already hovering it on row 1.
+	// The held items' Info popover, one for every row and cell (the hook
+	// DetailScreen's HeldItemsPanel uses, infoDescription.svelte.ts).
 	// This screen's root: the positioning root every Info popover and the
 	// sprite preview inside it are placed against (getScreenRoot, domPosition.ts),
 	// and what the layouts' windows re-read on a resize of (FilterBar's inline
@@ -75,7 +73,7 @@
 	// Unlike HeldItemsPanel (which prints "Name (X%)" inline and keeps the
 	// tooltip to description-only), the table cell shows bare names to save
 	// column width — rarity moves into the tooltip instead. Rarity isn't
-	// keyed by item name like the description cache: the same item name can
+	// keyed by item name like the description: the same item name can
 	// carry a different % on a different row, so this tracks whichever
 	// row/item's popover is open, set by that target's onOpen.
 	let openItemRarities = $state<number[]>([]);

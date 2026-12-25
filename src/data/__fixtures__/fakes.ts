@@ -1,18 +1,15 @@
 import type { DataAdapter } from "obsidian";
 import { vi } from "vitest";
 import type { CacheStore } from "../CacheStore";
-import type { PackRecords } from "../DataPack";
+import type { NamedPart, PackRecords } from "../DataPack";
 import type { ObjectUrls } from "../ImageMemory";
-import { PACK_PARTS, type PackParts } from "../packParts";
+import { type ImageExceptions, PACK_PARTS, type PackParts } from "../packParts";
 import { PokeApiClient } from "../PokeApiClient";
-import type { RawAbility, RawEvolutionChain, RawMove, RawPokemon, RawPokemonForm, RawSpecies } from "../types";
-import bulbasaurChain from "./bulbasaur-evolution-chain.json";
-import bulbasaurSpecies from "./bulbasaur-species.json";
+import type { RawAbility, RawEvolutionChain, RawItem, RawMove, RawPokemon, RawPokemonForm, RawSpecies } from "../types";
 import frozenBulbasaur from "./bulbasaur.json";
 
 // The bulbasaur fixture in the shape PokeAPI serves now. The frozen response
-// predates the past_* lists, so on its own it reads as stale and is refetched
-// on every read. Values as served 2026-12.
+// predates the past_* lists. Values as served 2026-12.
 export const bulbasaur: RawPokemon = {
 	...(frozenBulbasaur as unknown as Omit<RawPokemon, "past_stats" | "past_types" | "past_abilities">),
 	past_stats: [
@@ -32,9 +29,14 @@ export const bulbasaur: RawPokemon = {
 
 // A Data pack of the records a test states, every other part empty. Its rows are
 // makePackRow's (rows.ts).
-export function fixturePack(parts: Partial<PackParts> = {}): PackRecords {
+export function fixturePack({ imageExceptions = {}, ...parts }: Partial<PackParts> & { imageExceptions?: ImageExceptions } = {}): PackRecords {
 	const all = { ...(Object.fromEntries(PACK_PARTS.map((part) => [part, []])) as unknown as PackParts), ...parts };
-	return { records: (part) => all[part] };
+	return {
+		records: (part) => all[part],
+		recordsNamed: <Part extends NamedPart>(part: Part, pokemonName: string) =>
+			(all[part] as [string, ...unknown[]][]).filter(([name]) => name === pokemonName) as PackParts[Part],
+		imageExceptions,
+	};
 }
 
 // In-memory DataAdapter for code that touches vault files directly (today
@@ -114,56 +116,19 @@ export class MemoryCacheStore implements CacheStore {
 }
 
 // Subclasses PokeApiClient (rather than a standalone object) so it satisfies
-// PokedexRepository's constructor type without any interface change there —
-// PokeApiClient's constructor is trivial and its only private member
-// (getJson) is never called since every public method is overridden.
+// PokedexRepository's constructor type without any interface change there.
+// Images only: every other fetch fails, since Pokémon data comes from the Data
+// pack, and is a mock so a test can check nothing asked.
 export class FakePokeApiClient extends PokeApiClient {
-	failIds = new Set<number>();
-	failEvolutionChain = false;
+	fetchPokemon = notServed<RawPokemon>();
+	fetchSpecies = notServed<RawSpecies>();
+	fetchPokemonForm = notServed<RawPokemonForm>();
+	fetchEvolutionChain = notServed<RawEvolutionChain>();
+	fetchAbility = notServed<RawAbility>();
+	fetchItem = notServed<RawItem>();
+	fetchMove = notServed<RawMove>();
+
 	failImage = false;
-	failAbility = false;
-	failMoves = new Set<string>();
-	// Name-keyed fetches (Mega/Gigantamax varieties, e.g. "charizard-mega-x")
-	// go through here instead of the numeric-id branch below — a test
-	// populates this directly with whatever RawPokemon it wants that name to
-	// resolve to, rather than this fake trying to synthesize one generically.
-	variantPokemon = new Map<string, RawPokemon>();
-	// A numeric id that must answer as a pokemon of its own (a regional form,
-	// e.g. 10091 for Alolan Rattata) rather than as the bulbasaur fixture.
-	pokemonById = new Map<number, RawPokemon>();
-
-	fetchPokemon = vi.fn(async (idOrName: number | string): Promise<RawPokemon> => {
-		if (typeof idOrName === "string") {
-			const variant = this.variantPokemon.get(idOrName);
-			if (!variant) throw new Error(`fake failure fetching pokemon variant ${idOrName}`);
-			return variant;
-		}
-		const id = idOrName;
-		if (this.failIds.has(id)) throw new Error(`fake failure fetching pokemon ${id}`);
-		return this.pokemonById.get(id) ?? { ...bulbasaur, id };
-	});
-
-	fetchSpecies = vi.fn(async (idOrName: number | string): Promise<RawSpecies> => {
-		const id = Number(idOrName);
-		if (this.failIds.has(id)) throw new Error(`fake failure fetching species ${id}`);
-		return { ...bulbasaurSpecies, id };
-	});
-
-	// Pokédex text per pokemon-form name; a name not set has none, as every
-	// form but the Gen 7 ones does on PokeAPI.
-	formFlavorTexts = new Map<string, RawPokemonForm["flavor_text_entries"]>();
-	failForms = false;
-
-	fetchPokemonForm = vi.fn(async (name: string): Promise<RawPokemonForm> => {
-		if (this.failForms) throw new Error(`fake failure fetching pokemon-form ${name}`);
-		return { flavor_text_entries: this.formFlavorTexts.get(name) ?? [] };
-	});
-
-	fetchEvolutionChain = vi.fn(async (_url: string): Promise<RawEvolutionChain> => {
-		if (this.failEvolutionChain) throw new Error("fake failure fetching evolution chain");
-		return bulbasaurChain as unknown as RawEvolutionChain;
-	});
-
 	// Bytes per fetched image; the image-memory budget tests raise it.
 	imageSize = 4;
 
@@ -171,36 +136,10 @@ export class FakePokeApiClient extends PokeApiClient {
 		if (this.failImage) throw new Error("fake failure fetching image");
 		return new ArrayBuffer(this.imageSize);
 	});
+}
 
-	fetchAbility = vi.fn(async (name: string): Promise<RawAbility> => {
-		if (this.failAbility) throw new Error(`fake failure fetching ability ${name}`);
-		return {
-			name,
-			effect_entries: [
-				{ effect: `${name} full effect`, short_effect: `${name} short effect`, language: { name: "en", url: "" } },
-			],
-		};
-	});
-
-	fetchMove = vi.fn(async (name: string): Promise<RawMove> => {
-		if (this.failMoves.has(name)) throw new Error(`fake failure fetching move ${name}`);
-		return {
-			name,
-			power: 40,
-			accuracy: 100,
-			pp: 35,
-			type: { name: "normal", url: "" },
-			damage_class: { name: "physical", url: "" },
-			past_values: [],
-			flavor_text_entries: [
-				{
-					flavor_text: `${name} FRLG description`,
-					language: { name: "en", url: "" },
-					version_group: { name: "firered-leafgreen", url: "" },
-				},
-			],
-		};
-	});
+function notServed<T>() {
+	return vi.fn((key: string | number): Promise<T> => Promise.reject(new Error(`the fake serves no record: ${key}`)));
 }
 
 // Stands in for URL.createObjectURL/revokeObjectURL. `log` records each call

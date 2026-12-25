@@ -6,10 +6,9 @@ import { resolveMoveForGame, type MoveForGame } from "./moveForGame";
 // moveIndex (not the raw position in MoveRow[]) drives MoveBrowser's
 // alternating row shade — a plain `tr:nth-child(odd)` would count a divider
 // row too, shifting every real move row's shade by one past it. `shown` is
-// the move's values in the Shown game, null until its MoveDetail arrives
-// (drawn as "…").
+// the move's values in the Shown game.
 export type MoveRow =
-	| { kind: "move"; move: MoveEntry; moveIndex: number; shown: MoveForGame | null }
+	| { kind: "move"; move: MoveEntry; moveIndex: number; shown: MoveForGame }
 	| { kind: "divider"; level: number };
 
 // Interleaves a synthetic divider row into `moves` right before the first
@@ -25,7 +24,7 @@ export function buildMoveRows(
 	moves: MoveEntry[],
 	evolvesAtLevels: number[],
 	isLevelUpTab: boolean,
-	shownOf: (move: MoveEntry) => MoveForGame | null,
+	shownOf: (move: MoveEntry) => MoveForGame,
 ): MoveRow[] {
 	if (!isLevelUpTab || evolvesAtLevels.length === 0) {
 		return moves.map((move, moveIndex) => ({ kind: "move", move, moveIndex, shown: shownOf(move) }));
@@ -88,14 +87,13 @@ export interface MoveView {
 // (so Champions, every move under "train", does not open on an empty
 // Level-Up tab) → the remembered method, else the first shown → that
 // method's moves → rows with evolution dividers on Level-Up only → each
-// row's values in the Shown game (resolveMoveForGame), from `moveDetails`,
-// which fills in one move at a time as the movepool loads.
+// row's values in the Shown game (resolveMoveForGame).
 export function resolveMoveView(
 	moves: MoveEntry[],
 	activeGen: number,
 	remembered: { version: string; method: string },
 	evolvesAtLevels: number[],
-	moveDetails: Record<string, MoveDetail>,
+	detailsOf: (name: string) => MoveDetail,
 ): MoveView {
 	const versionsWithMoves = new Set(moves.map((m) => m.versionGroup));
 	const versions = resolveTabsForGen(
@@ -115,12 +113,7 @@ export function resolveMoveView(
 	const shownGen = versions.gen ?? activeGen;
 	const showCategory = shownGen >= FIRST_CATEGORY_GEN;
 	const showLevel = method === "level-up";
-	// A row exists only under a shown version, so `version` is set whenever
-	// this runs.
-	const shownOf = (move: MoveEntry): MoveForGame | null => {
-		const detail = moveDetails[move.name] as MoveDetail | undefined;
-		return detail && version !== null ? resolveMoveForGame(move.name, detail, version) : null;
-	};
+	const shownOf = (move: MoveEntry): MoveForGame => resolveMoveForGame(move.name, detailsOf(move.name), move.versionGroup);
 
 	return {
 		versionTabs: versions.tabs,

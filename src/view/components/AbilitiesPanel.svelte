@@ -7,19 +7,12 @@
 		// The Active Gen's (resolveDatedAbilities), which lists a regular ability
 		// once even where two slots hold it, so the name keys below never repeat.
 		abilities: AbilityEntry[];
-		getDescription: (name: string) => Promise<string | null>;
+		getDescription: (name: string) => string | null;
 	} = $props();
 
-	// Keyed by ability name, NOT reset on id change (this component instance
-	// persists across Pokemon navigation — see DetailScreen, which doesn't
-	// remount this panel when `id` changes, only when entry itself becomes
-	// null) — abilities repeat heavily across species (e.g. "levitate"), so
-	// opening one already seen on a previous Pokemon this session reuses
-	// the cached description instead of refetching (getDescription also
-	// caches on the repository side, but this avoids even the async
-	// round-trip). Positioned relative to .detail-screen (position: absolute,
-	// not fixed — see DetailScreen's .detail-screen CSS comment for why), not
-	// the raw viewport rect.
+	// Positioned relative to .detail-screen (position: absolute, not fixed — see
+	// DetailScreen's .detail-screen CSS comment for why), not the raw viewport
+	// rect.
 	const popover = createInfoDescription((name) => getDescription(name));
 </script>
 

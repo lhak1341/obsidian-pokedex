@@ -6,9 +6,10 @@
 	import MoveTable from "./MoveTable.svelte";
 	import MoveTabs from "./MoveTabs.svelte";
 
-	let { moves, moveDetails, useTypeIcons, useCategoryIcons, evolvesAtLevels, activeGen, remembered, onRemember }: {
+	let { moves, detailsOf, useTypeIcons, useCategoryIcons, evolvesAtLevels, activeGen, remembered, onRemember }: {
 		moves: MoveEntry[];
-		moveDetails: Record<string, MoveDetail>;
+		// A move's details by its PokeAPI name (the repository's getMoveDetails).
+		detailsOf: (name: string) => MoveDetail;
 		useTypeIcons: boolean;
 		useCategoryIcons: boolean;
 		// Level(s) at which this entry itself next evolves — see
@@ -17,7 +18,7 @@
 		evolvesAtLevels: number[];
 		activeGen: number;
 		// The remembered method and game, owned by DetailScreen (see
-		// RememberedTabs): this panel is unmounted on every prev/next load and
+		// RememberedTabs): this panel is remounted on every prev/next and
 		// every phone or rail tab switch, so it keeps no tab state of its own.
 		// resolveMoveView shows a remembered key when this entry/generation has
 		// it, else the first tab, and never rewrites it.
@@ -25,10 +26,8 @@
 		onRemember: (patch: Partial<RememberedTabs>) => void;
 	} = $props();
 
-	// The Info popovers' text. DetailLoadState.load() prefetches the whole
-	// movepool up front, so a row's description (or its absence) is known by
-	// the time it can be hovered.
-	const describe = (name: string) => (moveDetails[name] as MoveDetail | undefined)?.description;
+	// The Info popovers' text.
+	const describe = (name: string) => detailsOf(name).description;
 
 	const view = $derived(
 		resolveMoveView(
@@ -36,7 +35,7 @@
 			activeGen,
 			{ version: remembered.moveVersion, method: remembered.moveMethod },
 			evolvesAtLevels,
-			moveDetails,
+			detailsOf,
 		),
 	);
 

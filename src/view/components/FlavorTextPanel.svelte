@@ -17,9 +17,7 @@
 	} = $props();
 
 	// Tabs for the active generation that this species actually has flavor
-	// text for (a cache written before a tab existed can be missing one
-	// until the user clears the cache, see PokedexRepository.getOrFetchSpecies)
-	// — falling back to the latest supported generation's tabs when the
+	// text for — falling back to the latest supported generation's tabs when the
 	// active generation predates this species (e.g. viewing a Gen 4 mon with
 	// Active Gen set to Gen 3, which has no data for it at all), see
 	// resolveTabsForGen.

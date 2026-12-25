@@ -11,21 +11,16 @@ import {
 	VERSION_TO_GENERATION,
 	WRONG_PAST_EV_YIELDS,
 } from "./constants";
-import type { ImageBundle } from "./imageSet";
 import type {
-	ChainMember,
 	DatedStats,
 	DatedTypes,
 	DatedAbilities,
 	EvolutionNode,
-	GigantamaxFormDetail,
 	GigantamaxFormSummary,
-	MegaFormDetail,
 	MegaFormSummary,
 	MoveDetail,
 	MoveEntry,
 	NamedApiResource,
-	PokedexEntry,
 	PokedexTableRow,
 	RawAbility,
 	RawEvolutionChain,
@@ -50,8 +45,7 @@ const STAT_KEY_MAP: Record<string, keyof StatBlock> = {
 };
 
 // PokeAPI's types/abilities arrive slot-keyed; callers want slot order. Returns
-// a copy: StoredPokemon is the object held in PokedexRepository's pokemonMemCache,
-// and an in-place .sort would reorder that shared cached array.
+// a copy: an in-place .sort would reorder the caller's own record.
 export function sortBySlot<T extends { slot: number }>(items: readonly T[]): T[] {
 	return [...items].sort((a, b) => a.slot - b.slot);
 }
@@ -109,11 +103,6 @@ export function normalizeDatedAbilities(pokemon: Pick<RawPokemon, "abilities" | 
 	};
 }
 
-// A Chain member (CONTEXT.md) from its pokemon record.
-export function toChainMember(pokemon: Pick<RawPokemon, "types" | "past_types">): ChainMember {
-	return { typesAllGens: normalizeDatedTypes(pokemon) };
-}
-
 export function normalizeMoves(
 	storedMoves: readonly StoredMove[],
 	versionGroups: readonly string[] = MOVE_VERSION_GROUPS,
@@ -148,7 +137,7 @@ export function normalizeMoves(
 	return moves;
 }
 
-// What PokedexRepository caches for a /pokemon response (StoredPokemon): moves
+// What normalize reads of a /pokemon response (StoredPokemon): moves
 // filtered to the version groups this plugin shows (MOVE_VERSION_GROUPS) and
 // reduced to the three fields normalizeMoves reads per version group, as a
 // tuple. A projection only: no dedupe, sort or other normalize rule is baked
@@ -263,8 +252,8 @@ function extractFormSuffix(varietyName: string, speciesName: string): string | u
 // regional variety a species *has*; this asks whether a specific
 // already-fetched `pokemon` *is* one of them, and if so which suffix — used
 // both by toTableRow (to compute dexNumber/formLabel/generationId) and by
-// PokedexRepository when building the `context` passed into
-// normalizeEvolutionChain for a regional-form row's own detail page.
+// normalizeEvolutionChainForViewed when building the `context` passed into
+// normalizeEvolutionChain for a regional-form row's own chain.
 export function resolveRegionalFormSuffix(
 	pokemon: Pick<RawPokemon, "name">,
 	species: Pick<RawSpecies, "name">,
@@ -548,7 +537,7 @@ function buildEvolutionNode(
 // only reachable via a regional-variant ancestor but isn't itself a named
 // variety — see inferAncestorFormSuffix and buildEvolutionNode's own comment
 // on the split. `rootId` is passed in rather than derived, since
-// PokedexRepository already knows it precisely (it's the same numeric id
+// the caller already knows it precisely (it's the same numeric id
 // used to fetch whichever row is being viewed) — avoids this function ever
 // having to guess a variety's own id. `speciesName` (the row's *base* species
 // name, e.g. "muk") is what locates the viewed node within the chain — it's
@@ -620,7 +609,7 @@ async function labelSiblingVarieties(
 	});
 }
 
-// The entry PokedexRepository's extras stage (entryExtras) uses: given a species' raw chain
+// The one the Data pack's builder calls for a row's chain: given a species' raw chain
 // and the Pokemon actually being viewed (`id` is the row's own numeric fetch
 // id; `pokemonName`/`speciesName` are PokeAPI's, e.g. "vulpix-alola" /
 // "vulpix"), works out which regional-variant path the chain should be
@@ -647,9 +636,8 @@ export function normalizeEvolutionChainForViewed(
 }
 
 // Flattens an evolution chain tree down to the ids of every member (the
-// currently-viewed Pokemon and every branch of its evolution family) — used
-// to fetch sprites for the evolution tree display (see
-// PokedexRepository.getEntrySprites).
+// currently-viewed Pokemon and every branch of its evolution family): its Chain
+// members (CONTEXT.md).
 export function collectChainIds(node: EvolutionNode, ids: number[] = []): number[] {
 	ids.push(node.id);
 	for (const child of node.children) collectChainIds(child, ids);
@@ -717,8 +705,7 @@ export function evolutionFamilyDepth(link: RawEvolutionChainLink): number {
 // Copies PokeAPI's renamed evolution_details fields (required_pokemon_form,
 // evolved_pokemon_form — see RawEvolutionChainLink) onto the base_form /
 // evolved_form names every reader in this file uses. Idempotent, and returns
-// the SAME object when no entry needs touching, so getOrFetch's migrate hook
-// only rewrites a cached chain that genuinely held new-format data.
+// the SAME object when no entry needs touching.
 //
 // Also narrows the forms to what this repo models. Since PokeAPI #1656
 // (2026-09) the form fields name any pokemon-form, cosmetic ones included,
@@ -1085,8 +1072,7 @@ export function normalizeHeldItemDetails(
 // Regional-form varieties show up in species.varieties the same way Mega
 // ones do, exact-matching "{species}-{suffix}" for every suffix this app
 // currently knows about (see REGIONAL_FORMS) — unlike Mega, a match here
-// means a genuinely separate browsable row (see PokedexRepository's
-// fetchRow), not a same-row detail-page toggle, so this returns enough to
+// means a genuinely separate browsable row, not a same-row detail-page toggle, so this returns enough to
 // build one and to place it: `id` for the /pokemon/{id} fetch and the
 // form's one cache key (from the variety's URL; a variety without one is left
 // out), `key` (the variety name) for its pokemon-form text, and its base id
@@ -1144,39 +1130,6 @@ export function deriveGigantamaxForms(pokemon: Pick<StoredPokemon, "name">, spec
 		.map((v) => ({ key: v.pokemon.name, label: "Gigantamax" }));
 }
 
-// A Gigantamax form's own images, fetched from its /pokemon/{key} response
-// (see PokedexRepository.getGigantamaxForm) — Gigantamax changes no
-// stats/types/abilities (verified live comparing Gengar vs. gengar-gmax),
-// only the sprite/artwork, so there's nothing else to normalize here unlike
-// toMegaFormDetail.
-export function toGigantamaxFormDetail(images: ImageBundle): GigantamaxFormDetail {
-	return {
-		spriteDataUri: images.sprite,
-		artworkDataUri: images.artwork,
-		shinyDataUri: images.shiny,
-		shinyArtworkDataUri: images.shinyArtwork,
-	};
-}
-
-// Types/abilities/stats for a Mega form, fetched from its own /pokemon/{key}
-// response (see PokedexRepository.getMegaForm) — everything else about a
-// Mega (breeding, moves, evolution, flavor text) stays the base species'
-// own data, since Mega is a battle-only transform, not a distinct entry.
-export function toMegaFormDetail(
-	pokemon: Pick<RawPokemon, "types" | "abilities" | "stats" | "past_stats" | "past_types" | "past_abilities">,
-	images: ImageBundle,
-): MegaFormDetail {
-	return {
-		typesAllGens: normalizeDatedTypes(pokemon),
-		abilitiesAllGens: normalizeDatedAbilities(pokemon),
-		statsAllGens: normalizeDatedStats(pokemon, "base_stat"),
-		spriteDataUri: images.sprite,
-		artworkDataUri: images.artwork,
-		shinyDataUri: images.shiny,
-		shinyArtworkDataUri: images.shinyArtwork,
-	};
-}
-
 export function toTableRow(
 	pokemon: StoredPokemon,
 	species: RawSpecies,
@@ -1226,26 +1179,5 @@ export function toTableRow(
 		isFinalStage: stageOverride?.isFinalStage ?? IS_FINAL_EVOLUTION_STAGE[species.id] ?? false,
 		// Chain ids start at 1, so idFromUrl's 0 (no id) reads as none.
 		evolutionChainId: idFromUrl(species.evolution_chain.url) || null,
-	};
-}
-
-export function toEntry(
-	pokemon: StoredPokemon,
-	species: RawSpecies,
-	evolutionChain: EvolutionNode | null,
-	images: Omit<ImageBundle, "sprite">,
-): PokedexEntry {
-	return {
-		...toTableRow(pokemon, species),
-		artworkDataUri: images.artwork,
-		shinyDataUri: images.shiny,
-		shinyArtworkDataUri: images.shinyArtwork,
-		flavorTexts: extractFlavorTexts(species),
-		eggGroups: species.egg_groups.map((g) => g.name),
-		genderRate: species.gender_rate,
-		moves: normalizeMoves(pokemon.moves),
-		evolutionChain,
-		megaForms: deriveMegaForms(pokemon, species),
-		gigantamaxForms: deriveGigantamaxForms(pokemon, species),
 	};
 }

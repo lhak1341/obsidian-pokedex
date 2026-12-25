@@ -24,7 +24,6 @@ import {
 	normalizeMoves,
 	resolveRegionalFormSuffix,
 	sortBySlot,
-	toEntry,
 	storedMovesAreStale,
 	withFormFlavorTexts,
 	toStoredPokemon,
@@ -1081,28 +1080,17 @@ describe("toTableRow", () => {
 	});
 });
 
-describe("toEntry", () => {
-	const noImages = { artwork: null, shiny: null, shinyArtwork: null };
-
-	it("merges pokemon, species, and evolution chain into one record", () => {
-		const node = normalizeEvolutionChain(chain.chain);
-		const entry = toEntry(pokemon, species, node, noImages);
-		expect(entry.eggGroups).toEqual(["monster", "plant"]);
-		expect(entry.hatchCounter).toBe(20);
-		expect(entry.catchRate).toBe(45);
-		expect(entry.evolutionChain?.children[0].name).toBe("ivysaur");
-		expect(entry.moves.some((m) => m.name === "vine-whip")).toBe(true);
-		// From the static EVOLUTION_STAGES lookup (species.id 1 = bulbasaur),
-		// not derived from the `node` passed in above.
-		expect(entry.evolutionStages).toBe(2);
-		// Bulbasaur is the FIRST of its 3 stages, not the last — unlike
-		// evolutionStages (a whole-family value), isFinalStage is per-species.
-		expect(entry.isFinalStage).toBe(false);
+describe("toTableRow: evolution stage and EV yield", () => {
+	it("takes a species' evolution stage from the generated table, and whether it is its last", () => {
+		// EVOLUTION_STAGES, by species id (1 = bulbasaur). Bulbasaur is the FIRST
+		// of its 3 stages: evolutionStages is a whole-family value, isFinalStage
+		// a per-species one.
+		const row = toTableRow(pokemon, species);
+		expect([row.evolutionStages, row.isFinalStage]).toEqual([2, false]);
 	});
 
 	it("carries a single-stat EV yield (Bulbasaur: 1 Sp. Atk)", () => {
-		const entry = scopeToActiveGen(toEntry(pokemon, species, null, noImages), 9);
-		expect(entry.evYield).toEqual([{ stat: "specialAttack", amount: 1 }]);
+		expect(scopeToActiveGen(toTableRow(pokemon, species), 9).evYield).toEqual([{ stat: "specialAttack", amount: 1 }]);
 	});
 
 	it("carries a three-stat EV yield in stat order (Infernape: 1 Atk, 1 Sp. Atk, 1 Speed)", () => {
@@ -1112,8 +1100,7 @@ describe("toEntry", () => {
 			...pokemon,
 			stats: pokemon.stats.map((s) => ({ ...s, effort: effort[s.stat.name] ?? 0 })),
 		};
-		const entry = scopeToActiveGen(toEntry(infernape, species, null, noImages), 9);
-		expect(entry.evYield).toEqual([
+		expect(scopeToActiveGen(toTableRow(infernape, species), 9).evYield).toEqual([
 			{ stat: "attack", amount: 1 },
 			{ stat: "specialAttack", amount: 1 },
 			{ stat: "speed", amount: 1 },
@@ -1676,7 +1663,7 @@ describe("sortBySlot", () => {
 		expect(out.map((x) => x.n)).toEqual(["a", "b", "c"]);
 	});
 
-	it("does not reorder the input array (StoredPokemon sits in a shared mem cache)", () => {
+	it("does not reorder the input array", () => {
 		const input = [{ slot: 2, n: "b" }, { slot: 1, n: "a" }];
 		sortBySlot(input);
 		expect(input.map((x) => x.n)).toEqual(["b", "a"]);

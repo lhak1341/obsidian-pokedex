@@ -36,7 +36,7 @@
 	let query = $state("");
 	const view = $derived(resolveItemPicker(generation, query));
 
-	const popover = createInfoDescription((name) => Promise.resolve(holdableItem(name)?.effect ?? null));
+	const popover = createInfoDescription((name) => holdableItem(name)?.effect ?? null);
 	const currentLabel = $derived(current === null ? null : (holdableItem(current)?.label ?? formatItemName(current)));
 
 	// As a sheet, the list keeps a scroller viewport of room, as the move

@@ -71,14 +71,10 @@ export interface StoredMove {
 	details: [versionGroup: string, learnMethod: string, levelLearnedAt: number][];
 }
 
-// A /pokemon response as PokedexRepository caches and holds it (toStoredPokemon
-// in normalize.ts builds it): everything but moves stays PokeAPI's shape. Every
+// A /pokemon response cut to what normalize reads (toStoredPokemon in
+// normalize.ts builds it): everything but moves stays PokeAPI's shape. Every
 // normalize function that reads a pokemon takes this, not RawPokemon, which is
-// only what PokeApiClient returns. Reading a new move field means extending
-// StoredMove AND adding an isStale check (src/data/CLAUDE.md): records already
-// cached lack it. `moveVersionGroups` is the set `moves` was cut to, so a
-// version group added to MOVE_VERSION_GROUPS later refetches a record that
-// lacks it (storedMovesAreStale) instead of leaving its tab empty.
+// only what PokeAPI returns. `moveVersionGroups` is the set `moves` was cut to.
 export type StoredPokemon = Omit<RawPokemon, "moves"> & { moves: StoredMove[]; moveVersionGroups: string[] };
 
 export interface RawSpecies {
@@ -272,9 +268,9 @@ export interface EvolutionNode {
 	// represents — the species' default-variety id for a regular node, or a
 	// variety's own id (e.g. 10104 for ninetales-alola) when the chain was
 	// normalized for a regional-form-aware traversal (see
-	// normalizeEvolutionChain's currentFormSuffix parameter). Always safe to
-	// pass straight into PokedexRepository fetch calls either way — once
-	// PokedexRepository has run resolveEvolutionVarietyIds over the chain.
+	// normalizeEvolutionChain's currentFormSuffix parameter). In the Data pack
+	// it is always the form's own: the builder has run
+	// resolveEvolutionVarietyIds over the chain.
 	id: number;
 	// Only on a chain straight out of normalizeEvolutionChain: the variety
 	// ("rattata-alola") whose pokemon id the raw chain didn't give, so `id`
@@ -400,15 +396,14 @@ export interface MoveDetail {
 	description: string | null;
 }
 
-// One Chain member (CONTEXT.md): what the Entry load's extras stage
-// (PokedexRepository.loadEntryExtras) hands over for each evolution-chain id,
-// fetched by id whatever the browsed range, so a partner outside it (Pichu on
-// Pikachu's screen while browsing Gen 1) still gets its types. A member that
-// fails is { typesAllGens: { current: [], past: [] } } on its own. Its card
-// asks for the sprite by the same id (Sprite.svelte).
+// One Chain member (CONTEXT.md), as an entry carries it for each id in its
+// evolution chain. Its card asks for the sprite by the same id (Sprite.svelte).
 export interface ChainMember {
 	// `types` exists only once scopeChainMembers has applied the Active Gen.
 	typesAllGens: DatedTypes;
+	// Whether it has a detail screen of its own: not a form without a browse row
+	// (Lycanroc Midnight), of which the Data pack holds the types alone.
+	hasEntry: boolean;
 }
 
 export interface EvYieldEntry {
@@ -544,46 +539,51 @@ export interface PokedexTableRow {
 	evolutionChainId: number | null;
 }
 
-// Full record shown in the detail screen. Its large images only: the sprite is
-// asked for by id (PokedexRepository.getSprite), as a row's is.
+// Full record shown in the detail screen, whole from the Data pack
+// (PokedexRepository.getEntry). No image: the large ones are asked for apart
+// (getLargeImages), the sprite by id (getSprite), as a row's is.
 export interface PokedexEntry extends PokedexTableRow {
-	artworkDataUri: string | null;
-	shinyDataUri: string | null;
-	shinyArtworkDataUri: string | null;
 	// Keyed by FLAVOR_TEXT_TABS' `key` (e.g. "leafgreen", "ruby-sapphire") —
 	// only present for tabs this species actually has a matching version for.
 	flavorTexts: Record<string, string>;
 	eggGroups: string[];
 	genderRate: number;
 	moves: MoveEntry[];
-	evolutionChain: EvolutionNode | null;
-	// Mega Evolution varieties this species has, if any (empty for the ~95%
-	// of species that don't) — cheap to derive from species.varieties at
-	// the Entry load's core (entryCore), no extra fetch. Selecting one fetches the
-	// full MegaFormDetail (see PokedexRepository.getMegaForm) only when the
-	// user actually picks that tab, as ability and held-item descriptions load
-	// on hover.
-	megaForms: MegaFormSummary[];
-	// Gigantamax varieties this species has, if any — same lazy-fetch shape
-	// as megaForms (see PokedexRepository.getGigantamaxForm), but the detail
-	// itself is just PortraitImageSource: Gigantamax changes no stats, types,
-	// or abilities (verified live comparing Gengar vs. gengar-gmax), only
-	// the sprite/artwork, unlike Mega.
-	gigantamaxForms: GigantamaxFormSummary[];
+	evolutionChain: EvolutionNode;
+	// By id, one for every member of evolutionChain.
+	chainMembers: Record<number, ChainMember>;
+	// The Mega and Gigantamax forms this Pokémon has, if any (empty for most).
+	megaForms: MegaForm[];
+	gigantamaxForms: GigantamaxForm[];
 }
 
-// key is the raw PokeAPI variety name (e.g. "charizard-mega-x") — used both
-// as the display-agnostic identity for caching/lookup and as the literal
-// fetch target (GET /pokemon/{key}). label is the short human tab text
-// derived from it ("Mega X").
+// key is the raw PokeAPI variety name (e.g. "charizard-mega-x"), which also
+// names the form's stored images. label is the short human tab text derived
+// from it ("Mega X").
 export interface MegaFormSummary {
 	key: string;
 	label: string;
 }
 
+// Everything that visibly differs on a Mega form vs its base species —
+// deliberately NOT extending PokedexEntry: a Mega form has no breeding data,
+// no wild held items, no independent movepool/evolution/flavor text of its
+// own (it's a battle-only transform of the base species, not a distinct
+// dex entry), so there's nothing to inherit. Its images are asked for when it
+// is selected (PokedexRepository.getFormImages).
+export interface MegaForm extends MegaFormSummary {
+	// The variety's PokeAPI id, which its image URLs follow from.
+	id: number;
+	// `abilities`, `types` and `stats` exist only once scopeMegaForm has
+	// applied the Active Gen.
+	abilitiesAllGens: DatedAbilities;
+	typesAllGens: DatedTypes;
+	statsAllGens: DatedStats;
+}
+
 // One regional form a species has (CONTEXT.md "Regional form"), as
 // deriveRegionalForms reads it from the species' varieties: `id` is its
-// numeric PokeAPI id and its one cache key (pokemon/{id}.json), `key` the
+// numeric PokeAPI id, its row's too, `key` the
 // variety name (its pokemon-form text), `baseId` its base Pokémon's dex id,
 // and `generationId` its OWN generation (REGIONAL_FORMS), which can differ
 // from its base's dex range (Alolan Rattata: base 19, generation 7).
@@ -602,37 +602,21 @@ export interface GigantamaxFormSummary {
 	label: string;
 }
 
+// A Gigantamax form changes only the portrait: no stats, types or abilities
+// (verified live comparing Gengar vs. gengar-gmax), unlike a Mega form.
+export interface GigantamaxForm extends GigantamaxFormSummary {
+	id: number;
+}
+
 // The four images a portrait is chosen from, named so utils/portrait.ts's
-// resolvePortrait can treat an entry and a Mega/Gigantamax form alike.
-// MegaFormDetail carries all four; DetailScreen.svelte adds the sprite it asked
-// for to a PokedexEntry, which carries the other three.
+// resolvePortrait can treat an entry and a Mega/Gigantamax form alike. A form's
+// arrive together (PokedexRepository.getFormImages); DetailScreen.svelte puts
+// an entry's sprite beside its other three (getLargeImages).
 export interface PortraitImageSource {
 	spriteDataUri: string | null;
 	artworkDataUri: string | null;
 	shinyDataUri: string | null;
 	shinyArtworkDataUri: string | null;
-}
-
-// A Gigantamax form's own images, fetched from its /pokemon/{key} response
-// (see PokedexRepository.getGigantamaxForm) — unlike MegaFormDetail, there's
-// nothing else to carry: no stat/type/ability change, so this is exactly
-// PortraitImageSource with no extra fields.
-export type GigantamaxFormDetail = PortraitImageSource;
-
-// Everything that visibly differs on a Mega form vs its base species —
-// deliberately NOT extending PokedexEntry: a Mega form has no breeding data,
-// no wild held items, no independent movepool/evolution/flavor text of its
-// own (it's a battle-only transform of the base species, not a distinct
-// dex entry), so there's nothing to inherit. Its four images are a
-// PortraitImageSource, so DetailScreen's portrait/
-// shiny-toggle derivation (resolvePortrait) can treat either shape
-// interchangeably.
-export interface MegaFormDetail extends PortraitImageSource {
-	// `abilities`, `types` and `stats` exist only once scopeMegaForm has
-	// applied the Active Gen.
-	abilitiesAllGens: DatedAbilities;
-	typesAllGens: DatedTypes;
-	statsAllGens: DatedStats;
 }
 
 // The saved settings are two halves, saved two ways (CONTEXT.md "View

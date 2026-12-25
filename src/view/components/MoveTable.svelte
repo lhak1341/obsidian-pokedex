@@ -27,7 +27,6 @@
 		onPick?: (move: MoveEntry) => void;
 	} = $props();
 
-	// No fetch on hover: the caller asks for every row's details up front.
 	const popover = createInfoPopover();
 
 	// A picker's row is picked by a tap anywhere on it, its name included:

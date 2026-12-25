@@ -42,7 +42,7 @@
 	// Nothing here reads Active Gen: a team's typing and type chart are its own
 	// generation's (utils/teamAnalysis.ts).
 	let {
-		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, loadAbilityDescription, loadItemImage, enabledGenerations, onOpenSettings, useTypeIcons,
+		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, getAbilityDescription, loadItemImage, enabledGenerations, onOpenSettings, useTypeIcons,
 		useCategoryIcons, phone, openPath,
 		onOpenTeam, onCreateTeam, onBackToTeams, onBackToTable,
 	}: {
@@ -51,20 +51,20 @@
 		// PokeAPI name and scoped to the team's generation.
 		rows: PokedexTableRow[];
 		// A member's evolution chain, scoped to its variety, for its card's
-		// strip (the repository's getScopedEvolutionChain); null on failure.
+		// strip (the repository's getEvolutionChain); null on failure.
 		loadEvolutionChain: (id: number) => Promise<EvolutionNode | null>;
 		// A member's learnset by its row's id (the repository's getLearnset),
 		// null on failure, so none of its moves is flagged.
 		loadLearnset: (id: number) => Promise<MoveEntry[] | null>;
-		// One move's cached details (the repository's getMoveDetails), rejecting
+		// One move's details (the repository's getMoveDetails), rejecting
 		// when it can't load.
 		loadMoveDetail: (name: string) => Promise<MoveDetail>;
 		// A whole learnset's details for the move picker, each reported as it
-		// loads (the repository's getMoveDetailsForMoves); a failure is skipped.
+		// loads (the repository's getMoveDetails for each); a failure is skipped.
 		loadMoveDetails: (names: string[], onResult: (name: string, detail: MoveDetail) => void) => Promise<void>;
 		// An ability's description for the ability picker's Info popovers (the
 		// repository's getAbilityDescription).
-		loadAbilityDescription: (name: string) => Promise<string | null>;
+		getAbilityDescription: (name: string) => string | null;
 		// A held item's image, by its PokeAPI name, for the item chip and picker
 		// (the repository's getItemImage); rejects when it can't load.
 		loadItemImage: (name: string) => Promise<string>;
@@ -877,7 +877,7 @@
 								generation={team.generation}
 								options={member.abilityOptions}
 								current={member.ability?.written ? member.ability.key : null}
-								getDescription={loadAbilityDescription}
+								getDescription={getAbilityDescription}
 								onPick={(ability) => writeAbility(team, member, ability)}
 								onRemove={() => writeAbility(team, member, null)}
 								onClose={() => (openPicker = null)}

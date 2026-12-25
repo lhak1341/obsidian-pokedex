@@ -5,12 +5,9 @@
 
 	let { heldItems, getDescription }: {
 		heldItems: { name: string; rarities: number[] }[];
-		getDescription: (name: string) => Promise<string | null>;
+		getDescription: (name: string) => string | null;
 	} = $props();
 
-	// Keyed by item name, same not-reset-on-id-change reasoning as
-	// AbilitiesPanel's cache — common held items (e.g. "oran-berry") repeat
-	// across species within a session.
 	const popover = createInfoDescription((name) => getDescription(name));
 </script>
 

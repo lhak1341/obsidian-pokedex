@@ -22,6 +22,14 @@ function basePortrait(source: PortraitImageSource, style: ViewSettings["spriteSt
 		null;
 }
 
+// Whose images the portrait is chosen from: the selected Mega or Gigantamax
+// form's once it has a normal (not shiny) one, else the Pokémon's own. So a
+// form never blanks the portrait while its images load, nor offline, where
+// every one of them can be null.
+export function portraitSourceOf(form: PortraitImageSource | null, own: PortraitImageSource): PortraitImageSource {
+	return form && (form.artworkDataUri ?? form.spriteDataUri) !== null ? form : own;
+}
+
 // What image DetailScreen actually shows for the current entry (base species
 // or a selected Mega form) — combines the style-driven base/shiny lookups
 // with the shiny-toggle-to-base double-fallback (a Pokemon with no shiny
