@@ -225,7 +225,8 @@ describe("DetailLoadState", () => {
 				throw new Error("offline");
 			});
 		}
-		const loadState = new DetailLoadState(new PokedexRepository(offline, cache));
+		const offlineRepository = new PokedexRepository(offline, cache);
+		const loadState = new DetailLoadState(offlineRepository);
 
 		await loadState.load(1, "official-artwork");
 
@@ -239,19 +240,20 @@ describe("DetailLoadState", () => {
 		const chainIds = collectChainIds(entry.evolutionChain!);
 		expect(chainIds).toEqual([1, 2, 3]);
 		for (const id of chainIds) {
-			expect(loadState.chainMembers[id].sprite).not.toBeNull();
+			// What its evolution card asks for as it is drawn.
+			expect(offlineRepository.imagePathOf(await offlineRepository.getSprite(id))).toBe(`images/${id}-sprite.png`);
 			expect(loadState.chainMembers[id].typesAllGens.current.length).toBeGreaterThan(0);
 		}
 	});
 
-	it("load() merges evolution chain and sprites once extras resolve", async () => {
+	it("load() merges the evolution chain and its members' types once extras resolve", async () => {
 		const { loadState } = makeLoadState();
 
 		await loadState.load(1, "official-artwork");
 
 		expect(loadState.entry?.evolutionChain?.name).toBe("bulbasaur");
 		const chainIds = [1, loadState.entry!.evolutionChain!.children[0].id];
-		for (const id of chainIds) expect(loadState.chainMembers[id].sprite).not.toBeNull();
+		for (const id of chainIds) expect(loadState.chainMembers[id].typesAllGens.current.length).toBeGreaterThan(0);
 	});
 
 	it("onMoveDetail fires per move as the movepool settles, mirrored into moveDetails", async () => {

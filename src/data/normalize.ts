@@ -108,9 +108,9 @@ export function normalizeDatedAbilities(pokemon: Pick<RawPokemon, "abilities" | 
 	};
 }
 
-// A Chain member (CONTEXT.md) from its pokemon record: its sprite and typing.
-export function toChainMember(pokemon: Pick<RawPokemon, "types" | "past_types">, sprite: string | null): ChainMember {
-	return { sprite, typesAllGens: normalizeDatedTypes(pokemon) };
+// A Chain member (CONTEXT.md) from its pokemon record.
+export function toChainMember(pokemon: Pick<RawPokemon, "types" | "past_types">): ChainMember {
+	return { typesAllGens: normalizeDatedTypes(pokemon) };
 }
 
 export function normalizeMoves(

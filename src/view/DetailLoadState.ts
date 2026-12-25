@@ -3,7 +3,7 @@ import type { EntryExtras, PokedexRepository } from "../data/PokedexRepository";
 import type { ChainMember, MoveDetail, PokedexEntry } from "../data/types";
 
 // Owns the fetch/retry lifecycle for a single detail-screen entry: the
-// pokemon/species core, move details, evolution-chain sprites, and
+// pokemon/species core, move details, evolution-chain members, and
 // error state. Presentation concerns (e.g. showing a Notice) are the
 // caller's job — this class only tracks state and talks to
 // PokedexRepository (see PokedexLoadState, the same pattern for the browse
@@ -49,7 +49,7 @@ export class DetailLoadState {
 
 	private generation = 0;
 	// Bumped by load() and by setRender(): only the newest extras request (the
-	// large images, evolution chain and its sprites) writes its answer.
+	// large images, evolution chain and its members) writes its answer.
 	private extrasGeneration = 0;
 	private render: PortraitRender = "official-artwork";
 

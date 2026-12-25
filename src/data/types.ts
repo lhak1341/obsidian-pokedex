@@ -402,11 +402,11 @@ export interface MoveDetail {
 
 // One Chain member (CONTEXT.md): what the Entry load's extras stage
 // (PokedexRepository.loadEntryExtras) hands over for each evolution-chain id,
-// sprite AND types together, fetched by id whatever the browsed range, so a
-// partner outside it (Pichu on Pikachu's screen while browsing Gen 1) still gets both. A member
-// that fails is { sprite: null, typesAllGens: { current: [], past: [] } } on its own.
+// fetched by id whatever the browsed range, so a partner outside it (Pichu on
+// Pikachu's screen while browsing Gen 1) still gets its types. A member that
+// fails is { typesAllGens: { current: [], past: [] } } on its own. Its card
+// asks for the sprite by the same id (Sprite.svelte).
 export interface ChainMember {
-	sprite: string | null;
 	// `types` exists only once scopeChainMembers has applied the Active Gen.
 	typesAllGens: DatedTypes;
 }

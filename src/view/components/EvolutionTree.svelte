@@ -45,7 +45,7 @@
 			const badges = typesRow ? [...typesRow.children] : [];
 			const style = getComputedStyle(card);
 			cards[Number(card.dataset.evoId)] = {
-				sprite: width(".evo-sprite"),
+				sprite: width(".sprite"),
 				label: width(".evo-label"),
 				num: width(".evo-num"),
 				name: width(".evo-name"),
@@ -104,10 +104,11 @@
 			// the method label above and name/types below, so its own center
 			// drifts away from the sprite (and looks visibly off) whenever
 			// those grow or shrink (e.g. the types row toggling on/off).
-			// Falls back to the card itself for the brief pre-sprite-load
-			// window (see EvolutionChain's chainMembers prop).
-			const anchorEl = cardEl.querySelector<HTMLElement>(".evo-sprite") ?? cardEl;
-			const r = anchorEl.getBoundingClientRect();
+			// Sprite.svelte keeps that box while the sprite loads and when it
+			// fails, so the line runs to the same point in every state.
+			const spriteEl = cardEl.querySelector<HTMLElement>(".sprite");
+			if (!spriteEl) return null;
+			const r = spriteEl.getBoundingClientRect();
 			return { x: r.left + r.width / 2 - containerRect.left, y: r.top + r.height / 2 - containerRect.top };
 		};
 		const next: typeof lines = [];
@@ -120,8 +121,8 @@
 	}
 
 	// Re-measure whenever the chain changes (a different Pokemon), its Chain
-	// members arrive (a sprite and the type badges both change a card's
-	// height), or the container itself
+	// members arrive (the type badges change a card's height; a sprite
+	// doesn't), or the container itself
 	// resizes (a pane width change within a band,
 	// or a branch wraps to a new line) — all of these move card centers
 	// without necessarily remounting this component. The newest of these runs

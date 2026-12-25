@@ -854,19 +854,20 @@ describe("PokedexRepository", () => {
 		expect(extras.shinyArtworkDataUri).not.toBeNull();
 	});
 
-	it("the extras stage resolves a sprite and types per chain member", async () => {
-		const { repository } = makeRepository();
+	// A card asks for its sprite itself (Sprite.svelte), so no sprite can hold up
+	// the types, and a Sprite style switch or an open asks for none.
+	it("the extras stage resolves types per chain member without asking for a sprite", async () => {
+		const { client, repository } = makeRepository();
+		failImagesWhere(client, (url) => url === bulbasaur.sprites.front_default);
 
 		const visuals = await chainMembersOf(repository, 1);
 
 		expect(Object.keys(visuals)).toEqual(["1", "2", "3"]);
-		for (const id of [1, 2, 3]) {
-			expect(visuals[id].sprite).not.toBeNull();
-			expect(visuals[id].typesAllGens.current.length).toBeGreaterThan(0);
-		}
+		for (const id of [1, 2, 3]) expect(visuals[id].typesAllGens.current.length).toBeGreaterThan(0);
+		expect(client.fetchImageBinary).not.toHaveBeenCalledWith(bulbasaur.sprites.front_default);
 	});
 
-	it("the extras stage resolves a null sprite/empty types for a chain member that fails, without dropping the others", async () => {
+	it("the extras stage resolves empty types for a chain member that fails, without dropping the others", async () => {
 		const { client, repository } = makeRepository();
 		// Only Ivysaur's pokemon fails: its species still resolves the chain.
 		const fetchPokemon = client.fetchPokemon.getMockImplementation()!;
@@ -877,25 +878,16 @@ describe("PokedexRepository", () => {
 
 		const visuals = await chainMembersOf(repository, 1);
 
-		expect(visuals[1].sprite).not.toBeNull();
-		expect(visuals[2].sprite).toBeNull();
 		expect(visuals[2].typesAllGens).toEqual({ current: [], past: [] });
-		expect(visuals[3].sprite).not.toBeNull();
+		for (const id of [1, 3]) expect(visuals[id].typesAllGens.current.length).toBeGreaterThan(0);
 	});
 
-	it("the extras stage keeps a chain member's types when only its sprite fails", async () => {
-		const { client, repository } = makeRepository();
-		// The viewed id's own sprite is already resident, as once it is drawn.
-		await repository.getSprite(1);
-		failImagesWhere(client, (url) => url === bulbasaur.sprites.front_default);
+	it("cacheRange stores the sprites of relatives outside its range", async () => {
+		const { cache, repository } = makeRepository();
 
-		const visuals = await chainMembersOf(repository, 1);
+		await repository.cacheRange({ id: 1, name: "Test Gen", start: 2, end: 2 }, "official-artwork");
 
-		expect(visuals[1].sprite).not.toBeNull();
-		for (const id of [2, 3]) {
-			expect(visuals[id].sprite).toBeNull();
-			expect(visuals[id].typesAllGens.current.length).toBeGreaterThan(0);
-		}
+		for (const id of [1, 2, 3]) expect(await cache.exists(`images/${id}-sprite.png`)).toBe(true);
 	});
 
 	it("getAbilityDescription fetches once per ability name, then serves cache on repeat calls", async () => {
@@ -1611,12 +1603,11 @@ describe("PokedexRepository image memory", () => {
 		expect((await cache.listFilesIn("images")).filter((path) => path.endsWith("-sprite.png"))).toEqual([]);
 	});
 
-	// Ids 1-3 are one evolution line, so each Entry load's chain stage wants all
-	// three sprites at once, and stored images share no download in flight
-	// (ADR-0029). Id 7 is in no chain here: only its own row stores its sprite.
+	// Ids 1-3 are one evolution line, so each of them stores all three sprites,
+	// and stored images share no download in flight (ADR-0029). Id 7 is in no chain here: only its own row stores its sprite.
 	it("cacheRange stores every row's sprite, downloading each once", async () => {
 		const { client, cache, repository } = makeRepository();
-		// The first sprite is slow, so a relative's chain stage that didn't wait
+		// The first sprite is slow, so a relative's entry that didn't wait
 		// for it would want it while it is still downloading.
 		const fetchImage = client.fetchImageBinary.getMockImplementation()!;
 		let slow = true;
@@ -1641,7 +1632,7 @@ describe("PokedexRepository image memory", () => {
 		await repository.loadEntry(2, { images: "store", render: () => "official-artwork" });
 
 		expect(await cache.exists("images/2-artwork.png")).toBe(false);
-		for (const suffix of ["sprite", "shiny", "shiny-artwork"]) {
+		for (const suffix of ["shiny", "shiny-artwork"]) {
 			expect(await cache.exists(`images/2-${suffix}.png`)).toBe(true);
 		}
 	});

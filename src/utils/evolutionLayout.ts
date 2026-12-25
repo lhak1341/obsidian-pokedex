@@ -221,8 +221,8 @@ export function stepEvolutionLayout(
 }
 
 // What a settle run is handed: the memory it continues from, and a run counter
-// shared by every run for one tree, so a newer run (another chain, sprites
-// arriving, a resize) stops an older one at its next apply instead of the two
+// shared by every run for one tree, so a newer run (another chain, type
+// badges arriving, a resize) stops an older one at its next apply instead of the two
 // interleaving their writes.
 export interface EvolutionLayoutState {
 	memory: EvolutionLayoutMemory;

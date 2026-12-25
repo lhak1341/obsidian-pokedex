@@ -5,15 +5,16 @@
 	import { canPairBranches } from "../../utils/evolutionLayout";
 	import { formatDexNumber, formatPokemonDisplayName } from "../../utils/pokemonDisplay";
 	import EvolutionChain from "./EvolutionChain.svelte";
+	import Sprite from "./Sprite.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
 
 	let { node, onSelect, chainMembers, useTypeIcons, evolveLabel, compact = false, splitLabels = false, pairBranches = false, inPairedRow = false, stageWidths = [], depth = 0 }: {
 		node: EvolutionNode;
 		onSelect: (id: number) => void;
-		// The Chain members (CONTEXT.md), keyed by id: each card's sprite and
-		// type badges, from the Entry load's chain-members stage rather than a
-		// per-node fetch. No loading state of its own: until they land (or for
-		// a member that failed) a card shows text only.
+		// The Chain members (CONTEXT.md), keyed by id: each card's type badges,
+		// from the Entry load's chain-members stage rather than a per-node
+		// fetch. No loading state of its own: until they land (or for a member
+		// that failed) a card shows no badges.
 		chainMembers: Record<number, ActiveGenChainMember>;
 		useTypeIcons: boolean;
 		// The level/item/trigger that led INTO this node — computed by the
@@ -59,9 +60,9 @@
 		style:--pkdx-evo-stage-width={stageWidths[depth] ? `${stageWidths[depth]}px` : null}
 		onclick={() => onSelect(node.id)}
 	>
-		{#if member?.sprite}
-			<img src={member.sprite} alt={formatPokemonDisplayName(node)} class="evo-sprite" />
-		{/if}
+		<!-- Its box is full size in every state, so no card or connector moves
+		when a sprite arrives. The label below names it, so it has no alt. -->
+		<Sprite id={node.id} />
 		<!-- Always rendered (even for the root, which has no evolveLabel) so
 		every card reserves the same slot height — otherwise the root's
 		shorter card (no method line) throws its "No. Name" off the row all
@@ -114,6 +115,7 @@
 		gap: 28px;
 	}
 	.evo-card {
+		--pkdx-sprite-size: 92px;
 		display: flex;
 		flex-direction: column;
 		align-items: center;
@@ -139,11 +141,6 @@
 	}
 	.evo-card:hover {
 		background: var(--lk-surface-hover);
-	}
-	.evo-sprite {
-		width: 92px;
-		height: 92px;
-		image-rendering: pixelated;
 	}
 	.evo-method {
 		font-size: 0.84em;
@@ -211,12 +208,9 @@
 	}
 	.compact > .evo-card {
 		--pkdx-evo-card-floor: 72px;
+		--pkdx-sprite-size: 64px;
 		min-width: max(var(--pkdx-evo-card-floor), var(--pkdx-evo-stage-width, 0px));
 		padding: 2px;
-	}
-	.compact .evo-sprite {
-		width: 64px;
-		height: 64px;
 	}
 	.compact .evo-method,
 	.compact .evo-types,
@@ -258,10 +252,7 @@
 		}
 		.compact > .evo-card {
 			--pkdx-evo-card-floor: 60px;
-		}
-		.compact .evo-sprite {
-			width: 56px;
-			height: 56px;
+			--pkdx-sprite-size: 56px;
 		}
 	}
 </style>

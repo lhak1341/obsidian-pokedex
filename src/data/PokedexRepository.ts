@@ -994,8 +994,17 @@ export class PokedexRepository {
 			rowIds,
 			FETCH_CONCURRENCY,
 			async (id) => {
-				await this.loadEntry(id, { images: "store", render: () => render, isCancelled });
+				let relatives: number[] = [];
+				await this.loadEntry(id, {
+					images: "store",
+					render: () => render,
+					isCancelled,
+					onChainMembers: (members) => (relatives = Object.keys(members).map(Number)),
+				});
 				if (isCancelled?.()) return;
+				// What the evolution cards ask for as they are drawn. Those in this
+				// run are stored already (storeSprites); one that fails is left out.
+				await Promise.all(relatives.map((relative) => this.storeSprite(relative).catch(() => undefined)));
 				// An Entry load resolves with a large image that failed, but
 				// getCacheStatus counts the id uncached without it.
 				if (!(await this.isExtrasCached(id, render))) imageFailedIds.push(id);
@@ -1014,7 +1023,7 @@ export class PokedexRepository {
 
 	// The sprites of a Cache run's rows, which neither the table load nor the
 	// Entry load fetches (a screen asks for one as it draws it, getSprite). All
-	// of them before the first Entry load: a chain stage stores its members'
+	// of them before the first Entry load: each entry then stores its relatives'
 	// sprites with no download shared in flight (ADR-0029), so relatives loaded
 	// side by side would each download the whole line's. A failure is left out.
 	private async storeSprites(
@@ -1026,10 +1035,14 @@ export class PokedexRepository {
 		await mapWithConcurrency(
 			ids,
 			FETCH_CONCURRENCY,
-			async (id) => this.storedImages(id, (await this.getOrFetchPokemon(id)).sprites, ["sprite"]),
+			(id) => this.storeSprite(id),
 			() => onProgress?.(++settled, ids.length),
 			isCancelled,
 		);
+	}
+
+	private async storeSprite(id: number): Promise<void> {
+		await this.storedImages(id, (await this.getOrFetchPokemon(id)).sprites, ["sprite"]);
 	}
 
 	// Settings page's "Refresh" action for a generation: evicts what cacheRange
@@ -1234,7 +1247,7 @@ export class PokedexRepository {
 	// the two cannot drift apart. "isCancelled" is checked before each
 	// callback and before the chain members are asked for. Once the core has
 	// landed it does not reject through the client: images and the chain
-	// fail to null, a member to a null sprite, and pokemon/species are
+	// fail to null, a member to empty types, and pokemon/species are
 	// already in memory.
 	async loadEntryExtras(id: number, render: PortraitRender, options: EntryExtrasOptions): Promise<void> {
 		const { isCancelled } = options;
@@ -1244,7 +1257,7 @@ export class PokedexRepository {
 		if (!live()) return;
 		options.onExtras?.(extras);
 		if (!extras.evolutionChain || !live()) return;
-		const members = await this.entryChainMembers(collectChainIds(extras.evolutionChain), images);
+		const members = await this.entryChainMembers(collectChainIds(extras.evolutionChain));
 		if (live()) options.onChainMembers?.(members);
 	}
 
@@ -1335,33 +1348,24 @@ export class PokedexRepository {
 		await this.cache.writeBinary(relPath, await this.client.fetchImageBinary(url));
 	}
 
-	// Sprite + types for evolution-chain partners shown alongside the
-	// currently viewed entry (see EvolutionTree/EvolutionChain). Every chain
-	// member's record was already fetched for the table load that got the user
-	// here, so its types usually resolve from mem cache, while its sprite may
-	// need the store or a download; a chain spanning outside the
-	// currently-browsed generation range is the one case that's a real
-	// network fetch — but even then it's one fetch per partner id, not a
-	// separate one for sprite vs types, since both come off the same
-	// already-fetched StoredPokemon. Skips species entirely, unlike
-	// the Entry load's core (entryCore) — the evolution tree only ever renders a partner's
-	// id/name/sprite/types, name already comes free from the evolution-chain
-	// response itself (see normalizeEvolutionChain), so fetching a partner's
-	// whole species record just to throw away everything but that would be
-	// wasted work. Each id resolves independently to a null sprite / empty
-	// types on failure rather than rejecting the whole set — a dropped
-	// connection on one partner shouldn't blank out the others. One whose
-	// sprite alone fails keeps its types (ImageMode); only a failed pokemon
-	// read empties it.
-	private async entryChainMembers(ids: number[], images: ImageMode): Promise<Record<number, ChainMember>> {
+	// The types of the evolution-chain partners shown alongside the currently
+	// viewed entry (see EvolutionTree/EvolutionChain), without their sprites:
+	// each card asks for its own (getSprite), so none can hold up the badges.
+	// Every partner's record was already fetched for the table load that got
+	// the user here, so this usually resolves from mem cache; a chain spanning
+	// outside the currently-browsed generation range is the one case that's a
+	// real network fetch. Skips species entirely, unlike the Entry load's core
+	// (entryCore): the name already comes free from the evolution-chain response
+	// itself (see normalizeEvolutionChain). Each id resolves independently to
+	// empty types on failure rather than rejecting the whole set — a dropped
+	// connection on one partner shouldn't blank out the others.
+	private async entryChainMembers(ids: number[]): Promise<Record<number, ChainMember>> {
 		const pairs = await Promise.all(
 			ids.map(async (id): Promise<readonly [number, ChainMember]> => {
 				try {
-					const pokemon = await this.getOrFetchPokemon(id);
-					const { sprite } = await images(id, pokemon.sprites, ["sprite"]);
-					return [id, toChainMember(pokemon, sprite)];
+					return [id, toChainMember(await this.getOrFetchPokemon(id))];
 				} catch {
-					return [id, { sprite: null, typesAllGens: { current: [], past: [] } }];
+					return [id, { typesAllGens: { current: [], past: [] } }];
 				}
 			}),
 		);

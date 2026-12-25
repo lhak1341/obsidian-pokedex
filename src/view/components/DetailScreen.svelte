@@ -190,10 +190,9 @@
 	// It is the portrait in the sprite style, before the large image lands, and
 	// when there is none. One already in memory is there in the first frame.
 	// Null while it loads and when it failed, which nothing reports or
-	// remembers: the next load asks again, and the evolution chain, which asks
-	// for its members' sprites after this, can still bring it.
+	// remembers: the next load asks again.
 	let loadedSprite = $state.raw<{ id: number; url: string } | null>(null);
-	const spriteDataUri = $derived(repository.heldSprite(id) ?? (loadedSprite?.id === id ? loadedSprite.url : null) ?? entryLoad.chainMembers[id]?.sprite ?? null);
+	const spriteDataUri = $derived(repository.heldSprite(id) ?? (loadedSprite?.id === id ? loadedSprite.url : null));
 	function askForSprite(currentId: number) {
 		if (repository.heldSprite(currentId)) return;
 		repository.getSprite(currentId).then(
