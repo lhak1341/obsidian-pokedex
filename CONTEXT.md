@@ -112,7 +112,7 @@ The two checkbox groups in FilterBar. Each option is one entry in `src/utils/qui
 
 The versioned, prebuilt Pokémon data the plugin ships: everything it shows that comes from PokeAPI, except images. It holds finished data, ready to show, with values that changed kept for every generation. Tables kept by hand (move roles, defence abilities) are not part of it. It travels inside the plugin and has no version of its own: the plugin version is the pack version, and a new pack means a new plugin release. Its label is the date of the PokeAPI data it was built from. Once it ships, "cache" means only images stored on a device: no setting downloads them ahead of time, and they are cleared all together, not by generation.
 
-Decided, not built yet (wayfinder map #80): until it lands, data is fetched from PokeAPI and cached per device, as Entry load describes.
+Half built (spec #93): `bun run build:pack` writes the rows and encounters to `src/data/pack/`, but the plugin doesn't read them yet. Until it does, data is fetched from PokeAPI and cached per device, as Entry load describes.
 
 ## Entry load
 

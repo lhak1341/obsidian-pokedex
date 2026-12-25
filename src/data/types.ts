@@ -499,7 +499,7 @@ export interface PokedexTableRow {
 	// starter or other story gift — PokeAPI has no separate "starter" method,
 	// so the two are indistinguishable from this data alone), or "egg" (an
 	// NPC hands over an egg, not the Pokemon itself). See
-	// scripts/generate-encounters.ts's acquisitionFromEncounterDetails.
+	// scripts/capture-places.ts's acquisition.
 	encounterLocationsAllGens: {
 		name: string;
 		generationId: number;

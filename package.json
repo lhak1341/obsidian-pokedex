@@ -18,6 +18,7 @@
 		"lint:fix": "eslint 'src/**/*.ts' 'src/**/*.svelte' 'scripts/*.ts' --fix",
 		"generate:evolution-stages": "bun scripts/generate-evolution-stages.ts",
 		"generate:type-chart": "bun scripts/generate-type-chart.ts",
+		"build:pack": "bun scripts/build-pack.ts",
 		"verify:release": "bun run scripts/verify-release.mjs",
 		"generate:pokemon-names": "bun scripts/generate-pokemon-names.ts",
 		"generate:holdable-items": "bun scripts/generate-holdable-items.ts",

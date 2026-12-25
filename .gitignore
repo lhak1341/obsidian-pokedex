@@ -7,6 +7,9 @@ styles.css
 # Dependencies
 node_modules/
 
+# PokeAPI files the Data pack is built from (bun run build:pack downloads them once)
+.pack-source/
+
 # Test vault
 pokedex-test-vault/
 
