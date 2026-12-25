@@ -28,8 +28,10 @@ import type {
 	NamedApiResource,
 	PokedexEntry,
 	PokedexTableRow,
+	RawAbility,
 	RawEvolutionChain,
 	RawEvolutionChainLink,
+	RawItem,
 	RawMove,
 	RawPokemon,
 	RawSpecies,
@@ -209,6 +211,11 @@ export function normalizeMoveDetail(raw: RawMove): MoveDetail {
 // on a few (Me First's power before Black/White, Tachyon Cutter's accuracy).
 function zeroAsNone(value: number | null): number | null {
 	return value === 0 ? null : value;
+}
+
+// An ability's or item's hover description; null when PokeAPI has no English one.
+export function englishShortEffect(record: Pick<RawAbility | RawItem, "effect_entries">): string | null {
+	return record.effect_entries.find((e) => e.language.name === "en")?.short_effect ?? null;
 }
 
 // A PokeAPI resource URL's trailing id (".../pokemon/10091/" -> 10091), 0

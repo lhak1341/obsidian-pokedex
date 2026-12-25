@@ -1,5 +1,9 @@
 {
 	"commit": "b8b5ba7f990ced20bdffdb902685a9ea69df1931",
 	"date": "2026-12-13",
-	"fingerprint": "4e76816e33d964cd1bf8ac553dda8a3413f72f93f02b4b5b331144c63121a966"
+	"imageExceptions": {
+		"images/garchomp-mega-z-shiny-artwork.png": null,
+		"images/tatsugiri-curly-mega-shiny-artwork.png": null
+	},
+	"fingerprint": "d6a7248a2e9a242d4dc3b7eaed318cffc4efb4c316c1a17db14e8c8055315ea4"
 }

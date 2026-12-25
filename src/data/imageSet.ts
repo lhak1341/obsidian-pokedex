@@ -38,6 +38,29 @@ const IMAGE_SET: Record<ImageSuffix, { field: keyof ImageBundle; url: (s: ImageS
 	},
 };
 
+const SPRITES_BASE = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites";
+
+const IMAGE_FOLDER: Record<ImageSuffix, string> = {
+	sprite: "pokemon",
+	artwork: "pokemon/other/official-artwork",
+	shiny: "pokemon/shiny",
+	"shiny-artwork": "pokemon/other/official-artwork/shiny",
+	home: "pokemon/other/home",
+	"shiny-home": "pokemon/other/home/shiny",
+};
+
+// Where PokeAPI keeps an image, from the Pokémon's or form's PokeAPI id alone.
+// The Data pack's builder checks it against every URL PokeAPI lists, and
+// pack.json names the exceptions.
+export function imageUrl(id: number, suffix: ImageSuffix): string {
+	return `${SPRITES_BASE}/${IMAGE_FOLDER[suffix]}/${id}.png`;
+}
+
+// The same for a held item's image, by its PokeAPI item name.
+export function itemImageUrl(name: string): string {
+	return `${SPRITES_BASE}/items/${name}.png`;
+}
+
 // Which large render the portrait shows: ViewSettings.spriteStyle minus
 // "sprite", which shows the sprite and reads artwork for nothing else.
 export type PortraitRender = "official-artwork" | "home";

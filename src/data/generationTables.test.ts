@@ -5,6 +5,7 @@ import {
 	FLAVOR_TEXT_TABS_BY_GEN,
 	FOSSIL_IDS,
 	GENERATIONS,
+	HELD_ITEMS_FROM_GEN,
 	IS_FINAL_EVOLUTION_STAGE,
 	MOVE_VERSION_TABS_BY_GEN,
 	REGIONAL_FORMS,
@@ -13,10 +14,10 @@ import {
 	type TypeName,
 	VERSION_TO_GENERATION,
 } from "./constants";
-import { findHoldableItem, hasHeldItems, HELD_ITEMS_FROM_GEN, HOLDABLE_ITEMS, holdableItemsIn, itemKey } from "./holdableItems";
+import { findHoldableItem, hasHeldItems, HOLDABLE_ITEMS, holdableItemsIn } from "./holdableItems";
 import { ABILITY_NAMES, findAbility } from "./abilityNames";
 import { findMove, MOVE_NAMES } from "./moveNames";
-import { SHARED_ABILITY_KEYS } from "./nameTable";
+import { itemKey, SHARED_ABILITY_KEYS } from "./nameKeys";
 import { POKEMON_NAMES } from "./pokemonNames";
 import { TYPE_CHART_ERAS, typeChartEra, typeMultiplier } from "./typeChart";
 

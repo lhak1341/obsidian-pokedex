@@ -1,46 +1,97 @@
 // Builds the Data pack (CONTEXT.md): PokeAPI records and the current pack in,
 // new parts and a summary out, or a refusal. No I/O: build-pack.ts downloads,
-// reads and writes.
+// reads and writes. Which moves, abilities, items and types: named-records.ts,
+// held-items.ts and type-chart.ts.
 
+import { itemImagePath } from "../src/data/cachePaths";
 import { GENERATIONS } from "../src/data/constants";
+import { ALL_IMAGE_SUFFIXES, imageRequests, type ImageSources, imageUrl, itemImageUrl } from "../src/data/imageSet";
+import { SHARED_ABILITY_KEYS } from "../src/data/nameKeys";
 import {
 	canonicalizeEvolutionChain,
+	collectChainIds,
+	deriveGigantamaxForms,
+	deriveMegaForms,
 	deriveRegionalForms,
+	englishShortEffect,
 	evolutionFamilyDepth,
 	evolutionReachByForm,
+	extractFlavorTexts,
 	idFromUrl,
+	normalizeDatedAbilities,
+	normalizeDatedStats,
+	normalizeDatedTypes,
+	normalizeEvolutionChainForViewed,
+	normalizeMoveDetail,
+	normalizeMoves,
+	resolveEvolutionVarietyIds,
+	resolveRegionalFormSuffix,
 	toStoredPokemon,
 	toTableRow,
+	withFormFlavorTexts,
 } from "../src/data/normalize";
-import type { CapturePlace, PackEncounters, PackParts, PackPlace, PackRow } from "../src/data/packParts";
-import type { NamedApiResource, RawEvolutionChain, RawEvolutionChainLink, RawPokemon, RawSpecies } from "../src/data/types";
+import type {
+	CapturePlace,
+	ImageExceptions,
+	PackAbility,
+	PackChain,
+	PackChainNode,
+	PackEncounters,
+	PackForms,
+	PackItem,
+	PackLearnset,
+	PackMoveDetail,
+	PackParts,
+	PackPlace,
+	PackRow,
+} from "../src/data/packParts";
+import type {
+	DatedTypes,
+	EvolutionNode,
+	MoveEntry,
+	NamedApiResource,
+	RawAbility,
+	RawEvolutionChain,
+	RawEvolutionChainLink,
+	RawMove,
+	RawPokemon,
+	RawPokemonForm,
+	RawSpecies,
+	StoredPokemon,
+} from "../src/data/types";
 import { capturePlaces, regionsByArea, type RawEncounter, type RawLocation } from "./capture-places";
+import { HAND_KEPT_ITEMS, keptItems, oneItemPerName, type RawHeldItem, type RawItemCategory, toHoldableItem } from "./held-items";
+import { byName, englishName, gameMoves, moveRows, type RawAbilityName, type RawName, sharedKeys } from "./named-records";
+import { type CurrentPack, type PackContents, type PartSummary, summarizePack } from "./pack-summary";
+import { battleTypes, type RawType, typeChartEras } from "./type-chart";
 
 // A PokeAPI record by its path below /api/v2/ ("pokemon/1/encounters"), or
 // undefined when there is no file for it.
 export type ReadRecord = (path: string) => unknown;
 
-export interface PartSummary {
-	part: keyof PackParts;
-	total: number;
-	added: string[];
-	removed: string[];
-	// "{record}: {what changed}"
-	changed: string[];
-}
-
 export type BuildResult =
-	| { ok: true; parts: PackParts; summary: PartSummary[] }
+	| ({ ok: true; summary: PartSummary[] } & PackContents)
 	// `missing` are the record paths the build needed and didn't get. Some are
 	// only known once others are read (a species names its forms), so a build
-	// with those added can name more.
-	| { ok: false; missing: string[]; disappeared: string[] };
+	// with those added can name more; the other two are only judged once
+	// nothing is missing. `disappeared` and `sharedKeys` start with the part.
+	| { ok: false; missing: string[]; disappeared: string[]; sharedKeys: string[] };
 
-export function buildPack(
+type FormPokemon = RawPokemon & { forms: NamedApiResource[] };
+type RawPackItem = RawHeldItem & { sprites: { default: string | null } };
+
+// One browse row's records: a species' default Pokémon or a regional form.
+interface Entry {
+	pokemon: StoredPokemon & Pick<FormPokemon, "forms">;
+	species: RawSpecies;
+	chain: RawEvolutionChainLink;
+}
+
+export async function buildPack(
 	read: ReadRecord,
-	current: PackParts | null,
+	current: CurrentPack,
 	{ allowRemovals }: { allowRemovals: boolean },
-): BuildResult {
+): Promise<BuildResult> {
 	const missing = new Set<string>();
 	const need = <T>(path: string): T | undefined => {
 		const record = read(path);
@@ -48,10 +99,13 @@ export function buildPack(
 		return record as T | undefined;
 	};
 	// A list without `results` throws rather than reading as an empty one.
-	const list = (path: string): NamedApiResource[] => {
-		const record = need<{ results: NamedApiResource[] }>(path);
+	const list = (kind: string): NamedApiResource[] => {
+		const record = need<{ results: NamedApiResource[] }>(kind);
 		return record ? [...record.results] : [];
 	};
+	const needAll = <T>(kind: string, resources: readonly NamedApiResource[]): T[] =>
+		resources.map((r) => need<T>(`${kind}/${idFromUrl(r.url)}`)).filter((record) => record !== undefined);
+
 	const chains = new Map<number, RawEvolutionChainLink | undefined>();
 	const chainOf = (id: number) => {
 		if (!chains.has(id)) {
@@ -61,48 +115,145 @@ export function buildPack(
 		return chains.get(id);
 	};
 
-	const lastDex = GENERATIONS[GENERATIONS.length - 1].end;
-	const locations = list("location").map((l) => need<RawLocation>(`location/${idFromUrl(l.url)}`));
-	const regions = regionsByArea(locations.filter((l) => l !== undefined));
+	const imageExceptions: ImageExceptions = {};
+	const checkImages = (key: number | string, id: number, sprites: ImageSources, suffixes = ALL_IMAGE_SUFFIXES) => {
+		for (const { suffix, url, relPath } of imageRequests(key, sprites, suffixes)) {
+			if (url !== imageUrl(id, suffix)) imageExceptions[relPath] = url;
+		}
+	};
 
-	const rows: PackRow[] = [];
+	const regions = regionsByArea(needAll<RawLocation>("location", list("location")));
+
+	const lastDex = GENERATIONS[GENERATIONS.length - 1].end;
+	const entries: Entry[] = [];
 	const encounters: PackEncounters[] = [];
+	const speciesById = new Map<number, RawSpecies>();
 	const dexIds = list("pokemon-species").map((s) => idFromUrl(s.url)).filter((id) => id >= 1 && id <= lastDex);
 	for (const id of dexIds.sort((a, b) => a - b)) {
 		const species = need<RawSpecies>(`pokemon-species/${id}`);
-		const base = need<RawPokemon>(`pokemon/${id}`);
+		const base = need<FormPokemon>(`pokemon/${id}`);
 		// Base Pokémon only, as the table it replaces: a regional form's row has
 		// no capture places.
 		const places = need<RawEncounter[]>(`pokemon/${id}/encounters`);
 		if (base && places) encounters.push(...groupPlaces(base.name, capturePlaces(places, regions)));
 		if (!species) continue;
+		speciesById.set(id, species);
 		const chain = chainOf(idFromUrl(species.evolution_chain.url));
 		const formIds = deriveRegionalForms(species).map((f) => f.id).sort((a, b) => a - b);
-		for (const pokemon of [base, ...formIds.map((form) => need<RawPokemon>(`pokemon/${form}`))]) {
-			if (pokemon && chain) rows.push(toPackRow(pokemon, species, chain));
+		for (const raw of [base, ...formIds.map((form) => need<FormPokemon>(`pokemon/${form}`))]) {
+			if (!raw || !chain) continue;
+			checkImages(raw.id, raw.id, raw.sprites);
+			entries.push({ pokemon: { ...toStoredPokemon(raw), forms: raw.forms }, species, chain });
 		}
 	}
-	if (missing.size > 0) return { ok: false, missing: [...missing], disappeared: [] };
 
-	const kept = new Set(rows.map((r) => r.pokemonName));
-	const disappeared = (current?.rows ?? []).map((r) => r.pokemonName).filter((name) => !kept.has(name));
-	if (disappeared.length > 0 && !allowRemovals) return { ok: false, missing: [], disappeared };
+	const rows = entries.map(toPackRow);
+	const learnsets = entries.flatMap(({ pokemon }) => groupMoves(pokemon.name, normalizeMoves(pokemon.moves)));
 
-	return {
-		ok: true,
-		parts: { rows, encounters },
-		summary: [
-			summarize("rows", current?.rows ?? [], rows, (r) => r.pokemonName, changedFields),
-			summarize("encounters", current?.encounters ?? [], encounters, encountersKey, changedPlaces),
-		],
+	const flavorTexts = entries.map(({ pokemon, species }): PackParts["flavorTexts"][number] => {
+		const texts = extractFlavorTexts(species);
+		if (resolveRegionalFormSuffix(pokemon, species) === undefined) return [pokemon.name, texts];
+		const form = pokemon.forms.find((f) => f.name === pokemon.name);
+		if (!form) throw new Error(`${pokemon.name} has no pokemon-form of its own name`);
+		const own = need<RawPokemonForm>(`pokemon-form/${idFromUrl(form.url)}`);
+		return [pokemon.name, own ? withFormFlavorTexts(texts, own.flavor_text_entries) : texts];
+	});
+
+	const varietyForms = (forms: { key: string; label: string }[], species: RawSpecies) =>
+		forms.flatMap((form) => {
+			const id = idFromUrl(species.varieties.find((v) => v.pokemon.name === form.key)?.pokemon.url ?? "");
+			const pokemon = need<RawPokemon>(`pokemon/${id}`);
+			if (!pokemon) return [];
+			checkImages(form.key, id, pokemon.sprites);
+			return [{ form: { ...form, id }, pokemon }];
+		});
+	const forms = entries.map(({ pokemon, species }): PackForms => ({
+		pokemonName: pokemon.name,
+		eggGroups: species.egg_groups.map((g) => g.name),
+		genderRate: species.gender_rate,
+		megaForms: varietyForms(deriveMegaForms(pokemon, species), species).map(({ form, pokemon: mega }) => ({
+			...form,
+			typesAllGens: normalizeDatedTypes(mega),
+			abilitiesAllGens: normalizeDatedAbilities(mega),
+			statsAllGens: normalizeDatedStats(mega, "base_stat"),
+		})),
+		gigantamaxForms: varietyForms(deriveGigantamaxForms(pokemon, species), species).map(({ form }) => form),
+	}));
+
+	const rowIds = new Set(entries.map((e) => e.pokemon.id));
+	const rowlessTypes = (id: number): DatedTypes | undefined => {
+		const member = rowIds.has(id) ? undefined : need<RawPokemon>(`pokemon/${id}`);
+		if (!member) return undefined;
+		// Its evolution card draws the sprite and nothing larger.
+		checkImages(id, id, member.sprites, ["sprite"]);
+		return normalizeDatedTypes(member);
 	};
+	const packChains = await groupChains(entries, speciesById, rowlessTypes);
+
+	const rawMoves = needAll<RawMove & RawName>("move", gameMoves(list("move")));
+	const rawAbilities = needAll<RawAbility & RawAbilityName>("ability", list("ability"));
+	const rawTypes = needAll<RawType>("type", battleTypes(list("type")));
+
+	const itemList = list("item");
+	const itemsNamed = (name: string): NamedApiResource[] => {
+		const found = itemList.filter((i) => i.name === name);
+		if (found.length === 0 && !missing.has("item")) throw new Error(`PokeAPI lists no item ${name}`);
+		return found;
+	};
+	const categoryList = list("item-category");
+	const categories = needAll<RawItemCategory>("item-category", categoryList);
+	const allCategories = categories.length === categoryList.length && !missing.has("item-category");
+	const holdable = allCategories ? new Set([...keptItems(categories).map((i) => i.name), ...Object.keys(HAND_KEPT_ITEMS)]) : new Set<string>();
+	const wild = rows.flatMap((r) => r.heldItemsAllGens.map((i) => i.name));
+	const rawItems = needAll<RawPackItem>("item", [...new Set([...holdable, ...wild])].flatMap(itemsNamed));
+
+	if (missing.size > 0) return { ok: false, missing: [...missing], disappeared: [], sharedKeys: [] };
+
+	const moves = toPackMoves(rawMoves);
+	const abilities = rawAbilities.filter((a) => a.is_main_series).map(toPackAbility).sort((a, b) => byName(a.name, b.name));
+	const itemRecords = [...oneItemPerName(rawItems).values()];
+	const items = itemRecords.map((item) => toPackItem(item, holdable.has(item.name))).sort((a, b) => byName(a.name, b.name));
+	for (const { name, sprites } of itemRecords) {
+		if (sprites.default !== itemImageUrl(name)) imageExceptions[itemImagePath(name)] = sprites.default;
+	}
+	const parts: PackParts = { rows, encounters, learnsets, flavorTexts, chains: packChains, forms, moves, abilities, items, typeChart: typeChartEras(rawTypes) };
+
+	const shared = [
+		...sharedKeys(moves.map((m) => [m.name, [m.label, ...(m.oldNames ?? [])]])).map((key) => `moves: ${key}`),
+		...sharedKeys(abilities.map((a) => [a.name, [a.label]]), SHARED_ABILITY_KEYS).map((key) => `abilities: ${key}`),
+		...sharedKeys(items.map((i) => [i.name, [i.label]])).map((key) => `items: ${key}`),
+	];
+	if (shared.length > 0) return { ok: false, missing: [], disappeared: [], sharedKeys: shared };
+
+	const disappeared = [
+		...gone("rows", current.rows, rows, (r) => r.pokemonName),
+		...gone("moves", current.moves, moves, (m) => m.name),
+		...gone("abilities", current.abilities, abilities, (a) => a.name),
+		...gone("items", current.items, items, (i) => i.name),
+		...noLongerHoldable(current.items, items),
+	];
+	if (disappeared.length > 0 && !allowRemovals) return { ok: false, missing: [], disappeared, sharedKeys: [] };
+
+	return { ok: true, parts, imageExceptions, summary: summarizePack(current, { parts, imageExceptions }) };
+}
+
+function gone<T>(part: keyof PackParts, before: readonly T[] = [], after: readonly T[], nameOf: (record: T) => string): string[] {
+	const kept = new Set(after.map(nameOf));
+	return before.map(nameOf).filter((name) => !kept.has(name)).map((name) => `${part}: ${name}`);
+}
+
+// A wild held item that leaves its kept category keeps its record, but the Team
+// screen would no longer have it.
+function noLongerHoldable(before: readonly PackItem[] = [], after: readonly PackItem[]): string[] {
+	const wildOnly = new Set(after.filter((i) => !i.holdable).map((i) => i.name));
+	return before.filter((i) => i.holdable && wildOnly.has(i.name)).map((i) => `items: ${i.name}, as one a Team member can hold`);
 }
 
 // The evolution values come from the chain itself: toTableRow reads them, and
 // the capture places, from the tables the plugin still ships.
-function toPackRow(raw: RawPokemon, species: RawSpecies, chain: RawEvolutionChainLink): PackRow {
-	const { encounterLocationsAllGens: _fromTable, ...row } = toTableRow(toStoredPokemon(raw), species);
-	return { ...row, ...evolutionStage(chain, species.name, raw.name) };
+function toPackRow({ pokemon, species, chain }: Entry): PackRow {
+	const { encounterLocationsAllGens: _fromTable, ...row } = toTableRow(pokemon, species);
+	return { ...row, ...evolutionStage(chain, species.name, pokemon.name) };
 }
 
 // CONTEXT.md "Evolution stage": the row's own form where the chain tells its
@@ -145,55 +296,72 @@ function groupPlaces(pokemonName: string, places: CapturePlace[]): PackEncounter
 	return [...groups.values()];
 }
 
-function summarize<T>(
-	part: keyof PackParts,
-	before: T[],
-	after: T[],
-	keyOf: (record: T) => string,
-	describe: (before: T, after: T) => string,
-): PartSummary {
-	const old = new Map(before.map((record) => [keyOf(record), record]));
-	const summary: PartSummary = { part, total: after.length, added: [], removed: [], changed: [] };
-	for (const record of after) {
-		const key = keyOf(record);
-		const was = old.get(key);
-		old.delete(key);
-		if (was === undefined) summary.added.push(key);
-		else if (JSON.stringify(was) !== JSON.stringify(record)) summary.changed.push(`${key}: ${describe(was, record)}`);
+// normalizeMoves' order: level-up by level, then the rest by name.
+function groupMoves(pokemonName: string, moves: readonly MoveEntry[]): PackLearnset[] {
+	const groups = new Map<string, PackLearnset>();
+	for (const { name, versionGroup, learnMethod, levelLearnedAt } of moves) {
+		const group: PackLearnset = groups.get(versionGroup) ?? [pokemonName, versionGroup, {}];
+		groups.set(versionGroup, group);
+		(group[2][learnMethod] ??= []).push(levelLearnedAt === 0 ? name : [levelLearnedAt, name]);
 	}
-	summary.removed.push(...old.keys());
-	return summary;
+	return [...groups.values()];
 }
 
-const encountersKey = ([name, generation, region]: PackEncounters) => `${name}, Gen ${generation}, ${region ?? "no region"}`;
-
-function changedFields(before: PackRow, after: PackRow): string {
-	const text = (row: PackRow, key: string) => JSON.stringify(row[key as keyof PackRow]);
-	return [...new Set([...Object.keys(before), ...Object.keys(after)])]
-		.filter((key) => text(before, key) !== text(after, key))
-		.map((key) => `${key} ${text(before, key)} -> ${text(after, key)}`)
-		.join(", ") || "field order";
+// Each row's chain, scoped to its own form as the detail screen shows it, and
+// rows with the same one together. `rowlessTypes` answers for a member that has
+// no row, and only for one.
+async function groupChains(
+	entries: readonly Entry[],
+	speciesById: ReadonlyMap<number, RawSpecies>,
+	rowlessTypes: (id: number) => DatedTypes | undefined,
+): Promise<PackChain[]> {
+	const varieties = (dexNumber: number) =>
+		(speciesById.get(dexNumber)?.varieties ?? []).map((v) => ({ name: v.pokemon.name, id: idFromUrl(v.pokemon.url) })).filter((v) => v.id > 0);
+	const byChain = new Map<string, PackChain>();
+	for (const { pokemon, species, chain } of entries) {
+		const root = await resolveEvolutionVarietyIds(
+			normalizeEvolutionChainForViewed(chain, { id: pokemon.id, pokemonName: pokemon.name, speciesName: species.name }),
+			(dexNumber) => Promise.resolve(varieties(dexNumber)),
+		);
+		const node = withoutEmptyFields(root);
+		const key = JSON.stringify(node);
+		const same = byChain.get(key);
+		if (same) {
+			same[0].push(pokemon.id);
+			continue;
+		}
+		const types = [...new Set(collectChainIds(root))].flatMap((id) => {
+			const own = rowlessTypes(id);
+			return own ? [[String(id), own] as const] : [];
+		});
+		byChain.set(key, types.length > 0 ? [[pokemon.id], node, Object.fromEntries(types)] : [[pokemon.id], node]);
+	}
+	return [...byChain.values()].map(([usedBy, ...rest]): PackChain => [usedBy.sort((a, b) => a - b), ...rest]);
 }
 
-function changedPlaces(before: PackEncounters, after: PackEncounters): string {
-	const [was, now] = [before, after].map((record) => record[3].map((place) => JSON.stringify(place)));
-	return [
-		...now.filter((place) => !was.includes(place)).map((place) => `+${place}`),
-		...was.filter((place) => !now.includes(place)).map((place) => `-${place}`),
-	].join(" ") || "place order";
+function withoutEmptyFields({ children, ...fields }: EvolutionNode): PackChainNode {
+	const isEmpty = (value: unknown) => value === null || value === false || (Array.isArray(value) && value.length === 0);
+	const kept = Object.fromEntries(Object.entries(fields).filter(([, value]) => !isEmpty(value))) as unknown as PackChainNode;
+	return children.length > 0 ? { ...kept, children: children.map(withoutEmptyFields) } : kept;
 }
 
-const EXAMPLES = 5;
-
-export function formatSummary(summary: PartSummary[]): string[] {
-	return summary.flatMap(({ part, total, ...kinds }) => {
-		const { added, removed, changed } = kinds;
-		const examples = Object.entries({ added, removed, changed }).flatMap(([kind, items]) => [
-			...items.slice(0, EXAMPLES).map((item) => `  ${kind}: ${item}`),
-			...(items.length > EXAMPLES ? [`  ... and ${items.length - EXAMPLES} more`] : []),
-		]);
-		return [`${part}: ${total} records, ${added.length} added, ${removed.length} removed, ${changed.length} changed`, ...examples];
+function toPackMoves(records: readonly (RawMove & RawName)[]): PackMoveDetail[] {
+	const details = new Map(records.map((record) => [record.name, record]));
+	return moveRows(records).flatMap(([name, [label, ...oldNames]]) => {
+		const raw = details.get(name);
+		return raw ? [{ name, label, ...(oldNames.length > 0 && { oldNames }), ...normalizeMoveDetail(raw) }] : [];
 	});
+}
+
+function toPackAbility(record: RawAbility & RawAbilityName): PackAbility {
+	return { name: record.name, label: englishName(record), description: englishShortEffect(record) };
+}
+
+function toPackItem(record: RawPackItem, isHoldable: boolean): PackItem {
+	const item = { name: record.name, label: englishName(record), description: englishShortEffect(record) };
+	if (!isHoldable) return item;
+	const [generation, , category, effect] = toHoldableItem(record);
+	return { ...item, holdable: { generation, category, effect } };
 }
 
 export function serializePart(records: readonly unknown[]): string {

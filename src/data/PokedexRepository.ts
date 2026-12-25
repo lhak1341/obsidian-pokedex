@@ -16,6 +16,7 @@ import {
 	type ImageBundle,
 	type ImageSources,
 	imageRequests,
+	itemImageUrl,
 	largeImageSuffixes,
 	type PortraitRender,
 } from "./imageSet";
@@ -25,6 +26,7 @@ import {
 	deriveGigantamaxForms,
 	deriveMegaForms,
 	deriveRegionalForms,
+	englishShortEffect,
 	idFromUrl,
 	evolutionChainPredatesDefaults,
 	normalizeEvolutionChainForViewed,
@@ -75,9 +77,6 @@ const FETCH_CONCURRENCY = 10;
 // concurrency, and a hit resolves near-instantly (pure local file I/O) and
 // frees its slot immediately.
 const DISK_READ_CONCURRENCY = 50;
-
-// Where PokeAPI keeps every item's image, by item name (getItemImage).
-const ITEM_IMAGE_BASE = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/items/";
 
 // How a run of the detail-open plan (loadEntry) treats images: "hold" makes
 // blob URLs through ImageMemory for a screen to show, "store" writes bytes to
@@ -463,7 +462,7 @@ export class PokedexRepository {
 	// (388 measured 2026-12-15). Rejects when it can't load (offline on a cold
 	// cache); nothing remembers the failure, so the next ask tries again.
 	getItemImage(name: string): Promise<string> {
-		return this.holdImage(() => `${ITEM_IMAGE_BASE}${name}.png`, itemImagePath(name), false);
+		return this.holdImage(() => itemImageUrl(name), itemImagePath(name), false);
 	}
 
 	// The held ImageMode's one image: memory, then the store, then the
@@ -519,9 +518,7 @@ export class PokedexRepository {
 			`abilities/${name}.json`,
 			async () => {
 				const fresh = await this.client.fetchAbility(name);
-				const description =
-					fresh.effect_entries.find((e) => e.language.name === "en")?.short_effect ?? null;
-				return { description };
+				return { description: englishShortEffect(fresh) };
 			},
 		);
 		return result.description;
@@ -538,9 +535,7 @@ export class PokedexRepository {
 			`items/${name}.json`,
 			async () => {
 				const fresh = await this.client.fetchItem(name);
-				const description =
-					fresh.effect_entries.find((e) => e.language.name === "en")?.short_effect ?? null;
-				return { description };
+				return { description: englishShortEffect(fresh) };
 			},
 		);
 		return result.description;

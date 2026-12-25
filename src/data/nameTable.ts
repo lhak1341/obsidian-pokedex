@@ -1,5 +1,5 @@
 import { closestName } from "../utils/typoMatch";
-import { itemKey } from "./holdableItems";
+import { itemKey } from "./nameKeys";
 
 // The lookup the move and ability names tables share (moveNames.ts,
 // abilityNames.ts), both from scripts/generate-move-ability-names.ts.
@@ -22,15 +22,6 @@ export interface NamedRecord {
 	// The English name, as every chip, title and warning shows it.
 	label: string;
 }
-
-// Here, not in abilityNames.ts, so the generator can read it without
-// importing the JSON it writes. The one key two abilities may share (#69): As One is one English name for
-// two abilities, one per rider. The shared key matches neither, so a bare "As
-// One" is never guessed at; each slug still matches its own. The generator
-// fails on any other shared key, and on this one once it stops being shared.
-export const SHARED_ABILITY_KEYS: Readonly<Record<string, readonly string[]>> = {
-	asone: ["as-one-glastrier", "as-one-spectrier"],
-};
 
 export interface NameLookup {
 	// A record by its exact PokeAPI name, or null for one not in the table.

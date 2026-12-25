@@ -3,7 +3,8 @@ import { type NamedRecord, nameLookup, type NameTable } from "./nameTable";
 
 // Every ability a Team member's hand-written ability can name (CONTEXT.md
 // "Team member"), by its PokeAPI name, from
-// scripts/generate-move-ability-names.ts (which says which abilities).
+// scripts/generate-move-ability-names.ts (scripts/named-records.ts says which
+// abilities).
 // Committed rather than fetched, so a hand-written ability is matched, and
 // shown by its English name, offline. generationTables.test.ts checks its
 // shape and keys.

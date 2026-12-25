@@ -1,4 +1,5 @@
-import { type HoldableItem, holdableItemsIn, itemKey } from "../data/holdableItems";
+import { type HoldableItem, holdableItemsIn } from "../data/holdableItems";
+import { itemKey } from "../data/nameKeys";
 
 // A Team member's held-item picker: every item that exists in the team's
 // generation (the holdable items table), grouped, with a search. DOM-free,
@@ -8,7 +9,7 @@ export const ITEM_GROUPS = ["Held items", "Type boosters", "Berries", "Species i
 export type ItemGroup = (typeof ITEM_GROUPS)[number];
 
 // The picker's group for each PokeAPI item category the table holds
-// (scripts/generate-holdable-items.ts's KEPT_CATEGORIES). itemPicker.test.ts
+// (scripts/held-items.ts's KEPT_CATEGORIES). itemPicker.test.ts
 // fails when the table holds a category this doesn't place.
 export const ITEM_GROUP_OF_CATEGORY: Readonly<Record<string, ItemGroup>> = {
 	"held-items": "Held items",

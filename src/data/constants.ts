@@ -115,6 +115,10 @@ export const VERSION_GROUP_RELEASE_ORDER: readonly string[] = [
 // entry, so it falls through to the next group instead of coming up blank.
 export const MOVE_DESCRIPTION_VERSION_GROUPS: string[] = MOVE_VERSION_GROUPS;
 
+// The first generation with held items: an item on an earlier team's member
+// is kept, warned about and ignored, and the item chip is hidden.
+export const HELD_ITEMS_FROM_GEN = 2;
+
 // The first generation whose games give each move its own category; before it
 // a damaging move's category followed its type, so there is nothing to show.
 export const FIRST_CATEGORY_GEN = 4;

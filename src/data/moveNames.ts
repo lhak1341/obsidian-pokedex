@@ -2,8 +2,8 @@ import movesData from "./moveNames.json";
 import { type NamedRecord, nameLookup, type NameTable } from "./nameTable";
 
 // Every move a Team member's hand-written move can name (CONTEXT.md "Team
-// member"), by its PokeAPI name, from scripts/generate-move-ability-names.ts (which
-// says which moves, and where the old names come from). Committed rather than
+// member"), by its PokeAPI name, from scripts/generate-move-ability-names.ts
+// (scripts/named-records.ts says which moves, and where the old names come from). Committed rather than
 // fetched, so a hand-written move is matched, and shown by its English name,
 // offline. generationTables.test.ts checks its shape and keys.
 

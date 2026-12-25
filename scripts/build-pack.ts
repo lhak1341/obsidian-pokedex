@@ -4,19 +4,20 @@
 // decides what goes in and when to refuse; nothing is written after a refusal.
 //
 // Usage: bun run build:pack [--allow-removals]
-//   --allow-removals  write the pack even though a Pokémon in the current one
-//                     has disappeared
+//   --allow-removals  write the pack even though a Pokémon, move, ability or
+//                     item in the current one has disappeared
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
-import type { PackInfo, PackParts } from "../src/data/packParts";
+import { PACK_PARTS, type PackInfo, type PackParts } from "../src/data/packParts";
 import { mapWithConcurrency } from "../src/utils/concurrency";
 import { withRetry } from "../src/utils/retry";
-import { buildPack, formatSummary, parsePart, serializePart } from "./pack-builder";
+import { buildPack, parsePart, serializePart } from "./pack-builder";
 import { packFingerprint } from "./pack-fingerprint";
 import { API_DATA_COMMIT, API_DATA_DATE } from "./pack-source";
+import { type CurrentPack, formatSummary } from "./pack-summary";
 
 const API_DATA = `https://raw.githubusercontent.com/PokeAPI/api-data/${API_DATA_COMMIT}/data/api/v2`;
 const CONCURRENCY = 10;
@@ -24,6 +25,7 @@ const sourceDir = fileURLToPath(new URL(`../.pack-source/${API_DATA_COMMIT}`, im
 const packDir = fileURLToPath(new URL("../src/data/pack", import.meta.url));
 
 const sourceFile = (path: string) => join(sourceDir, `${path}.json.gz`);
+const infoFile = join(packDir, "pack.json");
 const partFile = (part: keyof PackParts) => join(packDir, `${part}.jsonl`);
 
 function readRecord(path: string): unknown {
@@ -40,15 +42,23 @@ async function download(path: string): Promise<void> {
 	JSON.parse(text); // a cut-off or non-JSON answer never becomes a file
 	const file = sourceFile(path);
 	mkdirSync(dirname(file), { recursive: true });
-	// Renamed into place, so a stopped run leaves no half-written file.
-	writeFileSync(`${file}.tmp`, gzipSync(text));
+	writeWhole(file, gzipSync(text));
+}
+
+// Renamed into place, so a stopped run leaves no half-written file.
+function writeWhole(file: string, content: string | Uint8Array): void {
+	writeFileSync(`${file}.tmp`, content);
 	renameSync(`${file}.tmp`, file);
 }
 
-function readCurrentPack(): PackParts | null {
-	if (!existsSync(partFile("rows"))) return null;
-	const read = <T>(part: keyof PackParts) => parsePart<T>(readFileSync(partFile(part), "utf8"));
-	return { rows: read("rows"), encounters: read("encounters") };
+// What there is of it: a part whose file is missing has nothing to compare with.
+function readCurrentPack(): CurrentPack {
+	const parts = PACK_PARTS.filter((part) => existsSync(partFile(part))).map((part) => [part, parsePart(readFileSync(partFile(part), "utf8"))] as const);
+	// An empty one would compare as a part nothing can disappear from.
+	const empty = parts.filter(([, records]) => records.length === 0).map(([part]) => part);
+	if (empty.length > 0) refuse("these parts of the current pack are empty: restore them from git first", empty);
+	const info = existsSync(infoFile) ? (JSON.parse(readFileSync(infoFile, "utf8")) as Partial<PackInfo>) : {};
+	return { ...(Object.fromEntries(parts) as Partial<PackParts>), imageExceptions: info.imageExceptions };
 }
 
 function refuse(reason: string, names: string[]): never {
@@ -63,9 +73,10 @@ async function main() {
 	if (unknown.length > 0) refuse("unknown arguments", unknown);
 	const allowRemovals = args.includes("--allow-removals");
 	const current = readCurrentPack();
-	if (!current) console.log("No current pack to compare with: everything is new.");
+	const fresh = PACK_PARTS.filter((part) => !current[part]);
+	if (fresh.length > 0) console.log(`Nothing to compare with, so all of it is new: ${fresh.join(", ")}`);
 
-	let result = buildPack(readRecord, current, { allowRemovals });
+	let result = await buildPack(readRecord, current, { allowRemovals });
 	// Each round downloads what the last one turned out to need, until nothing
 	// is missing. A failed download ends it, so no path is asked for twice.
 	while (!result.ok && result.missing.length > 0) {
@@ -76,17 +87,22 @@ async function main() {
 			if ("error" in r) failed.push(`${paths[r.index]}: ${String(r.error)}`);
 		});
 		if (failed.length > 0) refuse(`${failed.length} files failed to load`, failed);
-		result = buildPack(readRecord, current, { allowRemovals });
+		result = await buildPack(readRecord, current, { allowRemovals });
 	}
+	if (!result.ok && result.sharedKeys.length > 0) refuse("a written name would find more than one record, or a shared name is no longer shared", result.sharedKeys);
 	if (!result.ok) {
-		refuse("these Pokémon are in the current pack but not in the new one (--allow-removals if intended)", result.disappeared);
+		refuse("these are in the current pack but not in the new one (--allow-removals if intended)", result.disappeared);
 	}
 
-	const info: PackInfo = { commit: API_DATA_COMMIT, date: API_DATA_DATE, fingerprint: await packFingerprint() };
+	const info: PackInfo = {
+		commit: API_DATA_COMMIT,
+		date: API_DATA_DATE,
+		imageExceptions: result.imageExceptions,
+		fingerprint: await packFingerprint(),
+	};
 	mkdirSync(packDir, { recursive: true });
-	writeFileSync(partFile("rows"), serializePart(result.parts.rows));
-	writeFileSync(partFile("encounters"), serializePart(result.parts.encounters));
-	writeFileSync(join(packDir, "pack.json"), `${JSON.stringify(info, null, "\t")}\n`);
+	for (const part of PACK_PARTS) writeWhole(partFile(part), serializePart(result.parts[part]));
+	writeWhole(infoFile, `${JSON.stringify(info, null, "\t")}\n`);
 	for (const line of formatSummary(result.summary)) console.log(line);
 	console.log(`Wrote ${packDir} from api-data of ${API_DATA_DATE}`);
 }

@@ -4,15 +4,36 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { GENERATIONS } from "../src/data/constants";
-import type { PackEncounters, PackInfo, PackRow } from "../src/data/packParts";
+import { FLAVOR_TEXT_TABS_BY_GEN, GENERATIONS, HELD_ITEMS_FROM_GEN, MOVE_VERSION_GROUPS, REGIONAL_FORMS, TYPE_INTRODUCED_GEN, TYPE_NAMES } from "../src/data/constants";
+import { SHARED_ABILITY_KEYS } from "../src/data/nameKeys";
+import { PACK_PARTS, type PackChainNode, type PackInfo, type PackMove, type PackParts, type PackRow } from "../src/data/packParts";
+import { TYPE_CHART_ERAS } from "../src/data/typeChart";
+import { sharedKeys } from "./named-records";
 import { parsePart } from "./pack-builder";
 import { packFingerprint, packSources } from "./pack-fingerprint";
 import { API_DATA_COMMIT, API_DATA_DATE } from "./pack-source";
 
 const packFile = (name: string) => readFileSync(new URL(`../src/data/pack/${name}`, import.meta.url), "utf8");
-const rows = parsePart<PackRow>(packFile("rows.jsonl"));
-const encounters = parsePart<PackEncounters>(packFile("encounters.jsonl"));
+const info = JSON.parse(packFile("pack.json")) as PackInfo;
+const { rows, encounters, learnsets, flavorTexts, chains, forms, moves, abilities, items, typeChart } = Object.fromEntries(
+	PACK_PARTS.map((part) => [part, parsePart(packFile(`${part}.jsonl`))]),
+) as unknown as PackParts;
+
+const rowNames = rows.map((r) => r.pokemonName);
+const generationIds = new Set<number>(GENERATIONS.map((g) => g.id));
+const namesOf = (records: readonly { name: string }[]) => new Set(records.map((r) => r.name));
+// The names `used` that `known` lacks, each once.
+const unknown = (used: Iterable<string>, known: ReadonlySet<string>) => [...new Set(used)].filter((name) => !known.has(name));
+
+function only<T>(records: readonly T[], matches: (record: T) => boolean): T {
+	const found = records.filter(matches);
+	if (found.length !== 1) throw new Error(`${found.length} records, not 1`);
+	return found[0];
+}
+
+const chainNodes = (node: PackChainNode): PackChainNode[] => [node, ...(node.children ?? []).flatMap(chainNodes)];
+const learned = (name: string, versionGroup: string, method: string): PackMove[] =>
+	learnsets.find(([n, group]) => n === name && group === versionGroup)?.[2][method] ?? [];
 
 function row(name: string): PackRow {
 	const found = rows.find((r) => r.pokemonName === name);
@@ -25,13 +46,12 @@ const places = (name: string, generationId: number, region: string) =>
 
 describe("the committed Data pack", () => {
 	it("was built by this tree's builder: if not, run `bun run build:pack`", async () => {
-		const info = JSON.parse(packFile("pack.json")) as PackInfo;
-		expect(info).toEqual({ commit: API_DATA_COMMIT, date: API_DATA_DATE, fingerprint: await packFingerprint() });
+		expect([info.commit, info.date, info.fingerprint]).toEqual([API_DATA_COMMIT, API_DATA_DATE, await packFingerprint()]);
 	});
 
 	it("is fingerprinted over the builder, the commit and the plugin modules it imports", async () => {
 		const sources = await packSources();
-		const expected = ["scripts/build-pack.ts", "scripts/pack-builder.ts", "scripts/pack-source.ts", "src/data/constants.ts", "src/data/normalize.ts"];
+		const expected = ["scripts/build-pack.ts", "scripts/pack-builder.ts", "scripts/pack-source.ts", "scripts/held-items.ts", "src/data/constants.ts", "src/data/normalize.ts"];
 		expect(expected.filter((path) => !sources.includes(path))).toEqual([]);
 	});
 
@@ -46,9 +66,8 @@ describe("the committed Data pack", () => {
 	it("gives every encounter record a row, a real generation and at least one place, once", () => {
 		// 2,850 as of 2026-12-13: a big drop means a bad build.
 		expect(encounters.length).toBeGreaterThan(2800);
-		const names = new Set(rows.map((r) => r.pokemonName));
-		const generations = new Set<number>(GENERATIONS.map((g) => g.id));
-		expect(encounters.filter(([name, generation, , at]) => !names.has(name) || !generations.has(generation) || at.length === 0)).toEqual([]);
+		const names = new Set(rowNames);
+		expect(encounters.filter(([name, generation, , at]) => !names.has(name) || !generationIds.has(generation) || at.length === 0)).toEqual([]);
 		expect(new Set(encounters.map(([name, generation, region]) => `${name}|${generation}|${region}`)).size).toBe(encounters.length);
 	});
 
@@ -66,5 +85,124 @@ describe("the committed Data pack", () => {
 		expect(places("jynx", 3, "kanto")).toContainEqual(["cerulean-city-area", "trade", "poliwhirl"]);
 		// No "hoenn-" in its name: the region comes from PokeAPI's location.
 		expect(places("sandshrew", 3, "hoenn").some((p) => typeof p === "string" && p.startsWith("mirage-tower"))).toBe(true);
+	});
+
+	it("gives every row one record of Pokédex texts and of forms, in the rows' order", () => {
+		expect(flavorTexts.map(([name]) => name)).toEqual(rowNames);
+		expect(forms.map((f) => f.pokemonName)).toEqual(rowNames);
+	});
+
+	it("gives every row a learnset, each game of a move tab, each once", () => {
+		// 9,121 as of 2026-12-13: a big drop means a bad build.
+		expect(learnsets.length).toBeGreaterThan(9000);
+		expect(new Set(learnsets.map(([name]) => name))).toEqual(new Set(rowNames));
+		expect(new Set(learnsets.map(([, group]) => group))).toEqual(new Set(MOVE_VERSION_GROUPS));
+		expect(new Set(learnsets.map(([name, group]) => `${name}|${group}`)).size).toBe(learnsets.length);
+	});
+
+	it("keys Pokédex texts by flavor text tab, every tab used and none empty", () => {
+		const tabs = Object.values(FLAVOR_TEXT_TABS_BY_GEN).flat().map((tab) => tab.key);
+		expect(new Set(flavorTexts.flatMap(([, texts]) => Object.keys(texts)))).toEqual(new Set(tabs));
+		expect(flavorTexts.filter(([, texts]) => Object.values(texts).some((text) => text.trim() === ""))).toEqual([]);
+	});
+
+	it("shows every row in exactly one evolution chain, itself a member of it but for Manaphy", () => {
+		expect(chains.flatMap(([usedBy]) => usedBy).sort((a, b) => a - b)).toEqual(rows.map((r) => r.id).sort((a, b) => a - b));
+		const outside = chains.flatMap(([usedBy, chain]) => {
+			const members = new Set(chainNodes(chain).map((node) => node.id));
+			return usedBy.filter((id) => !members.has(id));
+		});
+		// PokeAPI gives Manaphy the chain of Phione, which it can breed but which
+		// doesn't evolve into it, and doesn't name it there.
+		expect(outside).toEqual([490]);
+	});
+
+	it("has types for every chain member: 14 without a row carry their own", () => {
+		const withRow = new Set(rows.map((r) => String(r.id)));
+		const rowless = new Set<string>();
+		for (const [, chain, types = {}] of chains) {
+			const members = chainNodes(chain).map((node) => String(node.id)).filter((id) => !withRow.has(id));
+			expect(Object.keys(types).sort()).toEqual([...new Set(members)].sort());
+			for (const id of members) rowless.add(id);
+			expect(Object.values(types).filter((t) => t.current.length === 0)).toEqual([]);
+		}
+		expect(rowless.size).toBe(14);
+	});
+
+	it("names moves, abilities and items so that no two share a key, but As One's pair", () => {
+		expect(sharedKeys(moves.map((m) => [m.name, [m.label, ...(m.oldNames ?? [])]]))).toEqual([]);
+		expect(sharedKeys(abilities.map((a) => [a.name, [a.label]]), SHARED_ABILITY_KEYS)).toEqual([]);
+		expect(sharedKeys(items.map((i) => [i.name, [i.label]]))).toEqual([]);
+	});
+
+	it("has a record for every move, ability and item a Pokémon has", () => {
+		const taught = learnsets.flatMap(([, , methods]) => Object.values(methods).flat().map((m) => (typeof m === "string" ? m : m[1])));
+		expect(unknown(taught, namesOf(moves))).toEqual([]);
+		const had = [...rows, ...forms.flatMap((f) => f.megaForms)].flatMap(({ abilitiesAllGens: { current, past } }) =>
+			[...current, ...past.flatMap((p) => p.slots)].flatMap((a) => a.name ?? []),
+		);
+		expect(unknown(had, namesOf(abilities))).toEqual([]);
+		expect(unknown(rows.flatMap((r) => r.heldItemsAllGens.map((i) => i.name)), namesOf(items))).toEqual([]);
+	});
+
+	it("dates every item a Team member can hold to a generation with held items, with an effect", () => {
+		const holdable = items.flatMap((i) => i.holdable ?? []);
+		// 388 as of 2026-12-13.
+		expect(holdable.length).toBeGreaterThan(380);
+		expect(holdable.filter((h) => !generationIds.has(h.generation) || h.generation < HELD_ITEMS_FROM_GEN || h.effect === "" || h.category === "")).toEqual([]);
+	});
+
+	it("has a type chart for every generation, with exactly the types it has", () => {
+		expect(typeChart.flatMap((era) => era.generations)).toEqual(GENERATIONS.map((g) => g.id));
+		for (const { generations, types } of typeChart) {
+			for (const id of generations) expect(types).toEqual(TYPE_NAMES.filter((type) => (TYPE_INTRODUCED_GEN[type] ?? 1) <= id));
+		}
+	});
+
+	it("has the type chart that typeChart.test.ts diffs against game data", () => {
+		expect(typeChart).toEqual(TYPE_CHART_ERAS);
+	});
+
+	it("labels only regional forms, by the hand-kept table", () => {
+		const labels = new Map(Object.values(REGIONAL_FORMS).map((form) => [form.label, form.generationId]));
+		const wrong = rows.filter((r) => (r.formLabel === null ? r.id !== r.dexNumber : labels.get(r.formLabel) !== r.generationId));
+		expect(wrong.map((r) => r.pokemonName)).toEqual([]);
+	});
+
+	it("holds known facts about learnsets, texts, chains and forms", () => {
+		expect(learned("bulbasaur", "emerald", "level-up")).toContainEqual([7, "leech-seed"]);
+		expect(learned("pikachu", "emerald", "machine")).toContain("thunderbolt");
+		const [, rattata] = only(flavorTexts, ([name]) => name === "rattata");
+		const [, alolan] = only(flavorTexts, ([name]) => name === "rattata-alola");
+		// PokeAPI has the Alolan form's own Sun/Moon entry; FireRed has only Kanto's.
+		expect([alolan["sun-moon"] === rattata["sun-moon"], alolan.firered === rattata.firered]).toEqual([false, true]);
+		const [, lycanroc, types] = only(chains, ([usedBy]) => usedBy.includes(745));
+		expect((lycanroc.children ?? []).map((node) => node.formLabel)).toEqual(["midday", "midnight", "dusk"]);
+		expect(types?.["10126"].current).toEqual(["rock"]);
+		const charizard = only(forms, (f) => f.pokemonName === "charizard");
+		expect(charizard.megaForms.map((f) => [f.key, f.typesAllGens.current])).toEqual([
+			["charizard-mega-x", ["fire", "dragon"]],
+			["charizard-mega-y", ["fire", "flying"]],
+		]);
+		expect(charizard.gigantamaxForms.map((f) => f.key)).toEqual(["charizard-gmax"]);
+	});
+
+	it("holds known facts about moves, abilities and items", () => {
+		const highJumpKick = only(moves, (m) => m.name === "high-jump-kick");
+		expect([highJumpKick.label, highJumpKick.oldNames]).toEqual(["High Jump Kick", ["Hi Jump Kick"]]);
+		expect(only(moves, (m) => m.name === "bite").pastValues).toContainEqual({ versionGroup: "gold-silver", type: "normal", power: null, accuracy: null, pp: null });
+		expect(only(abilities, (a) => a.name === "levitate").label).toBe("Levitate");
+		// Text only the Team screen has: PokeAPI has no effect entry for it.
+		const cloak = only(items, (i) => i.name === "covert-cloak");
+		expect([cloak.description, cloak.holdable?.generation, cloak.holdable?.effect.startsWith("An item to be held")]).toEqual([null, 9, true]);
+		// 88 as of 2026-12-13.
+		expect(items.filter((i) => i.holdable && i.holdable.effect !== i.description).length).toBeGreaterThan(80);
+	});
+
+	it("lists the two images PokeAPI lacks", () => {
+		expect(info.imageExceptions).toEqual({
+			"images/garchomp-mega-z-shiny-artwork.png": null,
+			"images/tatsugiri-curly-mega-shiny-artwork.png": null,
+		});
 	});
 });

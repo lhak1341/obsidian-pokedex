@@ -1,8 +1,10 @@
+import { HELD_ITEMS_FROM_GEN } from "./constants";
 import itemsData from "./holdableItems.json";
+import { itemKey } from "./nameKeys";
 
 // Every item a Team member can hold (CONTEXT.md "Team member"), by its
-// PokeAPI item name, from scripts/generate-holdable-items.ts (which says
-// which items, and how each is dated). Committed rather than fetched, so the
+// PokeAPI item name, from scripts/generate-holdable-items.ts
+// (scripts/held-items.ts says which items, and how each is dated). Committed rather than fetched, so the
 // item picker, chip and Info popover work offline. generationTables.test.ts
 // checks it against GENERATIONS.
 
@@ -13,10 +15,6 @@ export type HoldableItemTable = Record<string, [generation: number, label: strin
 // JSON imports type tuples as (string | number)[]; generationTables.test.ts
 // checks the shape.
 export const HOLDABLE_ITEMS: Readonly<HoldableItemTable> = itemsData as unknown as HoldableItemTable;
-
-// The first generation with held items: an item on an earlier team's member
-// is kept, warned about and ignored, and the item chip is hidden.
-export const HELD_ITEMS_FROM_GEN = 2;
 
 // Whether a team of `generation` has held items; false without one.
 export function hasHeldItems(generation: number | null): boolean {
@@ -46,10 +44,6 @@ export function holdableItem(name: string): HoldableItem | null {
 	const entry = Object.prototype.hasOwnProperty.call(HOLDABLE_ITEMS, name) ? HOLDABLE_ITEMS[name] : undefined;
 	return entry ? entryOf(name, entry) : null;
 }
-
-// Letters and digits only, lower-cased: "King’s Rock", "kings-rock" and
-// "Kings Rock" are one key. No two items share one (generationTables.test.ts).
-export const itemKey = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 let byKey: Map<string, string> | null = null;
 
