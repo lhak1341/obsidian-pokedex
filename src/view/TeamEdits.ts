@@ -26,7 +26,7 @@ import type { TeamSource } from "./VaultTeams";
 // Every Team edit (CONTEXT.md) the Team screen makes: which note change it is,
 // which wait for the note's re-read, how it is undone, and what to say when it
 // fails. What each change does to the note is utils/teamNote.ts's; showing the
-// Notices, and closing pickers, is the caller's (as with GenerationCacheRows).
+// Notices, and closing pickers, is the caller's.
 //
 // An edit is pending from the tap until TeamSource.edit resolves, which is once
 // the note's new state can be read. Until the screen has drawn that, a card's

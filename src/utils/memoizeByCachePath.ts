@@ -10,8 +10,8 @@
 // or undefined while there is none (T itself can be null). Sprite.svelte draws
 // a sprite measured before in its first frame through it.
 //
-// Known gap: nothing clears this on clearRange/clearAll, so an image a
-// Refresh re-downloads to the same path keeps its old result until restart.
+// Known gap: nothing clears this on clearAll, so an image downloaded again to
+// the same path keeps its old result until restart.
 // Only wrong if PokeAPI replaced that artwork; left as is (#21 grilling).
 export interface MemoizedByCachePath<T> {
 	(cachePath: string, url: string): Promise<T>;

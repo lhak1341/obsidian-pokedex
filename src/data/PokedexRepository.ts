@@ -12,7 +12,6 @@ import {
 	speciesPath,
 } from "./cachePaths";
 import {
-	ALL_IMAGE_SUFFIXES,
 	type ImageBundle,
 	type ImageSources,
 	imageRequests,
@@ -23,8 +22,6 @@ import {
 import {
 	canonicalizeEvolutionChain,
 	collectChainIds,
-	deriveGigantamaxForms,
-	deriveMegaForms,
 	deriveRegionalForms,
 	englishShortEffect,
 	idFromUrl,
@@ -45,7 +42,6 @@ import {
 	withFormFlavorTexts,
 } from "./normalize";
 import { PokeApiClient } from "./PokeApiClient";
-import type { Generation } from "./constants";
 import type {
 	ChainMember,
 	EvolutionNode,
@@ -63,11 +59,10 @@ import type {
 	StoredPokemon,
 } from "./types";
 
-// Outer dispatch concurrency for loops that are all network-bound work (e.g.
-// cacheRange's extras phase, getMoveDetailsForMoves) — the real PokeAPI-
-// friendly cap is enforced at the HTTP call site itself (see PokeApiClient's
-// NETWORK_CONCURRENCY), this just bounds how many callers pile up waiting on
-// its queues at once.
+// Outer dispatch concurrency for getMoveDetailsForMoves, which is all
+// network-bound work — the real PokeAPI-friendly cap is enforced at the HTTP
+// call site itself (see PokeApiClient's NETWORK_CONCURRENCY), this just bounds
+// how many callers pile up waiting on its queues at once.
 const FETCH_CONCURRENCY = 10;
 
 // Outer dispatch concurrency for getRowsForIds, run over every id regardless
@@ -78,25 +73,11 @@ const FETCH_CONCURRENCY = 10;
 // frees its slot immediately.
 const DISK_READ_CONCURRENCY = 50;
 
-// How a run of the detail-open plan (loadEntry) treats images: "hold" makes
-// blob URLs through ImageMemory for a screen to show, "store" writes bytes to
-// the store only (cacheRange). Each names one ImageMode (imageMode).
-export type EntryImages = "hold" | "store";
-
-// One way of loading some of an image set, picked once per run (an Entry
-// load, a variety form) so no stage branches on it. Neither mode ever rejects
-// (CONTEXT.md, "Image set"): each image fails on its own, to null when held
-// and to not stored when stored. A stored image makes no URL, so its bundle is
-// all null, and one already in memory or the store is skipped, so a repeat
-// prefetch downloads nothing.
-type ImageMode = (key: number | string, sprites: ImageSources, suffixes: readonly ImageSuffix[]) => Promise<ImageBundle>;
-
 export type EntryExtras = Pick<PokedexEntry, "artworkDataUri" | "shinyDataUri" | "shinyArtworkDataUri" | "evolutionChain">;
 
 // The extras stage of the Entry load on its own (loadEntryExtras): what a
 // Sprite style switch re-runs.
 export interface EntryExtrasOptions {
-	images: EntryImages;
 	isCancelled?: () => boolean;
 	onExtras?: (extras: EntryExtras) => void;
 	onChainMembers?: (members: Record<number, ChainMember>) => void;
@@ -131,17 +112,6 @@ export interface TableLoadResult {
 export type MissingEntries = Pick<TableLoadResult, "failedIds" | "droppedForms">;
 
 export type DroppedForm = RegionalForm;
-
-// What a Cache or Refresh run (cacheRange) hands back: the table phase's
-// result, plus every id the run reached that a later offline open would
-// still reject on (#39). That is a base id that failed in the table phase
-// (failedIds), a regional form the table phase dropped, and any id, form or
-// base, whose Entry load rejected. Its own list, so failedIds stays
-// base-only; only the Settings path reads it. An id a cancelled run never
-// reached is not in it.
-export interface CacheRunResult extends TableLoadResult {
-	uncachedIds: number[];
-}
 
 // What mega-forms/ and gigantamax-forms/ store for a variety: the parts of its
 // /pokemon/{key} response a detail is built from, with the PokeAPI image
@@ -202,9 +172,9 @@ export class PokedexRepository {
 	// nothing on disk changed since the last read a moment ago.
 	// Keyed by PokeAPI's numeric pokemon id, regional forms included (Alolan
 	// Rattata is 10091, read from its species' variety URL by
-	// deriveRegionalForms): one key per pokemon, so the table load, the Entry
-	// load and cacheRange all read and write the same record, and a sprite asked
-	// for by that id has one file.
+	// deriveRegionalForms): one key per pokemon, so the table load and the
+	// Entry load read and write the same record, and a sprite asked for by that
+	// id has one file.
 	private pokemonMemCache = new Map<number, StoredPokemon>();
 	private speciesMemCache = new Map<number, RawSpecies>();
 	private evolutionChainMemCache = new Map<string, RawEvolutionChain>();
@@ -229,20 +199,11 @@ export class PokedexRepository {
 	// quick succession from prev/next nav, both wanting move "tackle") each
 	// pay their own disk read or network fetch instead of sharing one.
 	private inFlight = new Map<string, Promise<unknown>>();
-	// Same dedup, separate map: getOrFetchImage isn't built on getOrFetch (see
-	// its own comment), so it needs its own in-flight tracking keyed by
+	// Same dedup, separate map: holdImage isn't built on getOrFetch (see
+	// getOrFetch's comment), so it needs its own in-flight tracking keyed by
 	// relPath instead of cachePath.
 	// `url` answers null until the store has missed and the download is asked for.
 	private imageInFlight = new Map<string, { load: Promise<string>; url: () => string | null }>();
-	// The two ImageModes: held images are blob URLs through ImageMemory
-	// (getOrFetchImage), stored ones bytes written with no URL (storeImage).
-	private readonly heldImages: ImageMode = (key, sprites, suffixes) => this.fetchImages(key, sprites, suffixes);
-	private readonly storedImages: ImageMode = async (key, sprites, suffixes) => {
-		await Promise.all(
-			imageRequests(key, sprites, suffixes).map(({ url, relPath }) => this.storeImage(url, relPath).catch(() => undefined)),
-		);
-		return { sprite: null, artwork: null, shiny: null, shinyArtwork: null };
-	};
 
 	constructor(
 		private client: PokeApiClient,
@@ -253,10 +214,6 @@ export class PokedexRepository {
 			options.objectUrls ?? browserObjectUrls,
 			options.imageBudgetBytes ?? IMAGE_MEMORY_BUDGET_BYTES,
 		);
-	}
-
-	private imageMode(images: EntryImages): ImageMode {
-		return images === "hold" ? this.heldImages : this.storedImages;
 	}
 
 	// Shared shape behind every getOrFetch* method below: check the
@@ -281,10 +238,10 @@ export class PokedexRepository {
 	// when leaving it stale would silently blank out an entire feature for
 	// every already-cached item, not just narrow an edge case.
 	//
-	// getOrFetchImage isn't built on this shell — it caches a binary asset,
-	// not a JSON value, and has its own null-url short-circuit and
-	// re-read-after-write step, different enough that forcing it into this
-	// shape would cost more clarity than it'd save.
+	// holdImage isn't built on this shell — it caches a binary asset, not a
+	// JSON value, holds it in the byte-bounded ImageMemory and can renew a
+	// waiting download, different enough that forcing it into this shape would
+	// cost more clarity than it'd save.
 	private async getOrFetch<K, T>(
 		memCache: Map<K, T>,
 		key: K,
@@ -422,16 +379,6 @@ export class PokedexRepository {
 		);
 	}
 
-	// Sprites stay resident (see ImageMemory): Sprite.svelte and the detail
-	// portrait keep a sprite's URL for as long as they are drawn. The other
-	// suffixes are only held by the detail screen showing them, and go in the
-	// byte-bounded LRU. A clear forgets a path without revoking its URL
-	// (ADR-0028), so a view still showing it keeps loading it.
-	private async getOrFetchImage(url: string | null, key: number | string, suffix: ImageSuffix): Promise<string | null> {
-		if (!url) return null;
-		return this.holdImage(() => url, imagePath(key, suffix), suffix !== "sprite");
-	}
-
 	// A Pokémon's sprite by its PokeAPI id (a regional form's own included), for
 	// whatever draws it (Sprite.svelte, the detail portrait): no row or entry
 	// carries one. The Pokémon's record is read only when the store lacks the
@@ -465,8 +412,13 @@ export class PokedexRepository {
 		return this.holdImage(() => itemImageUrl(name), itemImagePath(name), false);
 	}
 
-	// The held ImageMode's one image: memory, then the store, then the
-	// network, written through to both. `url` is asked for only at the last step.
+	// One held image: memory, then the store, then the network, written through
+	// to both. `url` is asked for only at the last step. A sprite or item image
+	// stays resident (see ImageMemory): Sprite.svelte and the detail portrait
+	// keep a sprite's URL for as long as they are drawn. A `budgeted` one is only
+	// held by the detail screen showing it, and goes in the byte-bounded LRU. A
+	// clear forgets a path without revoking its URL (ADR-0028), so a view still
+	// showing it keeps loading it.
 	private async holdImage(url: () => string | Promise<string>, relPath: string, budgeted: boolean): Promise<string> {
 		const mem = this.imageMemCache.get(relPath);
 		if (mem) return mem;
@@ -583,13 +535,12 @@ export class PokedexRepository {
 		});
 	}
 
-	// Shared by getMegaForm/getGigantamaxForm below (images held) and
-	// storeVarietyForms (images stored): one JSON fetch with four image
-	// fetches, a different shape than getOrFetch's single-value cache (see
+	// Shared by getMegaForm/getGigantamaxForm below: one JSON fetch with four
+	// image fetches, a different shape than getOrFetch's single-value cache (see
 	// ADR-0002 for why this doesn't reuse getOrFetch itself) — but that
 	// combined shape IS identical between Mega and Gigantamax, differing only
 	// in which mem cache and disk-path prefix each uses. No image rejects
-	// (ImageMode), so a form whose source loaded never rejects on an
+	// (fetchImages), so a form whose source loaded never rejects on an
 	// image; each caller builds its own detail from the source and images.
 	//
 	// What is cached (mem and store) is the image-free VarietyFormSource, and
@@ -603,10 +554,9 @@ export class PokedexRepository {
 		memCache: Map<string, VarietyFormSource>,
 		cachePathFor: (varietyKey: string) => string,
 		render: PortraitRender,
-		images: ImageMode,
 	): Promise<{ source: VarietyFormSource; images: ImageBundle }> {
 		const source = await this.getOrFetchVarietyFormSource(varietyKey, memCache, cachePathFor(varietyKey));
-		return { source, images: await images(varietyKey, source.sprites, ["sprite", ...largeImageSuffixes(render)]) };
+		return { source, images: await this.fetchImages(varietyKey, source.sprites, ["sprite", ...largeImageSuffixes(render)]) };
 	}
 
 	// A plain single-value cache once the images are split off, so it rides
@@ -630,17 +580,16 @@ export class PokedexRepository {
 	// species, counted 2026-11) and only ever needed when a user actually
 	// clicks that species' Mega tab — fetched here on the click rather than
 	// during the Entry load (loadEntry), as ability/item descriptions are.
-	// cacheRange stores them ahead (storeVarietyForms), so a cached
-	// generation answers this from the store. `varietyKey` (e.g.
-	// "charizard-mega-x") is a PokeAPI pokemon name, never a numeric id, so it
-	// can't collide with the `pokemon/{id}.json` cache getOrFetchPokemon uses.
+	// `varietyKey` (e.g. "charizard-mega-x") is a PokeAPI pokemon name, never a
+	// numeric id, so it can't collide with the `pokemon/{id}.json` cache
+	// getOrFetchPokemon uses.
 	//
 	// `render` (from spriteStyle, like every large-image read below) is which
 	// large render to load: only that one, never both. It is an argument, not
 	// repository state, so a request made before a style switch keeps the
 	// render it asked for and its caller can tell the answer is stale.
 	async getMegaForm(varietyKey: string, render: PortraitRender): Promise<MegaFormDetail> {
-		const { source, images } = await this.fetchVarietyForm(varietyKey, this.megaFormMemCache, megaFormPath, render, this.heldImages);
+		const { source, images } = await this.fetchVarietyForm(varietyKey, this.megaFormMemCache, megaFormPath, render);
 		return toMegaFormDetail(source, images);
 	}
 
@@ -651,213 +600,12 @@ export class PokedexRepository {
 	// changes no types/abilities/stats (verified live comparing Gengar vs.
 	// gengar-gmax).
 	async getGigantamaxForm(varietyKey: string, render: PortraitRender): Promise<GigantamaxFormDetail> {
-		const { images } = await this.fetchVarietyForm(
-			varietyKey,
-			this.gigantamaxFormMemCache,
-			gigantamaxFormPath,
-			render,
-			this.heldImages,
-		);
+		const { images } = await this.fetchVarietyForm(varietyKey, this.gigantamaxFormMemCache, gigantamaxFormPath, render);
 		return toGigantamaxFormDetail(images);
 	}
 
-	// getCacheStatus's first half for a base id (isExtrasCached is the second) — an id counts as
-	// cached once both its pokemon and species JSON are on disk (or already
-	// in this session's mem cache), the same two files getRowsForIds' fetchRow
-	// needs to build a table row.
-	private async isIdCached(id: number): Promise<boolean> {
-		const hasPokemon =
-			this.pokemonMemCache.has(id) || (await this.cache.exists(pokemonPath(id)));
-		const hasSpecies =
-			this.speciesMemCache.has(id) || (await this.cache.exists(speciesPath(id)));
-		return hasPokemon && hasSpecies;
-	}
-
-	// Whether opening this id's detail screen would still hit the network —
-	// i.e. whether the extras stage (loadEntryExtras: the chosen render's
-	// large image and its shiny, the shiny sprite, evolution chain) has
-	// already landed on disk,
-	// not just the table-row core. A style switch to the other render reads as
-	// uncached until that render is stored. Checked via the large image as a
-	// proxy for "the detail-open plan
-	// ran at least once" (shiny/shinyArtwork/evolutionChain always land in the
-	// same extras stage, so they arrive together; the move pool and chain
-	// members of a generation cached before cacheRange ran the whole plan are
-	// not checked: a Refresh fills them, ADR-0010 addendum) —
-	// falls back to reading the already-cached pokemon record (never a
-	// network call at this point, core is confirmed cached by the caller
-	// first) to tell a genuine cache miss apart from a species with no
-	// official-artwork render at all (rare, but real — nothing to cache
-	// there, so it shouldn't block "fully cached").
-	private async isExtrasCached(id: number, render: PortraitRender): Promise<boolean> {
-		const [large] = largeImageSuffixes(render);
-		if (this.imageMemCache.has(imagePath(id, large))) return true;
-		if (await this.cache.exists(imagePath(id, large))) return true;
-		const pokemon = await this.getOrFetchPokemon(id);
-		return !imageRequests(id, pokemon.sprites, [large])[0].url;
-	}
-
-	// Whether every row a base dex id produces would open offline (#39): its
-	// own row (isIdCached, isExtrasCached) and each regional form
-	// deriveRegionalForms finds in its cached species. A form is checked like
-	// a base row: its pokemon record under its own numeric id, its species
-	// (the base species, under the base id, so already checked), and its large
-	// image as the stand-in for its Entry load having run. The species is read
-	// from memory or the store, never fetched.
-	private async isDexIdCached(id: number, render: PortraitRender): Promise<boolean> {
-		if (!(await this.isIdCached(id)) || !(await this.isExtrasCached(id, render))) return false;
-		const species = this.speciesMemCache.get(id) ?? (await this.cache.readJson<RawSpecies>(speciesPath(id)));
-		if (!species) return false;
-		for (const form of deriveRegionalForms(species)) {
-			const hasPokemon = this.pokemonMemCache.has(form.id) || (await this.cache.exists(pokemonPath(form.id)));
-			if (!hasPokemon || !(await this.isExtrasCached(form.id, render))) return false;
-		}
-		return true;
-	}
-
-	// Powers the settings page's per-generation cache status (e.g. "142/151
-	// cached") and decides whether its action button offers to cache or
-	// refresh. "Cached" means opening doesn't reject offline: an id counts
-	// only once every row it produces (isDexIdCached) has its core and its
-	// large image on disk. The move pool, chain members and Mega/Gigantamax
-	// forms stay uncounted (ADR-0010). The unit stays the dex id and the
-	// total the range size (Gen 1 reads x/151): a generation's form count is
-	// unknown until its species JSON is on disk. A regional form counts in
-	// its base dex range, where cacheRange stores it (Alolan Rattata, #19, in
-	// Gen 1's), though clearRange evicts it by its own generation (ADR-0006).
-	async getCacheStatus(generation: Generation, render: PortraitRender): Promise<{ cached: number; total: number }> {
-		const ids = idsInRange(generation);
-		let cached = 0;
-		await mapWithConcurrency(ids, DISK_READ_CONCURRENCY, (id) => this.isDexIdCached(id, render), (result) => {
-			if ("value" in result && result.value) cached++;
-		});
-		return { cached, total: ids.length };
-	}
-
-	// Settings page's "Delete cache" action for a generation: evicts every
-	// id's mem-cache entries and cached disk files (both the table-row core
-	// and the detail-screen extras), without re-fetching — the generation
-	// just goes back to 0/N cached until it's browsed or cached again.
-	// Evolution-chain, ability, item and move JSON are deliberately left
-	// alone — each is keyed by chain id or name, not Pokemon id, and shared
-	// across species, so deleting one here could evict data a sibling species
-	// outside this range still depends on. Only the global clearAll removes
-	// them.
-	//
-	// Two independent, sequentially-run loops — each with exactly one job,
-	// deliberately not merged into one shared iteration:
-	//
-	// 1. Variant discovery, over EVERY cached species id (via
-	// listCachedSpeciesIds(), independent of this generation's own numeric
-	// range) — evicts any discovered regional-form row (see
-	// deriveRegionalForms) whose OWN generationId matches the generation
-	// being cleared. A variant's numeric id (e.g. 10229 for Hisuian
-	// Growlithe) has nothing to do with its BASE species' dex range, and a
-	// regional variant's real generation can diverge from that range too
-	// (Alolan Rattata is dex #19/Gen 1's range, but generationId 7) — so
-	// discovery can't be scoped to this generation's own range without
-	// missing exactly the cross-generation case this loop exists to close
-	// (see ADR-0006: clearing Gen 7 must still reach dex #19's species JSON
-	// to find Alolan Rattata, even though 19 is nowhere in Gen 7's range).
-	//
-	// 2. Base-id eviction, over this generation's own numeric range —
-	// unconditional, same as before: every id in range gets its species/
-	// pokemon/image cache entries removed regardless of what loop 1 found.
-	// Its Mega and Gigantamax forms go with it (owned by the base species'
-	// dex range, not their own generation: they are only fetched from the
-	// species' detail screen, never filtered on, and ADR-0002 gives them no
-	// staleness check, so Refresh is the only way to pick up a changed
-	// shape). Their keys are derived from the cached species/pokemon JSON,
-	// so that read has to happen before those files are removed below.
-	async clearRange(generation: Generation): Promise<void> {
-		for (const speciesId of await this.listCachedSpeciesIds()) {
-			const cachedSpecies = await this.cache.readJson<RawSpecies>(speciesPath(speciesId));
-			if (!cachedSpecies) continue;
-			for (const form of deriveRegionalForms(cachedSpecies)) {
-				if (form.generationId !== generation.id) continue;
-				await this.evictRegionalForm(form);
-			}
-		}
-		await this.evictBaseIds(generation);
-	}
-
-	// One regional form's records, as Delete and Refresh both evict it: its
-	// pokemon record and images, its Pokédex text, in memory and in the store.
-	// One key per form, its numeric id from the species' variety URL, so
-	// nothing has to be read before it is removed.
-	private async evictRegionalForm(form: RegionalForm): Promise<void> {
-		await this.evictPokemonAssets(this.pokemonMemCache, form.id);
-		this.formFlavorTextMemCache.delete(form.key);
-		await this.cache.remove(pokemonFormPath(form.key));
-		// A store written before regional forms took one key also holds
-		// the table load's name-keyed copies (pokemon/rattata-alola.json
-		// and its images): removed here, never read.
-		await this.cache.remove(pokemonPath(form.key));
-		await this.evictImages(form.key);
-	}
-
-	// Every base id in the range: its pokemon record, species and images, and
-	// its Mega and Gigantamax forms (read from the cached species/pokemon JSON,
-	// so before those are removed).
-	private async evictBaseIds(generation: Generation): Promise<void> {
-		for (const id of idsInRange(generation)) {
-			await this.evictVarietyForms(id);
-			await this.evictPokemonAssets(this.pokemonMemCache, id);
-			this.speciesMemCache.delete(id);
-			await this.cache.remove(speciesPath(id));
-		}
-	}
-
-	// The "store" side of the Variety toggle (CONTEXT.md): each of the species'
-	// Mega and Gigantamax forms, its source record and its images in `render`,
-	// written to the store with no blob URL made, so a cached generation's
-	// toggle works offline. Not part of the Entry load: a detail open leaves
-	// the forms to the toggle's click (getMegaForm). The keys come from the
-	// same derivation evictVarietyForms removes them by, and pokemon/species
-	// are memory hits after the Entry load. Each form is fetchVarietyForm with
-	// images stored; a form whose source fails is skipped, as a chain member
-	// is, and an image that fails is left out. cacheRange's
-	// only caller.
-	private async storeVarietyForms(id: number, render: PortraitRender): Promise<void> {
-		const pokemon = await this.getOrFetchPokemon(id);
-		const species = await this.getOrFetchSpecies(this.speciesIdFromPokemon(pokemon));
-		const forms = [
-			...deriveMegaForms(pokemon, species).map((form) => ({ key: form.key, memCache: this.megaFormMemCache, path: megaFormPath })),
-			...deriveGigantamaxForms(pokemon, species).map((form) => ({
-				key: form.key,
-				memCache: this.gigantamaxFormMemCache,
-				path: gigantamaxFormPath,
-			})),
-		];
-		await Promise.all(
-			forms.map(async ({ key, memCache, path }) => {
-				try {
-					await this.fetchVarietyForm(key, memCache, path, render, this.storedImages);
-				} catch {
-					// Skipped: the toggle fetches it on click once online.
-				}
-			}),
-		);
-	}
-
-	private async evictVarietyForms(id: number): Promise<void> {
-		const pokemon = await this.cache.readJson<StoredPokemon>(pokemonPath(id));
-		const species = await this.cache.readJson<RawSpecies>(speciesPath(id));
-		if (!pokemon || !species) return;
-		for (const form of deriveMegaForms(pokemon, species)) {
-			this.megaFormMemCache.delete(form.key);
-			await this.cache.remove(megaFormPath(form.key));
-			await this.evictImages(form.key);
-		}
-		for (const form of deriveGigantamaxForms(pokemon, species)) {
-			this.gigantamaxFormMemCache.delete(form.key);
-			await this.cache.remove(gigantamaxFormPath(form.key));
-			await this.evictImages(form.key);
-		}
-	}
-
-	// The held ImageMode: the requested members of a Pokemon's image set (see
-	// imageSet.ts for the suffix -> sprites-field table). Every image is caught
+	// The requested members of a Pokemon's image set (see imageSet.ts for the
+	// suffix -> sprites-field table), held as blob URLs. Every image is caught
 	// independently and resolves to null on failure — a dropped connection on
 	// just the shiny sprite shouldn't take the rest down. Suffixes not
 	// requested stay null.
@@ -868,29 +616,20 @@ export class PokedexRepository {
 	): Promise<ImageBundle> {
 		const bundle: ImageBundle = { sprite: null, artwork: null, shiny: null, shinyArtwork: null };
 		await Promise.all(
-			imageRequests(key, sprites, suffixes).map(async ({ field, url, suffix }) => {
-				bundle[field] = await this.getOrFetchImage(url, key, suffix).catch(() => null);
+			imageRequests(key, sprites, suffixes).map(async ({ field, url, suffix, relPath }) => {
+				if (url) bundle[field] = await this.holdImage(() => url, relPath, suffix !== "sprite").catch(() => null);
 			}),
 		);
 		return bundle;
 	}
 
-	private async evictImages(key: number | string): Promise<void> {
-		for (const suffix of ALL_IMAGE_SUFFIXES) {
-			this.imageMemCache.forget(imagePath(key, suffix));
-			await this.cache.remove(imagePath(key, suffix));
-		}
-	}
-
-	// Settings page's global "Clear cache": the mem layer and the disk layer
-	// have to go together, since isIdCached/isExtrasCached count a mem hit as
-	// cached and later reads are served from mem without writing disk again —
-	// clearing disk alone leaves the settings counters at "N/N cached" and
-	// the files never come back. A fetch already in flight when this runs
-	// isn't cancelled (emptying the in-flight maps only stops new callers
-	// joining it), so it can still write its file afterwards; clearRange has
-	// the same window and it hasn't mattered. Like clearRange, it revokes no
-	// image URL (ADR-0028): open views keep showing what they were handed.
+	// Settings page's "Clear cache": the mem layer and the store go together,
+	// since a later read is served from mem without writing the store again —
+	// clearing the store alone would leave it empty for the rest of the session.
+	// A fetch already in flight when this runs isn't cancelled (emptying the
+	// in-flight maps only stops new callers joining it), so it can still write
+	// its file afterwards. It revokes no image URL (ADR-0028): open views keep
+	// showing what they were handed.
 	async clearAll(): Promise<void> {
 		this.pokemonMemCache.clear();
 		this.speciesMemCache.clear();
@@ -911,160 +650,6 @@ export class PokedexRepository {
 	// ones a clear forgot included (ADR-0028). No view is open by then.
 	dispose(): void {
 		this.imageMemCache.dispose();
-	}
-
-	// Every cached species id, discovered by listing the flat species/
-	// subdirectory (CacheStore.listFilesIn) — species/ never nests further
-	// (see cachePaths.ts's speciesPath()), so one non-recursive listing
-	// covers it without touching any image entry. The store
-	// itself stays agnostic of this naming convention (see cachePaths.ts's
-	// own header comment) — the id-parsing lives here, next to the other
-	// callers of speciesPath()/pokemonPath().
-	private async listCachedSpeciesIds(): Promise<number[]> {
-		const ids: number[] = [];
-		for (const file of await this.cache.listFilesIn("species")) {
-			const match = /(\d+)\.json$/.exec(file);
-			if (match) ids.push(Number(match[1]));
-		}
-		return ids;
-	}
-
-	// Shared by clearRange's 3 eviction cases (variant key, a variant's
-	// resolved numeric id, and a range's own base id): delete the mem-cache
-	// entry, the pokemon JSON, and every ALL_IMAGE_SUFFIXES image (mem +
-	// disk). Species eviction is deliberately not folded in here — it only
-	// applies to the base-id case, not the shape this helper covers.
-	private async evictPokemonAssets<K extends number | string>(memCache: Map<K, StoredPokemon>, key: K): Promise<void> {
-		memCache.delete(key);
-		await this.cache.remove(pokemonPath(key));
-		await this.evictImages(key);
-	}
-
-	// Settings page's "Cache" action for a generation: the table load
-	// (getRowsForIds, as getTableRows runs it), each row's sprite (storeSprites),
-	// then the detail-open plan (loadEntry) for every
-	// row with images "store": the same plan DetailLoadState.load() runs on a
-	// click into that Pokemon (core, move pool, large images, evolution chain
-	// and its members, a regional form's own text), done ahead of time, so a
-	// cached generation opens every detail screen with no network.
-	//
-	// The extras phase runs over EVERY row the table load actually produced
-	// (result.rows), not just the static numeric ids — a regional-form row
-	// discovered here (e.g. Hisuian Growlithe while caching Gen 1, since its
-	// base species' dex number lives there even though its own generationId
-	// is 8) would otherwise never get its evolution chain/artwork/shiny
-	// prefetched at all, only lazily loaded on first detail-view visit.
-	// `onProgress` reports each phase against its own honest total (0..
-	// ids.length for the core phase, 0..result.rows.length for the sprites and
-	// again for the extras phase) rather than one combined/halved counter — simpler, and the
-	// extras phase's total can legitimately be larger than the core phase's
-	// once regional forms are involved, which a single shared total can't
-	// represent without lying about one phase or the other.
-	//
-	// What it could not store comes back in `uncachedIds` (CacheRunResult):
-	// a rejected Entry load, and one that resolved without the large image
-	// getCacheStatus checks, so the Notice and the status agree. A sprite that
-	// failed is in neither: it is left out, and asked for again when drawn.
-	async cacheRange(
-		generation: Generation,
-		render: PortraitRender,
-		onProgress?: (loaded: number, total: number) => void,
-		isCancelled?: () => boolean,
-		onRow?: (row: PokedexTableRow) => void,
-	): Promise<CacheRunResult> {
-		const ids = idsInRange(generation);
-		const result = await this.getRowsForIds(
-			ids,
-			(loaded) => onProgress?.(loaded, ids.length),
-			isCancelled,
-			onRow,
-		);
-
-		const rowIds = result.rows.map((r) => r.id);
-		await this.storeSprites(rowIds, onProgress, isCancelled);
-		const entryFailedIds: number[] = [];
-		const imageFailedIds: number[] = [];
-		let extrasLoaded = 0;
-		await mapWithConcurrency(
-			rowIds,
-			FETCH_CONCURRENCY,
-			async (id) => {
-				let relatives: number[] = [];
-				await this.loadEntry(id, {
-					images: "store",
-					render: () => render,
-					isCancelled,
-					onChainMembers: (members) => (relatives = Object.keys(members).map(Number)),
-				});
-				if (isCancelled?.()) return;
-				// What the evolution cards ask for as they are drawn. Those in this
-				// run are stored already (storeSprites); one that fails is left out.
-				await Promise.all(relatives.map((relative) => this.storeSprite(relative).catch(() => undefined)));
-				// An Entry load resolves with a large image that failed, but
-				// getCacheStatus counts the id uncached without it.
-				if (!(await this.isExtrasCached(id, render))) imageFailedIds.push(id);
-				await this.storeVarietyForms(id, render);
-			},
-			(settled) => {
-				if ("error" in settled) entryFailedIds.push(rowIds[settled.index]);
-				extrasLoaded++;
-				onProgress?.(extrasLoaded, rowIds.length);
-			},
-			isCancelled,
-		);
-
-		return { ...result, uncachedIds: [...result.failedIds, ...result.droppedForms.map((f) => f.id), ...entryFailedIds, ...imageFailedIds] };
-	}
-
-	// The sprites of a Cache run's rows, which neither the table load nor the
-	// Entry load fetches (a screen asks for one as it draws it, getSprite). All
-	// of them before the first Entry load: each entry then stores its relatives'
-	// sprites with no download shared in flight (ADR-0029), so relatives loaded
-	// side by side would each download the whole line's. A failure is left out.
-	private async storeSprites(
-		ids: number[],
-		onProgress?: (loaded: number, total: number) => void,
-		isCancelled?: () => boolean,
-	): Promise<void> {
-		let settled = 0;
-		await mapWithConcurrency(
-			ids,
-			FETCH_CONCURRENCY,
-			(id) => this.storeSprite(id),
-			() => onProgress?.(++settled, ids.length),
-			isCancelled,
-		);
-	}
-
-	private async storeSprite(id: number): Promise<void> {
-		await this.storedImages(id, (await this.getOrFetchPokemon(id)).sprites, ["sprite"]);
-	}
-
-	// Settings page's "Refresh" action for a generation: evicts what cacheRange
-	// stores for it, then runs cacheRange, so every record is fetched again
-	// instead of answered from memory or the store. That is the base ids in
-	// range and the regional forms reached through them (CONTEXT.md "Regional
-	// form"): Refresh Gen 1 re-fetches Alolan Rattata, Refresh Gen 7 leaves it.
-	// Not clearRange, which evicts a form by its own generation (Delete,
-	// ADR-0006): the two sets never overlap, so a Refresh through clearRange
-	// re-fetched no form and emptied other generations' status (ADR-0006,
-	// addendum 4). The forms are read from the species before evictBaseIds
-	// removes it.
-	async refreshRange(
-		generation: Generation,
-		render: PortraitRender,
-		onProgress?: (loaded: number, total: number) => void,
-		isCancelled?: () => boolean,
-		onRow?: (row: PokedexTableRow) => void,
-	): Promise<CacheRunResult> {
-		const forms: RegionalForm[] = [];
-		for (const id of idsInRange(generation)) {
-			const species = this.speciesMemCache.get(id) ?? (await this.cache.readJson<RawSpecies>(speciesPath(id)));
-			if (species) forms.push(...deriveRegionalForms(species));
-		}
-		for (const form of forms) await this.evictRegionalForm(form);
-		await this.evictBaseIds(generation);
-		return this.cacheRange(generation, render, onProgress, isCancelled, onRow);
 	}
 
 	// Fetches/caches table rows (pokemon + species, for catch rate/hatch
@@ -1197,26 +782,19 @@ export class PokedexRepository {
 	// The detail-open plan (CONTEXT.md, "Entry load"): everything opening one
 	// Pokemon's detail screen loads, in order. Core first (renders at once),
 	// then the move pool and the extras side by side, then the chain members
-	// the extras' evolution chain names. Written once here so the two runs
-	// cannot drift apart: DetailLoadState.load runs it with images "hold"
-	// (blob URLs, through ImageMemory) and its callbacks, and cacheRange runs
-	// it with images "store" (bytes written to the store, no URL made, so a
-	// generation's ~450 large images never pass through the LRU and revoke
-	// the open detail's portrait) and no callbacks. Images are the only fork,
-	// picked once as an ImageMode; no image rejects either way, and every JSON
-	// goes through getOrFetch either way. The entry's own sprite is not part of
-	// the plan: the portrait asks for it (getSprite), and cacheRange stores it
-	// (storeSprites).
+	// the extras' evolution chain names. DetailLoadState.load runs it. No image
+	// rejects, and every JSON goes through getOrFetch, so an entry opened once
+	// opens again with no request (DetailLoadState.test.ts pins it). The entry's
+	// own sprite is not part of the plan: the portrait asks for it (getSprite).
 	//
 	// "render" is read when the extras stage starts, so a Sprite style switch
 	// that lands before the core does is honoured. "isCancelled" is checked
 	// before every callback and every next stage, "isExtrasCancelled" also
 	// before the extras stage's; a move or chain member that fails is skipped
-	// (getMoveDetailsForMoves, entryChainMembers), and a core failure rejects. Resolves once every stage, moves included, has
-	// settled, so a prefetch that resolves has stored everything a later
-	// offline open asks for (DetailLoadState.test.ts pins it).
+	// (getMoveDetailsForMoves, entryChainMembers), and a core failure rejects.
+	// Resolves once every stage, moves included, has settled.
 	async loadEntry(id: number, options: EntryLoadOptions): Promise<void> {
-		const { images, isCancelled } = options;
+		const { isCancelled } = options;
 		const live = () => !isCancelled?.();
 		const core = await this.entryCore(id);
 		if (!live()) return;
@@ -1228,7 +806,6 @@ export class PokedexRepository {
 				if (live()) options.onMove?.(name, detail);
 			}),
 			this.loadEntryExtras(id, render, {
-				images,
 				isCancelled: () => !live() || (options.isExtrasCancelled?.() ?? false),
 				onExtras: options.onExtras,
 				onChainMembers: options.onChainMembers,
@@ -1246,9 +823,8 @@ export class PokedexRepository {
 	// already in memory.
 	async loadEntryExtras(id: number, render: PortraitRender, options: EntryExtrasOptions): Promise<void> {
 		const { isCancelled } = options;
-		const images = this.imageMode(options.images);
 		const live = () => !isCancelled?.();
-		const extras = await this.entryExtras(id, render, images);
+		const extras = await this.entryExtras(id, render);
 		if (!live()) return;
 		options.onExtras?.(extras);
 		if (!extras.evolutionChain || !live()) return;
@@ -1271,16 +847,16 @@ export class PokedexRepository {
 		return { ...entry, flavorTexts: await this.flavorTextsFor(pokemon, species, entry.flavorTexts) };
 	}
 
-	private async entryExtras(id: number, render: PortraitRender, images: ImageMode): Promise<EntryExtras> {
+	private async entryExtras(id: number, render: PortraitRender): Promise<EntryExtras> {
 		const pokemon = await this.getOrFetchPokemon(id);
 		const species = await this.getOrFetchSpecies(this.speciesIdFromPokemon(pokemon));
 		// Non-fatal: the detail view still renders without it.
 		const evolutionChain = await this.scopedEvolutionChain(id, pokemon, species).catch(() => null);
 
-		// Each caught independently (ImageMode) — a dropped connection on just
+		// Each caught independently (fetchImages) — a dropped connection on just
 		// the shiny sprite, say, shouldn't take the artwork (or the rest of
-		// the already-rendered core view) down with it. All null when stored.
-		const { artwork, shiny, shinyArtwork } = await images(id, pokemon.sprites, largeImageSuffixes(render));
+		// the already-rendered core view) down with it.
+		const { artwork, shiny, shinyArtwork } = await this.fetchImages(id, pokemon.sprites, largeImageSuffixes(render));
 		return { artworkDataUri: artwork, shinyDataUri: shiny, shinyArtworkDataUri: shinyArtwork, evolutionChain };
 	}
 
@@ -1326,21 +902,13 @@ export class PokedexRepository {
 			// From the species' own variety list (usually cached by table
 			// load), so a cosmetic form name ("vivillon-polar", no pokemon of
 			// its own) is a miss rather than a 404 fetch. A chain species
-			// outside the browsed range is a real fetch, so prefetch stores it.
+			// outside the browsed range is a real fetch.
 			async (dexNumber) =>
 				(await this.getOrFetchSpecies(dexNumber)).varieties.flatMap((v) => {
 					const varietyId = idFromUrl(v.pokemon.url);
 					return varietyId > 0 ? [{ name: v.pokemon.name, id: varietyId }] : [];
 				}),
 		);
-	}
-
-	// The stored ImageMode's write: bytes to the store, no blob URL made. An
-	// image already in memory or the store is skipped, so a repeat prefetch
-	// never re-downloads.
-	private async storeImage(url: string | null, relPath: string): Promise<void> {
-		if (!url || this.imageMemCache.has(relPath) || (await this.cache.exists(relPath))) return;
-		await this.cache.writeBinary(relPath, await this.client.fetchImageBinary(url));
 	}
 
 	// The types of the evolution-chain partners shown alongside the currently

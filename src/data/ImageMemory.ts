@@ -57,10 +57,6 @@ export class ImageMemory {
 		return url;
 	}
 
-	has(path: string): boolean {
-		return this.urlByPath.has(path);
-	}
-
 	// Returns the URL to show. A path already held keeps its URL, since a
 	// caller may already be displaying it. Room is made before the new URL is
 	// created, so the budget holds at every moment, not just between calls. A
@@ -94,18 +90,11 @@ export class ImageMemory {
 		this.urls.revoke(url);
 	}
 
-	// A cache clear's half: the next read of this path misses and makes a new
-	// URL; the URL already handed out stays live (see the class comment).
-	forget(path: string): void {
-		const url = this.urlByPath.get(path);
-		if (url === undefined) return;
-		this.urlByPath.delete(path);
-		const entry = this.held.get(url);
-		if (entry) entry.path = null;
-	}
-
+	// A cache clear's half: the next read of any path misses and makes a new
+	// URL; the URLs already handed out stay live (see the class comment).
 	forgetAll(): void {
-		for (const path of [...this.urlByPath.keys()]) this.forget(path);
+		for (const entry of this.held.values()) entry.path = null;
+		this.urlByPath.clear();
 	}
 
 	// Revokes every URL still live, forgotten ones included. For the plugin's

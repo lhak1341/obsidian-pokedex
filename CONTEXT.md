@@ -60,7 +60,7 @@ Implemented by `PokedexView`, whose `getState`/`setState` carry a `NavRecord`, o
 
 The detail screen's Mega/Gigantamax display state: which variety (if any) is currently shown in place of the base species, and the session-lifetime cache of forms already fetched. In-game, Mega and Gigantamax/Dynamax are mutually exclusive on the same Pokemon — selecting one always deactivates the other, even for a species (e.g. Venusaur) with both available to toggle independently.
 
-Implemented as `VarietyToggleState` (`src/view/VarietyToggleState.ts`, tested). A change of Pokémon clears the selection, never the form cache. A cached generation has every form stored ahead (`cacheRange`, "Entry load"); otherwise the form is fetched on the click. A failed load clears the selection and reports it, so a selected badge always means its form loaded and one more click retries; a failure that a newer click, a switch to the other form or a deselect has superseded is dropped silently. A Gigantamax form changes only the portrait, never types, stats or abilities (verified live, Gengar vs. gengar-gmax), so the portrait and the rest read two different priority chains on purpose (see `DetailScreen.svelte`'s `portraitUri`).
+Implemented as `VarietyToggleState` (`src/view/VarietyToggleState.ts`, tested). A change of Pokémon clears the selection, never the form cache. The form is fetched on the click, or read from the store when it was viewed before. A failed load clears the selection and reports it, so a selected badge always means its form loaded and one more click retries; a failure that a newer click, a switch to the other form or a deselect has superseded is dropped silently. A Gigantamax form changes only the portrait, never types, stats or abilities (verified live, Gengar vs. gengar-gmax), so the portrait and the rest read two different priority chains on purpose (see `DetailScreen.svelte`'s `portraitUri`).
 
 ## Evolution stage
 
@@ -116,9 +116,7 @@ Half built (spec #93): `bun run build:pack` writes all ten parts (`PackParts`, `
 
 ## Entry load
 
-What opening one Pokemon's detail screen loads, in order: the core (pokemon, species, a regional form's own text), then the move pool and the extras side by side (large images in the chosen render, the evolution chain with its variety ids), then the chain members' types. No image can keep the screen from opening. No sprite is part of it: the portrait and each evolution card ask for theirs by id (`getSprite`), as a table row does. Defined once, as `PokedexRepository.loadEntry` (its comment holds the rules), and run two ways that differ only in the images: a detail open holds them as blob URLs, and the settings "Cache" action (`cacheRange`) writes their bytes to the store. So a cached generation opens every detail screen with no network (ADR-0010 addendum). `cacheRange` also stores the sprites of each row and its relatives, those outside the generation included (one that fails is left out, and its entry still counts as cached) and each species' Mega and Gigantamax forms, so the Variety toggle works offline too; the forms are not part of the Entry load, and nor are ability and held-item descriptions, which load on hover. A Sprite style switch re-runs only the extras stage, `loadEntryExtras`.
-
-The Settings status counts dex ids, each cached once every row it produces, regional forms included, has its core and its large image stored. The Notice after a Cache run counts entries (a Pokémon or a regional form, one each, as a Missing entry is counted), so "2 couldn't be cached" can sit beside "150/151" when one dex id lost two forms.
+What opening one Pokemon's detail screen loads, in order: the core (pokemon, species, a regional form's own text), then the move pool and the extras side by side (large images in the chosen render, the evolution chain with its variety ids), then the chain members' types. No image can keep the screen from opening. No sprite is part of it: the portrait and each evolution card ask for theirs by id (`getSprite`), as a table row does. Defined once, as `PokedexRepository.loadEntry` (its comment holds the rules), and stored as it loads, so a Pokémon opened once opens again with no network. Mega and Gigantamax forms are not part of it (Variety toggle), and nor are ability and held-item descriptions, which load on hover. A Sprite style switch re-runs only the extras stage, `loadEntryExtras`.
 
 ## Missing entry
 
@@ -126,15 +124,11 @@ An entry the browse table's load meant to show and doesn't: a Pokémon whose fet
 
 ## Regional form
 
-A regional variety of a species shown as a row of its own beside its base Pokémon: Alolan Rattata beside Rattata. It has its own generation, the one that introduced it, which can lie outside its base Pokémon's dex range (Alolan Rattata is #19, in Gen 1's range, and generation 7). Which of the two places it depends on the operation: the generation filter, a Missing entry's count and Delete go by its own generation; Cache, Refresh and the Settings cache status go by its base Pokémon's range, since they reach it through that Pokémon. Mega and Gigantamax forms are not regional forms: they have no row (Variety toggle).
+A regional variety of a species shown as a row of its own beside its base Pokémon: Alolan Rattata beside Rattata. It has its own generation, the one that introduced it, which can lie outside its base Pokémon's dex range (Alolan Rattata is #19, in Gen 1's range, and generation 7). The generation filter and a Missing entry's count go by its own generation, though the table load reaches it through its base Pokémon. Mega and Gigantamax forms are not regional forms: they have no row (Variety toggle).
 
 ## Dropped form
 
-A Regional form whose own record failed to load while its base Pokémon's row loaded: Alolan Rattata missing beside a loaded Rattata. It is a Missing entry under its own generation (Alolan Rattata counts under Gen 7, not under Rattata's Gen 1). Retrying it asks for its base Pokémon again, which brings the form back with it. A Cache run counts it among what it left uncached.
-
-## Generation row
-
-The Settings row for one generation: its cache status, its Cache/Refresh and Delete buttons, and its enable toggle. A Delete re-reads every Generation row, since it can evict a Regional form another row counts; a Cache or Refresh re-reads only its own.
+A Regional form whose own record failed to load while its base Pokémon's row loaded: Alolan Rattata missing beside a loaded Rattata. It is a Missing entry under its own generation (Alolan Rattata counts under Gen 7, not under Rattata's Gen 1). Retrying it asks for its base Pokémon again, which brings the form back with it.
 
 ## Chain member
 
@@ -142,9 +136,9 @@ One record per id in the evolution chain a detail screen shows: that Pokemon's t
 
 ## Image set
 
-The up-to-four images a Pokemon (or a Mega/Gigantamax variety) can own: `sprite`, `artwork`, `shiny`, `shiny-artwork`. `IMAGE_SET` in `src/data/imageSet.ts` is their single table, which fetching and `clearRange`'s delete both follow.
+The up-to-four images a Pokemon (or a Mega/Gigantamax variety) can own: `sprite`, `artwork`, `shiny`, `shiny-artwork`. `IMAGE_SET` in `src/data/imageSet.ts` is their single table.
 
-`PokedexRepository` treats images one of two ways per run, an image mode picked once so no stage branches on it: held (blob URLs through `ImageMemory`, for the detail screen and the Variety toggle) or stored (bytes written to the store, no URL made, for `cacheRange`). In both, each image fails on its own, to `null` when held and to not stored when stored. No row or detail screen needs an image: the table load fetches none, and a Pokemon's own sprite is asked for by id when something draws it (`getSprite`: memory, the store, then the network), where a failure leaves an empty box and the next draw asks again. `ImageBundle` is the fetched shape; `PortraitImageSource` (`types.ts`) is the entry-side `*DataUri` shape and is intentionally separate.
+`PokedexRepository` hands images out as blob URLs (`ImageMemory`) and stores each one's bytes as it is viewed; nothing downloads them ahead of time. Each image fails on its own, to `null`. No row or detail screen needs an image: the table load fetches none, and a Pokemon's own sprite is asked for by id when something draws it (`getSprite`: memory, the store, then the network), where a failure leaves an empty box and the next draw asks again. `ImageBundle` is the fetched shape; `PortraitImageSource` (`types.ts`) is the entry-side `*DataUri` shape and is intentionally separate.
 
 ## Browse screen
 

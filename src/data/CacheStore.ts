@@ -14,13 +14,6 @@ export interface CacheStore {
 	// the repository's ImageMemory) is the caller's business, not the store's.
 	readBinary(key: string): Promise<ArrayBuffer | null>;
 	writeBinary(key: string, buffer: ArrayBuffer): Promise<void>;
-	exists(key: string): Promise<boolean>;
-	// No-op for a key that was never written.
-	remove(key: string): Promise<void>;
-	// Entries directly inside one flat directory (`"species"`). Each entry ends
-	// with its key; a store may prefix it (the old disk store returned full
-	// vault paths), so callers parse only the trailing file name.
-	listFilesIn(dir: string): Promise<string[]>;
 	// Every entry. PokedexRepository.clearAll() is the only caller that should
 	// reach this — it also drops the mem caches (see src/data/CLAUDE.md).
 	clear(): Promise<void>;

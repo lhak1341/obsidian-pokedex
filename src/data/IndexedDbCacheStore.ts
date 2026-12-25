@@ -22,18 +22,6 @@ type Entry =
 	| { kind: "json"; value: unknown }
 	| { kind: "binary"; bytes: ArrayBuffer; mime: string };
 
-// A flat key's "directory" as a key range: from `dir/` up to, not including,
-// `dir0` ('0' is the character right after '/'). Nested keys are inside the
-// range too, so listFilesIn also filters with isDirectChildKey.
-export function directoryKeyBounds(dir: string): [lower: string, upperExclusive: string] {
-	return [`${dir}/`, `${dir}0`];
-}
-
-export function isDirectChildKey(key: string, dir: string): boolean {
-	const prefix = `${dir}/`;
-	return key.startsWith(prefix) && !key.slice(prefix.length).includes("/");
-}
-
 function request<T>(req: IDBRequest<T>): Promise<T> {
 	return new Promise((resolve, reject) => {
 		req.onsuccess = () => resolve(req.result);
@@ -159,26 +147,6 @@ export class IndexedDbCacheStore implements CacheStore {
 
 	async writeBinary(key: string, buffer: ArrayBuffer): Promise<void> {
 		await this.put(key, { kind: "binary", bytes: buffer, mime: mimeOf(key) });
-	}
-
-	async exists(key: string): Promise<boolean> {
-		try {
-			return (await this.run("readonly", (s) => s.count(key))) > 0;
-		} catch {
-			return false;
-		}
-	}
-
-	async remove(key: string): Promise<void> {
-		await this.run("readwrite", (s) => s.delete(key));
-	}
-
-	// Keys are flat strings, so a "directory" is a key range (see
-	// directoryKeyBounds) minus nested keys.
-	async listFilesIn(dir: string): Promise<string[]> {
-		const [lower, upper] = directoryKeyBounds(dir);
-		const keys = await this.run("readonly", (s) => s.getAllKeys(IDBKeyRange.bound(lower, upper, false, true)));
-		return keys.filter((k): k is string => typeof k === "string" && isDirectChildKey(k, dir));
 	}
 
 	async clear(): Promise<void> {

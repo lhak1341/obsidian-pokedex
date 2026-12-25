@@ -207,16 +207,14 @@ describe("DetailLoadState", () => {
 		expect(seen.length).toBeGreaterThan(0);
 	});
 
-	// cacheRange runs the same detail-open plan (loadEntry) with images stored,
-	// so a cached generation's detail screen needs nothing from the network:
-	// its move pool, large images, evolution chain and the chain members
-	// outside the cached range (Ivysaur and Venusaur, for a range of one) included.
-	it("a detail screen in a generation cacheRange stored opens with no request", async () => {
-		const { client, cache, repository } = makeLoadState();
+	// What a detail screen shows is stored as it is viewed: its move pool, large
+	// images, evolution chain and chain members (Ivysaur and Venusaur) included.
+	it("a detail screen opened before opens again in a later session with no request", async () => {
+		const { client, cache, loadState: firstVisit } = makeLoadState();
 		// As PokeAPI serves it since 2026-06: the bare fixture lacks is_default,
 		// which reads as a pre-2026 cached chain and is refetched on every read.
 		client.fetchEvolutionChain.mockResolvedValue(withDefaults(bulbasaurChain as unknown as RawEvolutionChain));
-		await repository.cacheRange({ id: 1, name: "Test Gen", start: 1, end: 1 }, "official-artwork");
+		await firstVisit.load(1, "official-artwork");
 		// A new repository over the same store, so its memory caches answer nothing.
 		const offline = new FakePokeApiClient();
 		const requests = Object.values(offline).filter((value) => vi.isMockFunction(value));
@@ -225,8 +223,7 @@ describe("DetailLoadState", () => {
 				throw new Error("offline");
 			});
 		}
-		const offlineRepository = new PokedexRepository(offline, cache);
-		const loadState = new DetailLoadState(offlineRepository);
+		const loadState = new DetailLoadState(new PokedexRepository(offline, cache));
 
 		await loadState.load(1, "official-artwork");
 
@@ -240,8 +237,6 @@ describe("DetailLoadState", () => {
 		const chainIds = collectChainIds(entry.evolutionChain!);
 		expect(chainIds).toEqual([1, 2, 3]);
 		for (const id of chainIds) {
-			// What its evolution card asks for as it is drawn.
-			expect(offlineRepository.imagePathOf(await offlineRepository.getSprite(id))).toBe(`images/${id}-sprite.png`);
 			expect(loadState.chainMembers[id].typesAllGens.current.length).toBeGreaterThan(0);
 		}
 	});

@@ -72,7 +72,6 @@ export class DetailLoadState {
 		const gen = this.generation;
 		try {
 			await this.repository.loadEntryExtras(entry.id, render, {
-				images: "hold",
 				isCancelled: this.newExtrasRequest(() => this.cancelled || gen !== this.generation),
 				onExtras: (extras) => this.applyExtras(extras, onUpdate),
 				onChainMembers: (members) => this.applyChainMembers(members, onUpdate),
@@ -121,13 +120,12 @@ export class DetailLoadState {
 		// keep landing.
 		let extrasStale = stale;
 		try {
-			// The order lives in the repository's detail-open plan (loadEntry),
-			// the same one cacheRange prefetches. Pokemon/species are
-			// already mem-cached from the table load that got the user to this
-			// row (a regional form's under the same numeric id), so the core resolves almost instantly and renders before the
+			// The order lives in the repository's detail-open plan (loadEntry).
+			// Pokemon/species are already mem-cached from the table load that
+			// got the user to this row (a regional form's under the same numeric
+			// id), so the core resolves almost instantly and renders before the
 			// genuinely slow parts.
 			await this.repository.loadEntry(id, {
-				images: "hold",
 				render: () => this.render,
 				isCancelled: stale,
 				isExtrasCancelled: () => extrasStale(),

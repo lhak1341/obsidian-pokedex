@@ -562,7 +562,7 @@ export interface PokedexEntry extends PokedexTableRow {
 	// the Entry load's core (entryCore), no extra fetch. Selecting one fetches the
 	// full MegaFormDetail (see PokedexRepository.getMegaForm) only when the
 	// user actually picks that tab, as ability and held-item descriptions load
-	// on hover (a cached generation has it stored: storeVarietyForms).
+	// on hover.
 	megaForms: MegaFormSummary[];
 	// Gigantamax varieties this species has, if any — same lazy-fetch shape
 	// as megaForms (see PokedexRepository.getGigantamaxForm), but the detail
@@ -586,8 +586,7 @@ export interface MegaFormSummary {
 // numeric PokeAPI id and its one cache key (pokemon/{id}.json), `key` the
 // variety name (its pokemon-form text), `baseId` its base Pokémon's dex id,
 // and `generationId` its OWN generation (REGIONAL_FORMS), which can differ
-// from its base's dex range (Alolan Rattata: base 19, generation 7). Which of
-// the two generations an operation uses is that operation's rule.
+// from its base's dex range (Alolan Rattata: base 19, generation 7).
 export interface RegionalForm {
 	key: string;
 	id: number;

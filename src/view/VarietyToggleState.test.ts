@@ -20,7 +20,6 @@ function tick(): Promise<void> {
 async function openLargeImages(repository: PokedexRepository, id: number): Promise<void> {
 	let landed = false;
 	await repository.loadEntryExtras(id, "official-artwork", {
-		images: "hold",
 		isCancelled: () => landed,
 		onExtras: () => (landed = true),
 	});

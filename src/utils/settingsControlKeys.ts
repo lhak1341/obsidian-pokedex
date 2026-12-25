@@ -31,9 +31,6 @@ const CONTROL_KEYS: Record<keyof ViewSettings, true> = {
 
 // What the tab must do after a write, besides saving.
 export interface ControlEffects {
-	// Which large images count as cached depends on the Sprite style's render
-	// (getCacheStatus), so every generation row re-reads its status.
-	refreshCacheStatuses: boolean;
 	// A font source switch shows or hides its custom-family row.
 	refreshVisibility: boolean;
 }
@@ -60,7 +57,6 @@ export function writeControlValue(settings: ViewSettings, key: string, value: un
 	else if (typeof value === "string" && FONT_ROLES.some((role) => FONT_ROLE_KEYS[role].custom === key)) record[key] = value.trim();
 	else record[key] = value;
 	return {
-		refreshCacheStatuses: key === "spriteStyle",
 		refreshVisibility: FONT_ROLES.some((role) => FONT_ROLE_KEYS[role].source === key),
 	};
 }

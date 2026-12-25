@@ -13,9 +13,7 @@ export interface ImageBundle {
 
 // Single source of truth for "which RawPokemon.sprites field feeds which cache
 // suffix". A Record over ImageSuffix, so adding a suffix to that union without
-// a row here fails typecheck; ALL_IMAGE_SUFFIXES is derived from it, so the
-// delete side (PokedexRepository.clearRange) cannot miss a suffix any fetch
-// site writes.
+// a row here fails typecheck; ALL_IMAGE_SUFFIXES is derived from it.
 // The RawPokemon.sprites fields IMAGE_SET reads — all a variety form's cached
 // record keeps (PokedexRepository's VarietyFormSource).
 export type ImageSources = Pick<RawPokemon["sprites"], "front_default" | "front_shiny" | "other">;
@@ -70,7 +68,7 @@ export function portraitRenderFor(style: "official-artwork" | "home" | "sprite")
 }
 
 // The images a detail screen loads past its sprite, for the chosen render.
-// Only these are fetched or offline-cached, never both renders.
+// Only these are fetched and stored, never both renders.
 export function largeImageSuffixes(render: PortraitRender): ImageSuffix[] {
 	return render === "home" ? ["home", "shiny", "shiny-home"] : ["artwork", "shiny", "shiny-artwork"];
 }

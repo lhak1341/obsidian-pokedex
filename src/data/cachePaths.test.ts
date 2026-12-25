@@ -6,10 +6,6 @@ describe("cachePaths", () => {
 		expect(pokemonPath(4)).toBe("pokemon/4.json");
 	});
 
-	it("builds a pokemon path from a variety name", () => {
-		expect(pokemonPath("rattata-alola")).toBe("pokemon/rattata-alola.json");
-	});
-
 	it("builds a species path", () => {
 		expect(speciesPath(19)).toBe("species/19.json");
 	});

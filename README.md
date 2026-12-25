@@ -43,7 +43,6 @@ Obsidian mobile gets the same Pokedex, laid out for a narrow screen: Card view a
 - **Shiny toggle** on sprites and artwork.
 - **View history** with prev/next navigation between viewed Pokemon.
 - **Reduce motion** setting, also following the OS preference.
-- **Per-generation caching.** Prefetch, refresh, or delete cached data per generation from the settings tab.
 
 ## Disclosures
 

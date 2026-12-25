@@ -64,11 +64,6 @@ describe("writeControlValue", () => {
 		expect(s.favoritePokemonIds).toEqual([25]);
 	});
 
-	it("asks for a cache status refresh only after a Sprite style change", () => {
-		expect(writeControlValue(settings(), "spriteStyle", "home").refreshCacheStatuses).toBe(true);
-		expect(writeControlValue(settings(), "gridDensity", "compact").refreshCacheStatuses).toBe(false);
-	});
-
 	it("asks for a visibility refresh only after a font source change", () => {
 		for (const key of ["fontHeading", "fontBody", "fontMono"]) {
 			expect(writeControlValue(settings(), key, "custom").refreshVisibility).toBe(true);
