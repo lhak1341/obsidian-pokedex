@@ -42,10 +42,11 @@
 		artPreview = $bindable(false),
 	}: {
 		entry: PokedexEntry;
-		// Which image set renders: the active Mega/Gigantamax form, else the
-		// entry itself (Mega and Gigantamax are mutually exclusive, enforced
-		// by VarietyToggleState) — chosen once in DetailScreen.
-		portraitSource: PortraitImageSource;
+		// Which image set renders: the active Mega/Gigantamax form's, else the
+		// entry's own with its sprite (Mega and Gigantamax are mutually
+		// exclusive, enforced by VarietyToggleState) — chosen once in
+		// DetailScreen. Null only while no entry has loaded.
+		portraitSource: PortraitImageSource | null;
 		portraitUri: string | null;
 		spriteStyle: ViewSettings["spriteStyle"];
 		showShiny: boolean;
@@ -114,13 +115,17 @@ that would otherwise open it, and touch has the hold instead. -->
 	onpointerleave={onLeavePortrait}
 	{...press.props}
 >
-	<img
-		src={portraitUri ?? ""}
-		alt={formatPokemonDisplayName(entry)}
-		class="portrait-image"
-		draggable="false"
-		style:transform="scale({portraitScale})"
-	/>
+	<!-- No image yet, or none at all (artwork and sprite both failed): the
+	panel keeps its size, and an <img> with no source would draw a broken one. -->
+	{#if portraitUri}
+		<img
+			src={portraitUri}
+			alt={formatPokemonDisplayName(entry)}
+			class="portrait-image"
+			draggable="false"
+			style:transform="scale({portraitScale})"
+		/>
+	{/if}
 	<!-- Below a 760px leaf the identity overlay sits on this fade (CSS shows it
 	there only). -->
 	<div class="portrait-fade"></div>

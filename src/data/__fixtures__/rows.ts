@@ -44,7 +44,6 @@ export function makeRow({ abilities, types, stats, evYield, ...overrides }: RowO
 		levelUpMoveNames: [],
 		heldItemsAllGens: [],
 		encounterLocationsAllGens: [],
-		spriteDataUri: null,
 		height: 7,
 		weight: 69,
 		catchRate: 45,

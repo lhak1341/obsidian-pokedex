@@ -84,18 +84,13 @@ const ITEM_IMAGE_BASE = "https://raw.githubusercontent.com/PokeAPI/sprites/maste
 // the store only (cacheRange). Each names one ImageMode (imageMode).
 export type EntryImages = "hold" | "store";
 
-// One way of treating images, picked once per run (an Entry load, a variety
-// form) so no stage branches on it. Both modes apply the same failure policy
-// by an image's role (CONTEXT.md, "Image set"): `sprite` is the core sprite,
-// required, so a failure rejects; `optional` is every other image, each
-// failing on its own, to null when held and to not stored when stored. A
-// stored image makes no URL, so it resolves null and an all-null bundle, and
-// one already in memory or the store is skipped, so a repeat prefetch
-// downloads nothing.
-interface ImageMode {
-	sprite(key: number | string, sprites: ImageSources): Promise<string | null>;
-	optional(key: number | string, sprites: ImageSources, suffixes: readonly ImageSuffix[]): Promise<ImageBundle>;
-}
+// One way of loading some of an image set, picked once per run (an Entry
+// load, a variety form) so no stage branches on it. Neither mode ever rejects
+// (CONTEXT.md, "Image set"): each image fails on its own, to null when held
+// and to not stored when stored. A stored image makes no URL, so its bundle is
+// all null, and one already in memory or the store is skipped, so a repeat
+// prefetch downloads nothing.
+type ImageMode = (key: number | string, sprites: ImageSources, suffixes: readonly ImageSuffix[]) => Promise<ImageBundle>;
 
 export type EntryExtras = Pick<PokedexEntry, "artworkDataUri" | "shinyDataUri" | "shinyArtworkDataUri" | "evolutionChain">;
 
@@ -124,8 +119,8 @@ export interface TableLoadResult {
 	// Base dex ids only, never a regional form's (ADR-0001): a caller checks
 	// them against a dex range.
 	failedIds: number[];
-	// Each regional form whose own record or sprite failed while its base row
-	// loaded (CONTEXT.md "Dropped form"): its own list, so failedIds stays
+	// Each regional form whose own record failed while its base row loaded
+	// (CONTEXT.md "Dropped form"): its own list, so failedIds stays
 	// base-only. A caller scopes it by the form's own generationId and
 	// retries it by handing it back to retryMissing.
 	droppedForms: DroppedForm[];
@@ -209,7 +204,8 @@ export class PokedexRepository {
 	// Keyed by PokeAPI's numeric pokemon id, regional forms included (Alolan
 	// Rattata is 10091, read from its species' variety URL by
 	// deriveRegionalForms): one key per pokemon, so the table load, the Entry
-	// load and cacheRange all read and write the same record and sprite.
+	// load and cacheRange all read and write the same record, and a sprite asked
+	// for by that id has one file.
 	private pokemonMemCache = new Map<number, StoredPokemon>();
 	private speciesMemCache = new Map<number, RawSpecies>();
 	private evolutionChainMemCache = new Map<string, RawEvolutionChain>();
@@ -241,21 +237,12 @@ export class PokedexRepository {
 	private imageInFlight = new Map<string, { load: Promise<string>; url: () => string | null }>();
 	// The two ImageModes: held images are blob URLs through ImageMemory
 	// (getOrFetchImage), stored ones bytes written with no URL (storeImage).
-	private readonly heldImages: ImageMode = {
-		sprite: (key, sprites) => this.getOrFetchImage(sprites.front_default, key, "sprite"),
-		optional: (key, sprites, suffixes) => this.fetchImages(key, sprites, suffixes),
-	};
-	private readonly storedImages: ImageMode = {
-		sprite: async (key, sprites) => {
-			await this.storeImage(sprites.front_default, imagePath(key, "sprite"));
-			return null;
-		},
-		optional: async (key, sprites, suffixes) => {
-			await Promise.all(
-				imageRequests(key, sprites, suffixes).map(({ url, relPath }) => this.storeImage(url, relPath).catch(() => undefined)),
-			);
-			return { sprite: null, artwork: null, shiny: null, shinyArtwork: null };
-		},
+	private readonly heldImages: ImageMode = (key, sprites, suffixes) => this.fetchImages(key, sprites, suffixes);
+	private readonly storedImages: ImageMode = async (key, sprites, suffixes) => {
+		await Promise.all(
+			imageRequests(key, sprites, suffixes).map(({ url, relPath }) => this.storeImage(url, relPath).catch(() => undefined)),
+		);
+		return { sprite: null, artwork: null, shiny: null, shinyArtwork: null };
 	};
 
 	constructor(
@@ -436,8 +423,8 @@ export class PokedexRepository {
 		);
 	}
 
-	// Sprites stay resident (see ImageMemory): table rows keep a sprite's URL
-	// for the whole view mount, and Sprite.svelte for as long as it is drawn. The other
+	// Sprites stay resident (see ImageMemory): Sprite.svelte and the detail
+	// portrait keep a sprite's URL for as long as they are drawn. The other
 	// suffixes are only held by the detail screen showing them, and go in the
 	// byte-bounded LRU. A clear forgets a path without revoking its URL
 	// (ADR-0028), so a view still showing it keeps loading it.
@@ -447,8 +434,8 @@ export class PokedexRepository {
 	}
 
 	// A Pokémon's sprite by its PokeAPI id (a regional form's own included), for
-	// whatever draws it (Sprite.svelte): the same key and the same held URL as
-	// the row's. The Pokémon's record is read only when the store lacks the
+	// whatever draws it (Sprite.svelte, the detail portrait): no row or entry
+	// carries one. The Pokémon's record is read only when the store lacks the
 	// image. Rejects when the sprite can't load or PokeAPI has none; nothing
 	// remembers the failure, so the next ask tries again.
 	getSprite(id: number): Promise<string> {
@@ -606,8 +593,8 @@ export class PokedexRepository {
 	// fetches, a different shape than getOrFetch's single-value cache (see
 	// ADR-0002 for why this doesn't reuse getOrFetch itself) — but that
 	// combined shape IS identical between Mega and Gigantamax, differing only
-	// in which mem cache and disk-path prefix each uses. Every image is
-	// optional (ImageMode), so a form whose source loaded never rejects on an
+	// in which mem cache and disk-path prefix each uses. No image rejects
+	// (ImageMode), so a form whose source loaded never rejects on an
 	// image; each caller builds its own detail from the source and images.
 	//
 	// What is cached (mem and store) is the image-free VarietyFormSource, and
@@ -624,7 +611,7 @@ export class PokedexRepository {
 		images: ImageMode,
 	): Promise<{ source: VarietyFormSource; images: ImageBundle }> {
 		const source = await this.getOrFetchVarietyFormSource(varietyKey, memCache, cachePathFor(varietyKey));
-		return { source, images: await images.optional(varietyKey, source.sprites, ["sprite", ...largeImageSuffixes(render)]) };
+		return { source, images: await images(varietyKey, source.sprites, ["sprite", ...largeImageSuffixes(render)]) };
 	}
 
 	// A plain single-value cache once the images are split off, so it rides
@@ -834,7 +821,7 @@ export class PokedexRepository {
 	// same derivation evictVarietyForms removes them by, and pokemon/species
 	// are memory hits after the Entry load. Each form is fetchVarietyForm with
 	// images stored; a form whose source fails is skipped, as a chain member
-	// is, and an image that fails is left out (it is optional). cacheRange's
+	// is, and an image that fails is left out. cacheRange's
 	// only caller.
 	private async storeVarietyForms(id: number, render: PortraitRender): Promise<void> {
 		const pokemon = await this.getOrFetchPokemon(id);
@@ -874,13 +861,10 @@ export class PokedexRepository {
 		}
 	}
 
-	// The held ImageMode's `optional`: the requested members of a Pokemon's
-	// image set (see imageSet.ts for the suffix -> sprites-field table). Every
-	// image is caught independently and resolves to null on failure — a
-	// dropped connection on just the shiny sprite shouldn't take the rest
-	// down. The core sprite is NOT fetched through here: a failed core sprite
-	// must fail the whole id (ImageMode's `sprite`, in the Entry load's core,
-	// entryCore, and getRowsForIds), the opposite policy. Suffixes not
+	// The held ImageMode: the requested members of a Pokemon's image set (see
+	// imageSet.ts for the suffix -> sprites-field table). Every image is caught
+	// independently and resolves to null on failure — a dropped connection on
+	// just the shiny sprite shouldn't take the rest down. Suffixes not
 	// requested stay null.
 	private async fetchImages(
 		key: number | string,
@@ -962,7 +946,8 @@ export class PokedexRepository {
 	}
 
 	// Settings page's "Cache" action for a generation: the table load
-	// (getRowsForIds, as getTableRows runs it), then the detail-open plan (loadEntry) for every
+	// (getRowsForIds, as getTableRows runs it), each row's sprite (storeSprites),
+	// then the detail-open plan (loadEntry) for every
 	// row with images "store": the same plan DetailLoadState.load() runs on a
 	// click into that Pokemon (core, move pool, large images, evolution chain
 	// and its members, a regional form's own text), done ahead of time, so a
@@ -975,15 +960,16 @@ export class PokedexRepository {
 	// is 8) would otherwise never get its evolution chain/artwork/shiny
 	// prefetched at all, only lazily loaded on first detail-view visit.
 	// `onProgress` reports each phase against its own honest total (0..
-	// ids.length for the core phase, 0..result.rows.length for the extras
-	// phase) rather than one combined/halved counter — simpler, and the
+	// ids.length for the core phase, 0..result.rows.length for the sprites and
+	// again for the extras phase) rather than one combined/halved counter — simpler, and the
 	// extras phase's total can legitimately be larger than the core phase's
 	// once regional forms are involved, which a single shared total can't
 	// represent without lying about one phase or the other.
 	//
 	// What it could not store comes back in `uncachedIds` (CacheRunResult):
 	// a rejected Entry load, and one that resolved without the large image
-	// getCacheStatus checks, so the Notice and the status agree.
+	// getCacheStatus checks, so the Notice and the status agree. A sprite that
+	// failed is in neither: it is left out, and asked for again when drawn.
 	async cacheRange(
 		generation: Generation,
 		render: PortraitRender,
@@ -1000,6 +986,7 @@ export class PokedexRepository {
 		);
 
 		const rowIds = result.rows.map((r) => r.id);
+		await this.storeSprites(rowIds, onProgress, isCancelled);
 		const entryFailedIds: number[] = [];
 		const imageFailedIds: number[] = [];
 		let extrasLoaded = 0;
@@ -1009,8 +996,8 @@ export class PokedexRepository {
 			async (id) => {
 				await this.loadEntry(id, { images: "store", render: () => render, isCancelled });
 				if (isCancelled?.()) return;
-				// An Entry load resolves with a large image that failed (it is
-				// optional), but getCacheStatus counts the id uncached without it.
+				// An Entry load resolves with a large image that failed, but
+				// getCacheStatus counts the id uncached without it.
 				if (!(await this.isExtrasCached(id, render))) imageFailedIds.push(id);
 				await this.storeVarietyForms(id, render);
 			},
@@ -1023,6 +1010,26 @@ export class PokedexRepository {
 		);
 
 		return { ...result, uncachedIds: [...result.failedIds, ...result.droppedForms.map((f) => f.id), ...entryFailedIds, ...imageFailedIds] };
+	}
+
+	// The sprites of a Cache run's rows, which neither the table load nor the
+	// Entry load fetches (a screen asks for one as it draws it, getSprite). All
+	// of them before the first Entry load: a chain stage stores its members'
+	// sprites with no download shared in flight (ADR-0029), so relatives loaded
+	// side by side would each download the whole line's. A failure is left out.
+	private async storeSprites(
+		ids: number[],
+		onProgress?: (loaded: number, total: number) => void,
+		isCancelled?: () => boolean,
+	): Promise<void> {
+		let settled = 0;
+		await mapWithConcurrency(
+			ids,
+			FETCH_CONCURRENCY,
+			async (id) => this.storedImages(id, (await this.getOrFetchPokemon(id)).sprites, ["sprite"]),
+			() => onProgress?.(++settled, ids.length),
+			isCancelled,
+		);
 	}
 
 	// Settings page's "Refresh" action for a generation: evicts what cacheRange
@@ -1068,6 +1075,9 @@ export class PokedexRepository {
 	// like PokedexApp can render rows as they arrive instead of blocking on
 	// the full batch.
 	//
+	// No sprite is fetched here, so none can hold a row back or drop it: what
+	// draws a row asks for its sprite by id (getSprite).
+	//
 	// A regional form dropped below goes in `droppedForms`, which failedIds
 	// never holds (ADR-0001).
 	private async getRowsForIds(
@@ -1093,14 +1103,12 @@ export class PokedexRepository {
 		const fetchRow = async (id: number): Promise<PokedexTableRow[]> => {
 			const pokemon = await this.getOrFetchPokemon(id);
 			const species = await this.getOrFetchSpecies(this.speciesIdFromPokemon(pokemon));
-			const sprite = await this.getOrFetchImage(pokemon.sprites.front_default, id, "sprite");
-			const builtRows = [toTableRow(pokemon, species, sprite)];
+			const builtRows = [toTableRow(pokemon, species)];
 
 			for (const form of deriveRegionalForms(species)) {
 				try {
 					const formPokemon = await this.getOrFetchPokemon(form.id);
-					const formSprite = await this.getOrFetchImage(formPokemon.sprites.front_default, form.id, "sprite");
-					builtRows.push(toTableRow(formPokemon, species, formSprite));
+					builtRows.push(toTableRow(formPokemon, species));
 				} catch {
 					// skip this one regional variant; the base row above is unaffected
 					droppedForms.push(form);
@@ -1187,9 +1195,10 @@ export class PokedexRepository {
 	// it with images "store" (bytes written to the store, no URL made, so a
 	// generation's ~450 large images never pass through the LRU and revoke
 	// the open detail's portrait) and no callbacks. Images are the only fork,
-	// picked once as an ImageMode with the same failure policy either way, so
-	// a stored run rejects where a held one would (a failed core sprite);
-	// every JSON goes through getOrFetch either way.
+	// picked once as an ImageMode; no image rejects either way, and every JSON
+	// goes through getOrFetch either way. The entry's own sprite is not part of
+	// the plan: the portrait asks for it (getSprite), and cacheRange stores it
+	// (storeSprites).
 	//
 	// "render" is read when the extras stage starts, so a Sprite style switch
 	// that lands before the core does is honoured. "isCancelled" is checked
@@ -1201,7 +1210,7 @@ export class PokedexRepository {
 	async loadEntry(id: number, options: EntryLoadOptions): Promise<void> {
 		const { images, isCancelled } = options;
 		const live = () => !isCancelled?.();
-		const core = await this.entryCore(id, this.imageMode(images));
+		const core = await this.entryCore(id);
 		if (!live()) return;
 		options.onCore?.(core);
 		if (!live()) return;
@@ -1242,16 +1251,15 @@ export class PokedexRepository {
 	// Everything the detail view needs that's already sitting in mem cache by
 	// the time a row is clickable — pokemon + species were fetched for every
 	// row during the table load (a regional form's under the same numeric id
-	// this reads), and the sprite is the same file the table already showed.
+	// this reads). No image, so none can keep the screen from opening.
 	// Resolves near-instantly; see entryExtras for
 	// the actually-slow, never-cached-until-now parts (evolution chain,
 	// official artwork, shiny) that the detail view was previously blocking on
 	// before showing anything at all.
-	private async entryCore(id: number, images: ImageMode): Promise<PokedexEntry> {
+	private async entryCore(id: number): Promise<PokedexEntry> {
 		const pokemon = await this.getOrFetchPokemon(id);
 		const species = await this.getOrFetchSpecies(this.speciesIdFromPokemon(pokemon));
-		const sprite = await images.sprite(id, pokemon.sprites);
-		const entry = toEntry(pokemon, species, null, { sprite, artwork: null, shiny: null, shinyArtwork: null });
+		const entry = toEntry(pokemon, species, null, { artwork: null, shiny: null, shinyArtwork: null });
 		return { ...entry, flavorTexts: await this.flavorTextsFor(pokemon, species, entry.flavorTexts) };
 	}
 
@@ -1261,10 +1269,10 @@ export class PokedexRepository {
 		// Non-fatal: the detail view still renders without it.
 		const evolutionChain = await this.scopedEvolutionChain(id, pokemon, species).catch(() => null);
 
-		// Optional, each caught independently — a dropped connection on just
+		// Each caught independently (ImageMode) — a dropped connection on just
 		// the shiny sprite, say, shouldn't take the artwork (or the rest of
 		// the already-rendered core view) down with it. All null when stored.
-		const { artwork, shiny, shinyArtwork } = await images.optional(id, pokemon.sprites, largeImageSuffixes(render));
+		const { artwork, shiny, shinyArtwork } = await images(id, pokemon.sprites, largeImageSuffixes(render));
 		return { artworkDataUri: artwork, shinyDataUri: shiny, shinyArtworkDataUri: shinyArtwork, evolutionChain };
 	}
 
@@ -1329,8 +1337,9 @@ export class PokedexRepository {
 
 	// Sprite + types for evolution-chain partners shown alongside the
 	// currently viewed entry (see EvolutionTree/EvolutionChain). Every chain
-	// member was already fetched for the table load that got the user here,
-	// so this usually resolves from mem cache; a chain spanning outside the
+	// member's record was already fetched for the table load that got the user
+	// here, so its types usually resolve from mem cache, while its sprite may
+	// need the store or a download; a chain spanning outside the
 	// currently-browsed generation range is the one case that's a real
 	// network fetch — but even then it's one fetch per partner id, not a
 	// separate one for sprite vs types, since both come off the same
@@ -1341,15 +1350,15 @@ export class PokedexRepository {
 	// whole species record just to throw away everything but that would be
 	// wasted work. Each id resolves independently to a null sprite / empty
 	// types on failure rather than rejecting the whole set — a dropped
-	// connection on one partner shouldn't blank out the others. A partner's
-	// sprite is optional (ImageMode), so one whose sprite alone fails keeps
-	// its types; only a failed pokemon read empties it.
+	// connection on one partner shouldn't blank out the others. One whose
+	// sprite alone fails keeps its types (ImageMode); only a failed pokemon
+	// read empties it.
 	private async entryChainMembers(ids: number[], images: ImageMode): Promise<Record<number, ChainMember>> {
 		const pairs = await Promise.all(
 			ids.map(async (id): Promise<readonly [number, ChainMember]> => {
 				try {
 					const pokemon = await this.getOrFetchPokemon(id);
-					const { sprite } = await images.optional(id, pokemon.sprites, ["sprite"]);
+					const { sprite } = await images(id, pokemon.sprites, ["sprite"]);
 					return [id, toChainMember(pokemon, sprite)];
 				} catch {
 					return [id, { sprite: null, typesAllGens: { current: [], past: [] } }];

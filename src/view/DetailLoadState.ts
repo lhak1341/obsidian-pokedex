@@ -3,7 +3,7 @@ import type { EntryExtras, PokedexRepository } from "../data/PokedexRepository";
 import type { ChainMember, MoveDetail, PokedexEntry } from "../data/types";
 
 // Owns the fetch/retry lifecycle for a single detail-screen entry: the
-// pokemon/species/sprite core, move details, evolution-chain sprites, and
+// pokemon/species core, move details, evolution-chain sprites, and
 // error state. Presentation concerns (e.g. showing a Notice) are the
 // caller's job — this class only tracks state and talks to
 // PokedexRepository (see PokedexLoadState, the same pattern for the browse
@@ -122,7 +122,7 @@ export class DetailLoadState {
 		let extrasStale = stale;
 		try {
 			// The order lives in the repository's detail-open plan (loadEntry),
-			// the same one cacheRange prefetches. Pokemon/species/sprite are
+			// the same one cacheRange prefetches. Pokemon/species are
 			// already mem-cached from the table load that got the user to this
 			// row (a regional form's under the same numeric id), so the core resolves almost instantly and renders before the
 			// genuinely slow parts.

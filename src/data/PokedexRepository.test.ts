@@ -29,8 +29,8 @@ async function extrasOf(repository: PokedexRepository, id: number, render: Portr
 	return extras;
 }
 
-// The core the Entry load hands its caller first (pokemon, species, sprite,
-// a regional form's own text). The load is cancelled once it lands, so it
+// The core the Entry load hands its caller first (pokemon, species, a
+// regional form's own text). The load is cancelled once it lands, so it
 // asks for no move pool and no extras.
 async function coreOf(repository: PokedexRepository, id: number): Promise<PokedexEntry> {
 	let core: PokedexEntry | undefined;
@@ -50,6 +50,11 @@ async function chainMembersOf(repository: PokedexRepository, id: number): Promis
 	await repository.loadEntryExtras(id, "official-artwork", { images: "hold", onChainMembers: (answer) => (members = answer) });
 	if (!members) throw new Error("loadEntryExtras never handed over chain members");
 	return members;
+}
+
+// Each id's sprite as a screen drawing it asks for it.
+function spritesOf(repository: PokedexRepository, ids: number[]): Promise<string[]> {
+	return Promise.all(ids.map((id) => repository.getSprite(id)));
 }
 
 // Fails every image whose source URL matches, at the client: every fake
@@ -76,17 +81,25 @@ describe("PokedexRepository", () => {
 
 		expect(client.fetchPokemon).toHaveBeenCalledTimes(1);
 		expect(client.fetchSpecies).toHaveBeenCalledTimes(1);
-		expect(client.fetchImageBinary).toHaveBeenCalledTimes(1);
+	});
+
+	it("a table load downloads no image", async () => {
+		const { client, cache, repository } = makeRepository();
+
+		await repository.getTableRows({ start: 1, end: 3 });
+
+		expect(client.fetchImageBinary).not.toHaveBeenCalled();
+		expect(await cache.listFilesIn("images")).toEqual([]);
 	});
 
 	it("serves a cached image's stored bytes as a blob URL, and writes a fetched image's bytes", async () => {
 		const { client, cache, objectUrls, repository } = makeRepository();
 		await cache.writeBinary("images/1-sprite.png", new Uint8Array([1, 2, 3, 4]).buffer);
 
-		const { rows } = await repository.getTableRows({ start: 1, end: 2 });
+		const urls = await spritesOf(repository, [1, 2]);
 
 		// FakePokeApiClient's image is 4 zero bytes; id 1's sprite never hits it.
-		const [stored, fetched] = rows.map((r) => objectUrls.live.get(r.spriteDataUri ?? ""));
+		const [stored, fetched] = urls.map((url) => objectUrls.live.get(url));
 		expect(await blobBytes(stored)).toEqual(new Uint8Array([1, 2, 3, 4]));
 		expect(await blobBytes(fetched)).toEqual(new Uint8Array(4));
 		expect(stored?.type).toBe("image/png");
@@ -502,14 +515,6 @@ describe("PokedexRepository", () => {
 		expect(await cache.readJson("pokemon/rattata-alola.json")).toBeNull();
 	});
 
-	// A copy of Alolan Rattata with its own sprite URL, so failing it fails
-	// the form's core alone and leaves base Rattata's row untouched.
-	const ALOLAN_SPRITE_URL = "https://example.test/sprites/10091.png";
-	function giveAlolanRattataItsOwnSprite(client: FakePokeApiClient): void {
-		const alolan = client.pokemonById.get(10091)!;
-		client.pokemonById.set(10091, { ...alolan, sprites: { ...alolan.sprites, front_default: ALOLAN_SPRITE_URL } });
-	}
-
 	// A client every request of which rejects: only the store can answer.
 	function offlineClient(): FakePokeApiClient {
 		const offline = new FakePokeApiClient();
@@ -524,8 +529,7 @@ describe("PokedexRepository", () => {
 	it("cacheRange reports a regional form whose core failed, and the status leaves its base id uncached", async () => {
 		const { client, cache, repository } = makeRepository();
 		await setUpRattataWithAlolanForm(client, cache);
-		giveAlolanRattataItsOwnSprite(client);
-		failImagesWhere(client, (url) => url === ALOLAN_SPRITE_URL);
+		client.failIds.add(10091);
 		const gen = { id: 1, name: "Test Gen 1", start: 19, end: 19 };
 
 		const result = await repository.cacheRange(gen, "official-artwork");
@@ -539,7 +543,6 @@ describe("PokedexRepository", () => {
 	it("cacheRange counts a stored regional form toward its base dex range, and the form opens offline", async () => {
 		const { client, cache, repository } = makeRepository();
 		await setUpRattataWithAlolanForm(client, cache);
-		giveAlolanRattataItsOwnSprite(client);
 		const gen = { id: 1, name: "Test Gen 1", start: 19, end: 19 };
 
 		const result = await repository.cacheRange(gen, "official-artwork");
@@ -548,13 +551,13 @@ describe("PokedexRepository", () => {
 		expect(await repository.getCacheStatus(gen, "official-artwork")).toEqual({ cached: 1, total: 1 });
 		const fresh = new PokedexRepository(offlineClient(), cache, { objectUrls: new RecordingObjectUrls() });
 		await expect(fresh.loadEntry(10091, { images: "hold", render: () => "official-artwork" })).resolves.toBeUndefined();
+		expect(fresh.imagePathOf(await fresh.getSprite(10091))).toBe("images/10091-sprite.png");
 	});
 
 	it("getCacheStatus counts a regional form in its base dex range only, never in its own generation's", async () => {
 		const { client, cache, repository } = makeRepository();
 		await setUpRattataWithAlolanForm(client, cache);
-		giveAlolanRattataItsOwnSprite(client);
-		failImagesWhere(client, (url) => url === ALOLAN_SPRITE_URL);
+		client.failIds.add(10091);
 		await repository.cacheRange({ id: 1, name: "Test Gen 1", start: 19, end: 19 }, "official-artwork");
 
 		// Gen 7's range never reaches dex #19, so its failed Alolan form costs
@@ -590,7 +593,9 @@ describe("PokedexRepository", () => {
 		await setUpRattataWithAlolanForm(client, cache);
 		await repository.getTableRows({ start: 19, end: 19 });
 		await extrasOf(repository, 10091, "official-artwork");
+		await repository.getSprite(10091);
 		expect(await cache.readJson("pokemon/10091.json")).not.toBeNull();
+		expect(await cache.exists("images/10091-sprite.png")).toBe(true);
 		// A store written before regional forms took one key still holds the
 		// name-keyed copies; clearRange removes those too.
 		await cache.writeJson("pokemon/rattata-alola.json", {});
@@ -616,6 +621,7 @@ describe("PokedexRepository", () => {
 		await setUpRattataWithAlolanForm(client, cache);
 		await repository.getTableRows({ start: 19, end: 19 });
 		await extrasOf(repository, 10091, "official-artwork");
+		await repository.getSprite(10091);
 
 		// Alolan Rattata's base dex number (#19) sits in Gen 1's range, but its
 		// own generationId is 7 — clearing "Gen 1" (id: 1) must not evict a
@@ -674,9 +680,10 @@ describe("PokedexRepository", () => {
 
 	it("clearRange leaves no image behind after every image-writing fetch path has run", async () => {
 		const { cache, repository } = makeRepository();
-		// Table load writes the sprite; the extras stage writes artwork, shiny and
+		// Drawing the sprite writes it; the extras stage writes artwork, shiny and
 		// shiny-artwork. Together they cover all four suffixes for id 1.
 		await repository.getTableRows({ start: 1, end: 1 });
+		await repository.getSprite(1);
 		await extrasOf(repository, 1, "official-artwork");
 		expect((await cache.listFilesIn("images")).length).toBe(4);
 
@@ -816,7 +823,7 @@ describe("PokedexRepository", () => {
 
 	it("the Entry load's core resolves the fast fields without touching evolution chain or artwork/shiny", async () => {
 		const { client, repository } = makeRepository();
-		// Table load already cached pokemon/species/sprite for this id — the
+		// Table load already cached pokemon/species for this id — the
 		// same state the detail view finds them in when a row is clicked.
 		await repository.getTableRows({ start: 1, end: 1 });
 		client.fetchEvolutionChain.mockClear();
@@ -825,7 +832,6 @@ describe("PokedexRepository", () => {
 		const core = await coreOf(repository, 1);
 
 		expect(core.name).toBe("bulbasaur");
-		expect(core.spriteDataUri).not.toBeNull();
 		expect(core.evolutionChain).toBeNull();
 		// evolutionStages is a static lookup (EVOLUTION_STAGES), not a fetch —
 		// see data/evolutionStages.json.
@@ -834,6 +840,7 @@ describe("PokedexRepository", () => {
 		expect(core.shinyDataUri).toBeNull();
 		expect(core.shinyArtworkDataUri).toBeNull();
 		expect(client.fetchEvolutionChain).not.toHaveBeenCalled();
+		expect(client.fetchImageBinary).not.toHaveBeenCalled();
 	});
 
 	it("the extras stage resolves evolution chain, artwork, shiny, and shiny artwork", async () => {
@@ -878,8 +885,8 @@ describe("PokedexRepository", () => {
 
 	it("the extras stage keeps a chain member's types when only its sprite fails", async () => {
 		const { client, repository } = makeRepository();
-		// The viewed id's own sprite is already resident, as after its core.
-		await coreOf(repository, 1);
+		// The viewed id's own sprite is already resident, as once it is drawn.
+		await repository.getSprite(1);
 		failImagesWhere(client, (url) => url === bulbasaur.sprites.front_default);
 
 		const visuals = await chainMembersOf(repository, 1);
@@ -1331,19 +1338,19 @@ describe("PokedexRepository image memory", () => {
 	it("never evicts a sprite to make room", async () => {
 		const { client, objectUrls, repository } = makeRepository(300);
 		client.imageSize = 100;
-		const { rows } = await repository.getTableRows({ start: 1, end: 5 });
+		const sprites = await spritesOf(repository, [1, 2, 3, 4, 5]);
 
 		for (const id of [2, 3, 4]) await extrasOf(repository, id, "official-artwork");
 
-		for (const row of rows) expect(objectUrls.live.has(row.spriteDataUri ?? "")).toBe(true);
+		for (const url of sprites) expect(objectUrls.live.has(url)).toBe(true);
 	});
 
-	// A clear forgets a path but revokes nothing (ADR-0028): a row, the hover
-	// preview or an open detail screen may still show the URL, and a revoked URL
+	// A clear forgets a path but revokes nothing (ADR-0028): a drawn sprite, the
+	// hover preview or an open detail screen may still show the URL, and a revoked URL
 	// never loads in a new <img>, which a windowed layout makes on every scroll.
 	it("clearAll revokes no URL it handed out, and the next read makes a new one", async () => {
 		const { client, objectUrls, repository } = makeRepository();
-		const { rows } = await repository.getTableRows({ start: 1, end: 3 });
+		const sprites = await spritesOf(repository, [1, 2, 3]);
 		await extrasOf(repository, 2, "official-artwork");
 		const handedOut = [...objectUrls.live.keys()];
 		expect(handedOut).toHaveLength(6);
@@ -1353,28 +1360,27 @@ describe("PokedexRepository image memory", () => {
 
 		for (const url of handedOut) expect(objectUrls.live.has(url)).toBe(true);
 		expect(objectUrls.revoke).not.toHaveBeenCalled();
-		const { rows: again } = await repository.getTableRows({ start: 1, end: 3 });
+		const again = await spritesOf(repository, [1, 2, 3]);
 		expect(client.fetchImageBinary).toHaveBeenCalled();
-		for (const [i, row] of again.entries()) {
-			expect(row.spriteDataUri).not.toBe(rows[i]?.spriteDataUri);
-			expect(repository.imagePathOf(row.spriteDataUri ?? "")).toBe(`images/${row.id}-sprite.png`);
+		for (const [i, url] of again.entries()) {
+			expect(url).not.toBe(sprites[i]);
+			expect(repository.imagePathOf(url)).toBe(`images/${i + 1}-sprite.png`);
 		}
 	});
 
 	it("clearRange revokes no URL of the ids it clears, and forgets their paths", async () => {
 		const { objectUrls, repository } = makeRepository();
-		const { rows } = await repository.getTableRows({ start: 1, end: 2 });
+		const [one, cleared] = await spritesOf(repository, [1, 2]);
 		const two = extrasUrls(await extrasOf(repository, 2, "official-artwork"));
-		const [one, cleared] = rows;
 
 		await repository.clearRange({ id: 1, name: "Test Gen", start: 2, end: 2 });
 
 		expect(objectUrls.revoke).not.toHaveBeenCalled();
-		for (const url of [cleared?.spriteDataUri, ...two]) {
-			expect(objectUrls.live.has(url ?? "")).toBe(true);
-			expect(repository.imagePathOf(url ?? "")).toBeNull();
+		for (const url of [cleared, ...two]) {
+			expect(objectUrls.live.has(url)).toBe(true);
+			expect(repository.imagePathOf(url)).toBeNull();
 		}
-		expect(repository.imagePathOf(one?.spriteDataUri ?? "")).toBe("images/1-sprite.png");
+		expect(repository.imagePathOf(one)).toBe("images/1-sprite.png");
 	});
 
 	it("still revokes a cleared budgeted image once the budget needs its room", async () => {
@@ -1393,10 +1399,10 @@ describe("PokedexRepository image memory", () => {
 
 	it("dispose revokes every URL it handed out, sprites and cleared ones included", async () => {
 		const { objectUrls, repository } = makeRepository();
-		await repository.getTableRows({ start: 1, end: 3 });
+		await spritesOf(repository, [1, 2, 3]);
 		await extrasOf(repository, 2, "official-artwork");
 		await repository.clearRange({ id: 1, name: "Test Gen", start: 2, end: 2 });
-		await repository.getTableRows({ start: 2, end: 2 });
+		await repository.getSprite(2);
 		expect(objectUrls.live.size).toBe(7);
 
 		repository.dispose();
@@ -1460,7 +1466,7 @@ describe("PokedexRepository image memory", () => {
 		for (const url of megaUrls(detail)) expect(objectUrls.live.has(url)).toBe(true);
 	});
 
-	it("cacheRange stores a generation's artwork and shiny images without holding them, so it leaves the open detail's URLs live", async () => {
+	it("cacheRange stores a generation's images without holding them, so it leaves the open detail's URLs live", async () => {
 		const { client, cache, objectUrls, repository } = makeRepository(300);
 		client.imageSize = 100;
 		const open = extrasUrls(await extrasOf(repository, 10, "official-artwork"));
@@ -1468,10 +1474,10 @@ describe("PokedexRepository image memory", () => {
 		await repository.cacheRange({ id: 1, name: "Test Gen", start: 1, end: 3 }, "official-artwork");
 
 		for (const url of open) expect(objectUrls.live.has(url)).toBe(true);
-		// Only the three table sprites were turned into URLs.
-		expect(objectUrls.create).toHaveBeenCalledTimes(open.length + 3);
+		// No URL was made for the generation, sprites included.
+		expect(objectUrls.create).toHaveBeenCalledTimes(open.length);
 		for (const id of [1, 2, 3]) {
-			for (const suffix of ["artwork", "shiny", "shiny-artwork"]) {
+			for (const suffix of ["sprite", "artwork", "shiny", "shiny-artwork"]) {
 				expect(await cache.exists(`images/${id}-${suffix}.png`)).toBe(true);
 			}
 		}
@@ -1540,7 +1546,7 @@ describe("PokedexRepository image memory", () => {
 
 		const result = await repository.cacheRange(gen, "official-artwork");
 
-		// The Entry load resolves (a large image is optional), but the status
+		// The Entry load resolves (no image rejects it), but the status
 		// reads the id as uncached, so the Notice must count it too.
 		expect(result.uncachedIds).toEqual([2]);
 		expect(await repository.getCacheStatus(gen, "official-artwork")).toEqual({ cached: 0, total: 1 });
@@ -1578,14 +1584,54 @@ describe("PokedexRepository image memory", () => {
 		expect(client.fetchImageBinary).not.toHaveBeenCalled();
 	});
 
-	// The core sprite is required whichever way the Entry load treats images:
-	// a held load rejects, so a stored one must not report success.
-	it("an Entry load rejects when the core sprite fails, with images stored as with images held", async () => {
+	// A detail screen opens on its data; the portrait asks for the sprite itself
+	// (getSprite), so a held load downloads only what its later stages need.
+	it("an Entry load hands over its core and resolves when every image fails", async () => {
 		const { client, repository } = makeRepository();
-		failImagesWhere(client, (url) => url === bulbasaur.sprites.front_default);
+		client.failImage = true;
 
-		await expect(repository.loadEntry(2, { images: "store", render: () => "official-artwork" })).rejects.toThrow();
-		await expect(repository.loadEntry(3, { images: "hold", render: () => "official-artwork" })).rejects.toThrow();
+		for (const images of ["hold", "store"] as const) {
+			const cores: number[] = [];
+			await repository.loadEntry(2, { images, render: () => "official-artwork", onCore: (core) => cores.push(core.id) });
+			expect(cores, images).toEqual([2]);
+		}
+	});
+
+	it("cacheRange leaves out a sprite that failed, and neither its ids nor the status count it uncached", async () => {
+		const { client, cache, repository } = makeRepository();
+		failImagesWhere(client, (url) => url === bulbasaur.sprites.front_default);
+		const gen = { id: 1, name: "Test Gen", start: 1, end: 3 };
+
+		const result = await repository.cacheRange(gen, "official-artwork");
+
+		expect(result.rows.map((r) => r.id)).toEqual([1, 2, 3]);
+		expect(result.uncachedIds).toEqual([]);
+		// The fake's ids share species 1, so only id 1 can count (src/data/CLAUDE.md).
+		expect(await repository.getCacheStatus({ ...gen, end: 1 }, "official-artwork")).toEqual({ cached: 1, total: 1 });
+		expect((await cache.listFilesIn("images")).filter((path) => path.endsWith("-sprite.png"))).toEqual([]);
+	});
+
+	// Ids 1-3 are one evolution line, so each Entry load's chain stage wants all
+	// three sprites at once, and stored images share no download in flight
+	// (ADR-0029). Id 7 is in no chain here: only its own row stores its sprite.
+	it("cacheRange stores every row's sprite, downloading each once", async () => {
+		const { client, cache, repository } = makeRepository();
+		// The first sprite is slow, so a relative's chain stage that didn't wait
+		// for it would want it while it is still downloading.
+		const fetchImage = client.fetchImageBinary.getMockImplementation()!;
+		let slow = true;
+		client.fetchImageBinary.mockImplementation(async (url) => {
+			const wait = slow && url === bulbasaur.sprites.front_default ? 50 : 0;
+			if (wait) slow = false;
+			await new Promise((resolve) => setTimeout(resolve, wait));
+			return fetchImage(url);
+		});
+
+		await repository.cacheRange({ id: 1, name: "Test Gen", start: 1, end: 7 }, "official-artwork");
+
+		for (const id of [1, 2, 3, 4, 5, 6, 7]) expect(await cache.exists(`images/${id}-sprite.png`)).toBe(true);
+		const downloads = client.fetchImageBinary.mock.calls.filter(([url]) => url === bulbasaur.sprites.front_default);
+		expect(downloads).toHaveLength(7);
 	});
 
 	it("an Entry load with images stored skips a failed large image and stores the rest", async () => {
@@ -1617,7 +1663,7 @@ describe("PokedexRepository image memory", () => {
 describe("sprites by id", () => {
 	const spriteUrl = bulbasaur.sprites.front_default;
 
-	it("fetches a sprite by its Pokémon's id and keeps it under the table's image key", async () => {
+	it("fetches a sprite by its Pokémon's id and keeps it under that id's image key", async () => {
 		const { cache, client, repository } = makeRepository();
 
 		const url = await repository.getSprite(10091);
@@ -1641,13 +1687,13 @@ describe("sprites by id", () => {
 		expect(client.fetchPokemon).not.toHaveBeenCalled();
 	});
 
-	it("hands over a sprite already in memory at once, the row's own included", async () => {
+	it("hands over a sprite already in memory at once", async () => {
 		const { repository } = makeRepository();
 		expect(repository.heldSprite(2)).toBeNull();
-		const { rows } = await repository.getTableRows({ start: 2, end: 2 });
+		const url = await repository.getSprite(2);
 
-		expect(repository.heldSprite(2)).toBe(rows[0].spriteDataUri);
-		expect(await repository.getSprite(2)).toBe(rows[0].spriteDataUri);
+		expect(repository.heldSprite(2)).toBe(url);
+		expect(await repository.getSprite(2)).toBe(url);
 	});
 
 	it("rejects a sprite that can't load, and tries again on the next ask", async () => {

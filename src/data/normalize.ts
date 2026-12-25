@@ -1175,7 +1175,6 @@ export function toMegaFormDetail(
 export function toTableRow(
 	pokemon: StoredPokemon,
 	species: RawSpecies,
-	spriteDataUri: string | null,
 ): PokedexTableRow {
 	const formSuffix = resolveRegionalFormSuffix(pokemon, species);
 	const form = formSuffix ? REGIONAL_FORMS[formSuffix] : undefined;
@@ -1207,7 +1206,6 @@ export function toTableRow(
 		// Static lookup keyed by pokemon.name, not a fetch — see
 		// ENCOUNTER_LOCATIONS in constants.ts.
 		encounterLocationsAllGens: ENCOUNTER_LOCATIONS[pokemon.name] ?? [],
-		spriteDataUri,
 		height: pokemon.height,
 		weight: pokemon.weight,
 		catchRate: species.capture_rate,
@@ -1230,10 +1228,10 @@ export function toEntry(
 	pokemon: StoredPokemon,
 	species: RawSpecies,
 	evolutionChain: EvolutionNode | null,
-	images: ImageBundle,
+	images: Omit<ImageBundle, "sprite">,
 ): PokedexEntry {
 	return {
-		...toTableRow(pokemon, species, images.sprite),
+		...toTableRow(pokemon, species),
 		artworkDataUri: images.artwork,
 		shinyDataUri: images.shiny,
 		shinyArtworkDataUri: images.shinyArtwork,

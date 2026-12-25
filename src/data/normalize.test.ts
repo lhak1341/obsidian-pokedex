@@ -1002,7 +1002,7 @@ describe("describeEvolutionRequirement", () => {
 
 describe("toTableRow", () => {
 	it("produces a lightweight row with abilities for filtering and species-level fields", () => {
-		const row = toTableRow(pokemon, species, null);
+		const row = toTableRow(pokemon, species);
 		expect(row.id).toBe(1);
 		expect(row.dexNumber).toBe(1);
 		expect(row.formLabel).toBeNull();
@@ -1027,7 +1027,7 @@ describe("toTableRow", () => {
 	});
 
 	it("leaves evolutionChainId null when the species' chain URL has no id", () => {
-		const row = toTableRow(pokemon, { ...species, evolution_chain: { url: "" } }, null);
+		const row = toTableRow(pokemon, { ...species, evolution_chain: { url: "" } });
 		expect(row.evolutionChainId).toBeNull();
 	});
 
@@ -1036,13 +1036,13 @@ describe("toTableRow", () => {
 		// scripts/generate-encounters.ts) — a name it was never generated for
 		// (v1 scope: regional forms, or simply a typo) must render as "not
 		// found in the wild", not crash on an undefined lookup.
-		const row = toTableRow({ ...pokemon, name: "not-a-real-species-name" }, species, null);
+		const row = toTableRow({ ...pokemon, name: "not-a-real-species-name" }, species);
 		expect(row.encounterLocationsAllGens).toEqual([]);
 	});
 
 	it("reads isBaby straight off species.is_baby", () => {
 		const babySpecies: RawSpecies = { ...species, is_baby: true };
-		expect(toTableRow(pokemon, babySpecies, null).isBaby).toBe(true);
+		expect(toTableRow(pokemon, babySpecies).isBaby).toBe(true);
 	});
 
 	it("derives canMegaEvolve/canGigantamax from species.varieties", () => {
@@ -1058,13 +1058,13 @@ describe("toTableRow", () => {
 			],
 		};
 		const megaGmaxPokemon: StoredPokemon = { ...pokemon, name: "venusaur" };
-		const row = toTableRow(megaGmaxPokemon, megaGmaxSpecies, null);
+		const row = toTableRow(megaGmaxPokemon, megaGmaxSpecies);
 		expect(row.canMegaEvolve).toBe(true);
 		expect(row.canGigantamax).toBe(true);
 	});
 
 	it("dedupes level-up move names across version groups", () => {
-		const row = toTableRow(pokemon, species, null);
+		const row = toTableRow(pokemon, species);
 		expect(row.levelUpMoveNames).toEqual(["tackle", "vine-whip"]);
 	});
 
@@ -1081,7 +1081,7 @@ describe("toTableRow", () => {
 			],
 		} as unknown as RawSpecies;
 		const alolanRattataPokemon = { ...pokemon, id: 10091, name: "rattata-alola" };
-		const row = toTableRow(alolanRattataPokemon, alolanRattataSpecies, null);
+		const row = toTableRow(alolanRattataPokemon, alolanRattataSpecies);
 		expect(row.id).toBe(10091);
 		expect(row.dexNumber).toBe(19);
 		expect(row.formLabel).toBe("Alolan");
@@ -1091,7 +1091,7 @@ describe("toTableRow", () => {
 });
 
 describe("toEntry", () => {
-	const noImages = { sprite: null, artwork: null, shiny: null, shinyArtwork: null };
+	const noImages = { artwork: null, shiny: null, shinyArtwork: null };
 
 	it("merges pokemon, species, and evolution chain into one record", () => {
 		const node = normalizeEvolutionChain(chain.chain);
@@ -1613,14 +1613,14 @@ describe("EVOLUTION_STAGE_OVERRIDES wiring", () => {
 		// Farfetch'd is dex #83; the species-wide table says it evolves (the
 		// family includes Sirfetch'd), the override says THIS row cannot.
 		const farfetchd = { ...pokemon, id: 83, name: "farfetchd" };
-		const row = toTableRow(farfetchd, { ...species, id: 83, name: "farfetchd" }, null);
+		const row = toTableRow(farfetchd, { ...species, id: 83, name: "farfetchd" });
 		expect(row.isFinalStage).toBe(true);
 		expect(row.evolutionStages).toBe(0);
 	});
 
 	it("still reads the species-wide table for a form with no override", () => {
 		const galar = { ...pokemon, id: 10163, name: "farfetchd-galar" };
-		const row = toTableRow(galar, { ...species, id: 83, name: "farfetchd" }, null);
+		const row = toTableRow(galar, { ...species, id: 83, name: "farfetchd" });
 		expect(row.isFinalStage).toBe(false);
 		expect(row.evolutionStages).toBe(1);
 	});

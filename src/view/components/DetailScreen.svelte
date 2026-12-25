@@ -5,7 +5,7 @@
 	import { getAdjacentDexEntries } from "../../utils/dexNav";
 	import { nextEvolutionLevels } from "../../data/normalize";
 	import type { PokedexRepository } from "../../data/PokedexRepository";
-	import type { MoveDetail, PokedexTableRow, ViewSettings } from "../../data/types";
+	import type { MoveDetail, PokedexTableRow, PortraitImageSource, ViewSettings } from "../../data/types";
 	import AbilitiesPanel from "./AbilitiesPanel.svelte";
 	import EvChips from "./EvChips.svelte";
 	import FavoriteToggle from "./FavoriteToggle.svelte";
@@ -185,6 +185,25 @@
 		new Notice(`Pokedex: couldn't load the ${label} form.`);
 	}
 
+	// The entry's own sprite, which its load doesn't fetch: asked for by id when
+	// the screen opens (askForSprite, in startLoad), the way Sprite.svelte asks.
+	// It is the portrait in the sprite style, before the large image lands, and
+	// when there is none. One already in memory is there in the first frame.
+	// Null while it loads and when it failed, which nothing reports or
+	// remembers: the next load asks again, and the evolution chain, which asks
+	// for its members' sprites after this, can still bring it.
+	let loadedSprite = $state.raw<{ id: number; url: string } | null>(null);
+	const spriteDataUri = $derived(repository.heldSprite(id) ?? (loadedSprite?.id === id ? loadedSprite.url : null) ?? entryLoad.chainMembers[id]?.sprite ?? null);
+	function askForSprite(currentId: number) {
+		if (repository.heldSprite(currentId)) return;
+		repository.getSprite(currentId).then(
+			(url) => {
+				if (id === currentId) loadedSprite = { id: currentId, url };
+			},
+			() => undefined,
+		);
+	}
+
 	// Image resolution (base/Mega/Gigantamax, shiny toggle) and the
 	// shiny-crop scale correction (see imageBounds.ts) live in PortraitPanel
 	// now (architecture review candidate 1). portraitUri is derived here
@@ -196,10 +215,12 @@
 	// entry, but types, stats, abilities and the accent read Mega ?? entry,
 	// since a Gigantamax form carries only a portrait (GigantamaxFormDetail).
 	// Merging them would read fields a Gigantamax form lacks.
-	const portraitUri = $derived.by(() => {
-		const source = activeMegaData ?? activeGigantamaxData ?? entryLoad.entry;
-		return source ? resolvePortrait(source, spriteStyle, showShiny) : null;
+	const portraitSource = $derived.by((): PortraitImageSource | null => {
+		const form = activeMegaData ?? activeGigantamaxData;
+		if (form) return form;
+		return entryLoad.entry && { ...entryLoad.entry, spriteDataUri };
 	});
+	const portraitUri = $derived(portraitSource && resolvePortrait(portraitSource, spriteStyle, showShiny));
 	let portraitScale = $state(1);
 	// A touch held on the portrait (#31; PortraitPanel runs the hold): below
 	// a 760px leaf the identity overlay fades with the toggles.
@@ -266,6 +287,7 @@
 		artPreview = false;
 		varietyToggle.resetSelection();
 		mirrorVariety();
+		askForSprite(currentId);
 		// Untracked: startLoad runs inside the id effect, and a render switch
 		// is the effect below (new images, not a whole new load).
 		const render = untrack(() => portraitRender);
@@ -397,7 +419,7 @@
 				<div class="hero" class:art-preview={artPreview}>
 					<PortraitPanel
 						{entry}
-						portraitSource={activeMegaData ?? activeGigantamaxData ?? entry}
+						{portraitSource}
 						{portraitUri}
 						{spriteStyle}
 						{showShiny}

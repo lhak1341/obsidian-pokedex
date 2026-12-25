@@ -9,3 +9,5 @@ The two differences are deliberate. The stored write checks `exists` rather than
 **Rejected:** one shared lookup for held and stored images; and the narrow fix, a per-path in-flight map for `storeImage` (a map, and its clear in `clearAll`, to save about 10 KB once per generation).
 
 **Reopen when** stored writes start duplicating large images (a store path shared across ids beyond chain sprites), or a Cache action's duplicate downloads are measured to matter.
+
+**Note (2026-12-25, #97):** the table load no longer fetches sprites, so it no longer puts every in-range sprite in memory before the Entry loads. `cacheRange` now stores its rows' sprites in a pass of their own first (`storeSprites`), which keeps the reasoning above true: a chain stage finds every in-range sprite that loaded in the store (one that failed is tried again by each relative's chain stage). Without that pass, relatives loaded side by side would each download the whole line's sprites. Pinned by "cacheRange stores every row's sprite, downloading each once" in `PokedexRepository.test.ts`.

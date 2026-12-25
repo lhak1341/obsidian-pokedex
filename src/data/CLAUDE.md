@@ -33,7 +33,8 @@ The store is per device, in IndexedDB, never in the vault (ADR-0011), behind the
 
 - Stores hold bytes; the repository's `ImageMemory` makes the blob URLs that the `*DataUri` fields carry. Large images sit in an LRU (`IMAGE_MEMORY_BUDGET_BYTES`) and are revoked on eviction, so nothing keeps a detail's URLs across calls: `VarietyToggleState` re-asks on every select, and `mega-forms/`/`gigantamax-forms/` store an image-free `VarietyFormSource` (ADR-0002). Sprites stay resident, because a revoked URL never loads in a new `<img>`, and so do held item images (`getItemImage`, `items/{name}.png`, under 1 MB for all 388).
 - A cache clear only forgets a path and never revokes (ADR-0028).
-- A new image-bearing stage takes the run's `ImageMode` and asks it for `sprite` or `optional`, never branching on `images` itself. `storeImage` stays its own write (ADR-0029).
+- No row or entry carries its Pokémon's sprite, and no load may wait for one: whatever draws it asks by id (`heldSprite`, then `getSprite`), and `cacheRange` stores its rows' sprites itself (`storeSprites`, before the Entry loads: ADR-0029's note).
+- A new image-bearing stage takes the run's `ImageMode` and loads through it, never branching on `images` itself. `storeImage` stays its own write (ADR-0029).
 - Artwork or HOME is the `render` argument of every call that loads or counts the large portrait, never held on the repository (why: `getMegaForm`'s comment).
 - A budget test's budget must fit every image its assertion needs live at once: one `loadEntryExtras` or form load is 3 budgeted images in parallel.
 

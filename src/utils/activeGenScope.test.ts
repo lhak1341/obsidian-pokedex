@@ -23,7 +23,7 @@ const heldItemsAt = (heldItemsAllGens: PokedexTableRow["heldItemsAllGens"], acti
 // A row as the repository builds it, from what PokeAPI serves for this pokemon
 // (past-stats-2026-12.json) on top of the bulbasaur fixture's other fields.
 const realRow = (name: Exclude<keyof typeof pastStats, "alakazam-mega">) =>
-	toTableRow(toStoredPokemon({ ...bulbasaur, ...pastStats[name] }), bulbasaurSpecies, null);
+	toTableRow(toStoredPokemon({ ...bulbasaur, ...pastStats[name] }), bulbasaurSpecies);
 
 describe("scopeToActiveGen: base stats and EV yield", () => {
 	const at = (name: Parameters<typeof realRow>[0], activeGen: number) => scopeToActiveGen(realRow(name), activeGen);
@@ -66,7 +66,7 @@ describe("scopeToActiveGen: base stats and EV yield", () => {
 		// PokeAPI's errors (the next test).
 		const raw = pastStats.duskull;
 		const wasZero = { ...raw.past_stats[0], stats: [{ ...raw.stats[4], effort: 0 }] };
-		const row = toTableRow(toStoredPokemon({ ...bulbasaur, ...raw, past_stats: [wasZero] }), bulbasaurSpecies, null);
+		const row = toTableRow(toStoredPokemon({ ...bulbasaur, ...raw, past_stats: [wasZero] }), bulbasaurSpecies);
 		expect(scopeToActiveGen(row, 3).evYield).toEqual([]);
 		expect(scopeToActiveGen(row, 4).evYield).toEqual([{ stat: "specialDefense", amount: 1 }]);
 	});
@@ -91,7 +91,7 @@ describe("scopeToActiveGen: base stats and EV yield", () => {
 			stats: [{ base_stat: 20, effort: 0, stat: { name: "defense", url: "" } }],
 		};
 		const row = toTableRow(
-			toStoredPokemon({ ...bulbasaur, ...pastStats.pikachu, past_stats: [gen5, gen3, gen1] }), bulbasaurSpecies, null,
+			toStoredPokemon({ ...bulbasaur, ...pastStats.pikachu, past_stats: [gen5, gen3, gen1] }), bulbasaurSpecies
 		);
 		expect(scopeToActiveGen(row, 3).stats).toMatchObject({ defense: 20, specialDefense: 40 });
 		expect(scopeToActiveGen(row, 4).stats).toMatchObject({ defense: 30, specialDefense: 40 });
@@ -111,7 +111,7 @@ describe("scopeToActiveGen: base stats and EV yield", () => {
 		const yieldedDefense = { ...gen5Entry, stats: gen5Entry.stats.map((s) => (s.stat.name === "defense" ? { ...s, effort: 1 } : s)) };
 		const pikachu = {
 			...toTableRow(
-				toStoredPokemon({ ...bulbasaur, ...pastStats.pikachu, past_stats: [gen1, yieldedDefense] }), bulbasaurSpecies, null,
+				toStoredPokemon({ ...bulbasaur, ...pastStats.pikachu, past_stats: [gen1, yieldedDefense] }), bulbasaurSpecies
 			),
 			name: "pikachu",
 		};
@@ -150,7 +150,7 @@ describe("scopeToActiveGen: base stats and EV yield", () => {
 // A row as the repository builds it, from the typing PokeAPI serves for this
 // pokemon (past-types-2026-12.json) on top of the bulbasaur fixture's other fields.
 const typedRow = (name: Exclude<keyof typeof pastTypes, "gardevoir-mega">) =>
-	toTableRow(toStoredPokemon({ ...bulbasaur, ...pastTypes[name] }), bulbasaurSpecies, null);
+	toTableRow(toStoredPokemon({ ...bulbasaur, ...pastTypes[name] }), bulbasaurSpecies);
 
 describe("scopeToActiveGen: typing", () => {
 	const typesAt = (name: Parameters<typeof typedRow>[0], activeGen: number) => scopeToActiveGen(typedRow(name), activeGen).types;
@@ -171,7 +171,7 @@ describe("scopeToActiveGen: typing", () => {
 	it("takes the earliest entry at or after the Active Gen, whatever order they are served in", () => {
 		const [gen1] = pastTypes.magnemite.past_types;
 		const gen3 = { generation: { name: "generation-iii", url: "https://pokeapi.co/api/v2/generation/3/" }, types: [{ slot: 1, type: { name: "steel", url: "" } }] };
-		const row = toTableRow(toStoredPokemon({ ...bulbasaur, ...pastTypes.magnemite, past_types: [gen3, gen1] }), bulbasaurSpecies, null);
+		const row = toTableRow(toStoredPokemon({ ...bulbasaur, ...pastTypes.magnemite, past_types: [gen3, gen1] }), bulbasaurSpecies);
 		expect(scopeToActiveGen(row, 1).types).toEqual(["electric"]);
 		expect(scopeToActiveGen(row, 2).types).toEqual(["steel"]);
 	});
@@ -191,7 +191,7 @@ describe("scopeToActiveGen: typing", () => {
 	// Active Gen row's types; the evolution card draws its Chain member's.
 	it("gives the badges, the Type filter and the evolution card one typing", () => {
 		const pokemon = toStoredPokemon({ ...bulbasaur, ...pastTypes.togetic });
-		const row = toTableRow(pokemon, bulbasaurSpecies, null);
+		const row = toTableRow(pokemon, bulbasaurSpecies);
 		const members = { [row.id]: toChainMember(pokemon, null) };
 		for (const [gen, typing] of [[5, ["normal", "flying"]], [6, ["fairy", "flying"]]] as const) {
 			const [scoped] = scopeRowsToActiveGen([row], gen);
@@ -208,7 +208,7 @@ describe("scopeToActiveGen: typing", () => {
 // pokemon (past-abilities-2026-12.json) on top of the bulbasaur fixture's other fields.
 type AbilityFixture = Exclude<keyof typeof pastAbilities, "gengar-mega">;
 const abilityPokemon = (name: AbilityFixture) => toStoredPokemon({ ...bulbasaur, ...pastAbilities[name] });
-const abilityRow = (name: AbilityFixture) => toTableRow(abilityPokemon(name), bulbasaurSpecies, null);
+const abilityRow = (name: AbilityFixture) => toTableRow(abilityPokemon(name), bulbasaurSpecies);
 
 describe("scopeToActiveGen: abilities", () => {
 	const abilitiesAt = (name: AbilityFixture, activeGen: number) =>
@@ -249,7 +249,7 @@ describe("scopeToActiveGen: abilities", () => {
 			abilities: [...gen4.abilities, { is_hidden: false, slot: 2, ability: { name: "sturdy", url: "" } }],
 		};
 		const row = toTableRow(
-			toStoredPokemon({ ...bulbasaur, ...raw, past_abilities: [gen4WithSlot2, gen3] }), bulbasaurSpecies, null,
+			toStoredPokemon({ ...bulbasaur, ...raw, past_abilities: [gen4WithSlot2, gen3] }), bulbasaurSpecies
 		);
 		expect(scopeToActiveGen(row, 3).abilities.map((a) => a.name)).toEqual(["cute-charm"]);
 		expect(scopeToActiveGen(row, 4).abilities.map((a) => a.name)).toEqual(["cute-charm", "sturdy"]);
@@ -264,7 +264,7 @@ describe("scopeToActiveGen: abilities", () => {
 		const secondSlot = { ...raw.past_abilities[0], abilities: [{ ...raw.past_abilities[0].abilities[0], slot: 2 }] };
 		const row = toTableRow(
 			toStoredPokemon({ ...bulbasaur, ...raw, abilities: [...raw.abilities, { ...raw.abilities[0], slot: 2 }], past_abilities: [secondSlot] }),
-			bulbasaurSpecies, null,
+			bulbasaurSpecies
 		);
 		expect(scopeToActiveGen(row, 7).abilities).toEqual([{ name: "cursed-body", isHidden: false }]);
 		expect(scopeToActiveGen(row, 6).abilities).toEqual([
@@ -275,7 +275,7 @@ describe("scopeToActiveGen: abilities", () => {
 	// The Abilities panel draws the scoped entry's abilities; the Ability
 	// filter, its list and the Quirks read the scoped row's.
 	it("gives the Abilities panel, the Ability filter, its list and the Compound Eyes quirk one set of abilities", () => {
-		const noImages = { sprite: null, artwork: null, shiny: null, shinyArtwork: null };
+		const noImages = { artwork: null, shiny: null, shinyArtwork: null };
 		const entry = toEntry(abilityPokemon("dustox"), bulbasaurSpecies, null, noImages);
 		const row = abilityRow("dustox");
 		const compoundEyes = QUIRKS.find((q) => q.key === "compound-eyes");

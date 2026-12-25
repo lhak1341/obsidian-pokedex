@@ -14,3 +14,5 @@ An architecture review (2026-12-10, candidate 3) found that a cache clear broke 
 **Reopen when** a forgotten URL's memory matters (repeated clears measured to grow memory beyond a few MB on a phone), or open leaves start reloading their rows after a clear anyway, which would let a clear revoke once the reload has replaced every row's URL.
 
 **Note (2026-12-25, #95):** Card view's `contentBounds` no longer keys by URL after a clear: `Sprite.svelte` keys it by the sprite's cache path, taken from the Pokémon's id.
+
+**Note (2026-12-25, #97):** table rows no longer hold a sprite URL, so a reload replaces none. `Sprite.svelte` and the detail portrait ask by id and keep the URL while they are drawn, which is what a revoke would still break.

@@ -507,7 +507,6 @@ export interface PokedexTableRow {
 		method: "trade" | "gift" | "egg" | null;
 		tradeFor: string | null;
 	}[];
-	spriteDataUri: string | null;
 	height: number;
 	weight: number;
 	catchRate: number;
@@ -545,7 +544,8 @@ export interface PokedexTableRow {
 	evolutionChainId: number | null;
 }
 
-// Full record shown in the detail screen.
+// Full record shown in the detail screen. Its large images only: the sprite is
+// asked for by id (PokedexRepository.getSprite), as a row's is.
 export interface PokedexEntry extends PokedexTableRow {
 	artworkDataUri: string | null;
 	shinyDataUri: string | null;
@@ -603,10 +603,10 @@ export interface GigantamaxFormSummary {
 	label: string;
 }
 
-// The four image fields PokedexEntry and MegaFormDetail both carry, named so
-// utils/portrait.ts's resolvePortrait can treat either shape interchangeably
-// (DetailScreen.svelte passes whichever is currently active — base species
-// or a selected Mega form — as this type).
+// The four images a portrait is chosen from, named so utils/portrait.ts's
+// resolvePortrait can treat an entry and a Mega/Gigantamax form alike.
+// MegaFormDetail carries all four; DetailScreen.svelte adds the sprite it asked
+// for to a PokedexEntry, which carries the other three.
 export interface PortraitImageSource {
 	spriteDataUri: string | null;
 	artworkDataUri: string | null;
@@ -624,8 +624,8 @@ export type GigantamaxFormDetail = PortraitImageSource;
 // deliberately NOT extending PokedexEntry: a Mega form has no breeding data,
 // no wild held items, no independent movepool/evolution/flavor text of its
 // own (it's a battle-only transform of the base species, not a distinct
-// dex entry), so there's nothing to inherit. Same four image fields as
-// PokedexEntry — see PortraitImageSource — so DetailScreen's portrait/
+// dex entry), so there's nothing to inherit. Its four images are a
+// PortraitImageSource, so DetailScreen's portrait/
 // shiny-toggle derivation (resolvePortrait) can treat either shape
 // interchangeably.
 export interface MegaFormDetail extends PortraitImageSource {

@@ -83,6 +83,21 @@ async function setUpRattataWithAlolanForm(client: FakePokeApiClient, cache: Memo
 	await cache.writeJson("pokemon/19.json", toStoredPokemon({ ...bulbasaur, id: 19, name: "rattata", species: { name: "rattata", url: "" } }));
 }
 
+describe("PokedexLoadState with every sprite failing", () => {
+	it("load() loads every row, regional forms included, and counts nothing missing", async () => {
+		const { client, cache, loadState, updates } = makeLoadState({ start: 19, end: 20 });
+		await setUpRattataWithAlolanForm(client, cache);
+		client.failImage = true;
+
+		expect(await loadState.load()).toBeNull();
+
+		expect(loadState.rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([19, 20, 10091]);
+		expect(loadState.failedIds).toEqual([]);
+		expect(loadState.droppedForms).toEqual([]);
+		expect(updates[updates.length - 1].missing).toBe(0);
+	});
+});
+
 describe("PokedexLoadState dropped forms", () => {
 	it("load() counts a dropped form as missing, keeping failedIds base-only", async () => {
 		const { client, cache, loadState, updates } = makeLoadState({ start: 19, end: 19 });
