@@ -47,7 +47,7 @@ Obsidian mobile gets the same Pokedex, laid out for a narrow screen: Card view a
 
 ## Disclosures
 
-- **Network use**: this plugin fetches Pokemon data, sprites, and artwork from `pokeapi.co` (a free, public, third-party API) on demand. No other network requests are made.
+- **Network use**: this plugin fetches Pokemon data from `pokeapi.co` (a free, public, third-party API) on demand, and sprites, artwork, and item images from `raw.githubusercontent.com`, where PokeAPI hosts them. No other network requests are made.
 - **Caching**: fetched JSON and images are cached in a per-device IndexedDB database so repeat browsing doesn't re-fetch from PokeAPI. The cache is never written to your vault and does not sync between devices. Versions before 0.2.0 cached to a `cache` folder inside the plugin's folder; it is deleted once on first start after updating.
 - **Your vault**: the plugin writes only Team notes, when you create or edit a team: one Markdown note per team, in the folder set in settings (`Pokédex teams` by default). Renaming or deleting a team renames or deletes its note.
 - **No telemetry**: this plugin does not collect or transmit any usage analytics.

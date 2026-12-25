@@ -16,8 +16,8 @@ describe("getAdjacentDexEntries", () => {
 
 	it("returns both neighbors for a middle entry", () => {
 		expect(getAdjacentDexEntries(rows, 5)).toEqual({
-			prev: { id: 4, dexNumber: 4, name: "charmander", formLabel: null, spriteDataUri: null },
-			next: { id: 6, dexNumber: 6, name: "charizard", formLabel: null, spriteDataUri: null },
+			prev: { id: 4, dexNumber: 4, name: "charmander", formLabel: null },
+			next: { id: 6, dexNumber: 6, name: "charizard", formLabel: null },
 		});
 	});
 
@@ -35,7 +35,6 @@ describe("getAdjacentDexEntries", () => {
 			dexNumber: 19,
 			name: "rattata",
 			formLabel: null,
-			spriteDataUri: null,
 		});
 	});
 
@@ -62,7 +61,6 @@ describe("getAdjacentDexEntries", () => {
 			dexNumber: 59,
 			name: "arcanine",
 			formLabel: "Hisuian",
-			spriteDataUri: null,
 		});
 	});
 
@@ -72,7 +70,6 @@ describe("getAdjacentDexEntries", () => {
 			dexNumber: 725,
 			name: "rowlet",
 			formLabel: null,
-			spriteDataUri: null,
 		});
 	});
 
@@ -82,7 +79,6 @@ describe("getAdjacentDexEntries", () => {
 			dexNumber: 59,
 			name: "arcanine",
 			formLabel: null,
-			spriteDataUri: null,
 		});
 	});
 });

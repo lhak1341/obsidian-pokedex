@@ -24,6 +24,7 @@
 	import QuickSearch from "./QuickSearch.svelte";
 	import GenderRing from "./GenderRing.svelte";
 	import Ring from "./Ring.svelte";
+	import Sprite from "./Sprite.svelte";
 	import RegionalFormNav from "./RegionalFormNav.svelte";
 	import StatBars from "./StatBars.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
@@ -345,9 +346,7 @@
 						{@const prev = adjacent.prev}
 						<button type="button" class="dex-nav-button dex-nav-prev" onclick={() => onSelect(prev.id)}>
 							<Icon name="chevron-left" size={14} strokeWidth={2.5} />
-							{#if prev.spriteDataUri}
-								<img src={prev.spriteDataUri} alt="" class="dex-nav-sprite" />
-							{/if}
+							<Sprite id={prev.id} />
 							<span class="dex-nav-label"><span class="dex-nav-num">#{formatDexNumber(prev.dexNumber)}</span> <span class="dex-nav-name">{formatPokemonDisplayName(prev)}</span></span>
 						</button>
 					{/if}
@@ -362,9 +361,7 @@
 						{@const next = adjacent.next}
 						<button type="button" class="dex-nav-button dex-nav-next" onclick={() => onSelect(next.id)}>
 							<span class="dex-nav-label"><span class="dex-nav-num">#{formatDexNumber(next.dexNumber)}</span> <span class="dex-nav-name">{formatPokemonDisplayName(next)}</span></span>
-							{#if next.spriteDataUri}
-								<img src={next.spriteDataUri} alt="" class="dex-nav-sprite" />
-							{/if}
+							<Sprite id={next.id} />
 							<Icon name="chevron-right" size={14} strokeWidth={2.5} />
 						</button>
 					{/if}
@@ -704,6 +701,7 @@
 		color: var(--lk-border);
 	}
 	.dex-nav-button {
+		--pkdx-sprite-size: 36px;
 		display: flex;
 		align-items: center;
 		gap: 6px;
@@ -723,14 +721,6 @@
 	.dex-nav-button:hover {
 		color: var(--lk-text);
 		background: var(--lk-surface-hover);
-	}
-	.dex-nav-sprite {
-		width: 36px;
-		height: 36px;
-		object-fit: contain;
-		image-rendering: pixelated;
-		flex-shrink: 0;
-		display: block;
 	}
 	.dex-nav-label {
 		/* min-width:0 lets this shrink with an ellipsis as a last resort in a
@@ -793,12 +783,9 @@
 			column-gap: 4px;
 		}
 		.dex-nav-button {
+			--pkdx-sprite-size: 28px;
 			gap: 4px;
 			padding: 4px;
-		}
-		.dex-nav-sprite {
-			width: 28px;
-			height: 28px;
 		}
 		/* Number over name: a 390px phone leaves each side ~150px, and
 		"#740 Crabominable" on one line needs ~120px of text beside the

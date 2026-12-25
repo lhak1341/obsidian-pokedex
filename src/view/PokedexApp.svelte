@@ -20,6 +20,7 @@
 	import { emptyLoadSnapshot, type LoadOutcome, type LoadSnapshot, PokedexLoadState } from "./PokedexLoadState";
 	import BrowseScreen from "./components/BrowseScreen.svelte";
 	import { SCROLLER_CONTEXT, type ScrollerGetter } from "./viewportWatch";
+	import { provideSpriteSource } from "./spriteSource";
 	import Icon from "./components/Icon.svelte";
 
 	let {
@@ -43,6 +44,7 @@
 		onNavigate: (record: NavRecord) => void;
 	} = $props();
 	setContext(LEAF_COMMANDS_CONTEXT, untrack(() => commands));
+	provideSpriteSource(untrack(() => repository));
 
 	// A settings change reaches the mounted app through applySettings, called
 	// by PokedexView.refresh: nothing remounts, so filters, sort, scroll and the

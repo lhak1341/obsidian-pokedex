@@ -65,13 +65,13 @@ import type {
 // cacheRange's extras phase, getMoveDetailsForMoves) — the real PokeAPI-
 // friendly cap is enforced at the HTTP call site itself (see PokeApiClient's
 // NETWORK_CONCURRENCY), this just bounds how many callers pile up waiting on
-// that semaphore at once.
+// its queues at once.
 const FETCH_CONCURRENCY = 10;
 
 // Outer dispatch concurrency for getRowsForIds, run over every id regardless
 // of cache hit or miss — safe to fan out this wide even though some of those
 // ids will turn out to be cache misses, since a miss blocks on
-// PokeApiClient's own network semaphore rather than consuming this loop's
+// PokeApiClient's own request queues rather than consuming this loop's
 // concurrency, and a hit resolves near-instantly (pure local file I/O) and
 // frees its slot immediately.
 const DISK_READ_CONCURRENCY = 50;
@@ -237,7 +237,8 @@ export class PokedexRepository {
 	// Same dedup, separate map: getOrFetchImage isn't built on getOrFetch (see
 	// its own comment), so it needs its own in-flight tracking keyed by
 	// relPath instead of cachePath.
-	private imageInFlight = new Map<string, Promise<string>>();
+	// `url` answers null until the store has missed and the download is asked for.
+	private imageInFlight = new Map<string, { load: Promise<string>; url: () => string | null }>();
 	// The two ImageModes: held images are blob URLs through ImageMemory
 	// (getOrFetchImage), stored ones bytes written with no URL (storeImage).
 	private readonly heldImages: ImageMode = {
@@ -435,14 +436,37 @@ export class PokedexRepository {
 		);
 	}
 
-	// Sprites stay resident (see ImageMemory): table rows, the hover preview
-	// and dex nav keep a sprite's URL for the whole view mount. The other
+	// Sprites stay resident (see ImageMemory): table rows keep a sprite's URL
+	// for the whole view mount, and Sprite.svelte for as long as it is drawn. The other
 	// suffixes are only held by the detail screen showing them, and go in the
 	// byte-bounded LRU. A clear forgets a path without revoking its URL
 	// (ADR-0028), so a view still showing it keeps loading it.
 	private async getOrFetchImage(url: string | null, key: number | string, suffix: ImageSuffix): Promise<string | null> {
 		if (!url) return null;
-		return this.holdImage(url, imagePath(key, suffix), suffix !== "sprite");
+		return this.holdImage(() => url, imagePath(key, suffix), suffix !== "sprite");
+	}
+
+	// A Pokémon's sprite by its PokeAPI id (a regional form's own included), for
+	// whatever draws it (Sprite.svelte): the same key and the same held URL as
+	// the row's. The Pokémon's record is read only when the store lacks the
+	// image. Rejects when the sprite can't load or PokeAPI has none; nothing
+	// remembers the failure, so the next ask tries again.
+	getSprite(id: number): Promise<string> {
+		return this.holdImage(
+			async () => {
+				const url = (await this.getOrFetchPokemon(id)).sprites.front_default;
+				if (!url) throw new Error(`PokeAPI has no sprite for pokemon ${id}`);
+				return url;
+			},
+			imagePath(id, "sprite"),
+			false,
+		);
+	}
+
+	// The sprite's URL when memory already holds it, else null: synchronous, so
+	// a sprite seen before is drawn in the frame its row is.
+	heldSprite(id: number): string | null {
+		return this.imageMemCache.get(imagePath(id, "sprite")) ?? null;
 	}
 
 	// A held item's image (CONTEXT.md "Team member"), by its PokeAPI item
@@ -452,27 +476,35 @@ export class PokedexRepository {
 	// (388 measured 2026-12-15). Rejects when it can't load (offline on a cold
 	// cache); nothing remembers the failure, so the next ask tries again.
 	getItemImage(name: string): Promise<string> {
-		return this.holdImage(`${ITEM_IMAGE_BASE}${name}.png`, itemImagePath(name), false);
+		return this.holdImage(() => `${ITEM_IMAGE_BASE}${name}.png`, itemImagePath(name), false);
 	}
 
 	// The held ImageMode's one image: memory, then the store, then the
-	// network, written through to both.
-	private async holdImage(url: string, relPath: string, budgeted: boolean): Promise<string> {
+	// network, written through to both. `url` is asked for only at the last step.
+	private async holdImage(url: () => string | Promise<string>, relPath: string, budgeted: boolean): Promise<string> {
 		const mem = this.imageMemCache.get(relPath);
 		if (mem) return mem;
 		const pending = this.imageInFlight.get(relPath);
-		if (pending) return pending;
+		if (pending) {
+			// Asked for again (a row scrolled back to): ahead of what was asked
+			// for since.
+			const waiting = pending.url();
+			if (waiting) this.client.renewImageRequest(waiting);
+			return pending.load;
+		}
 
+		let source: string | null = null;
 		const load = (async (): Promise<string> => {
 			const cached = await this.cache.readBinary(relPath);
 			if (cached) return this.imageMemCache.put(relPath, cached, budgeted);
-			const buffer = await this.client.fetchImageBinary(url);
+			source = await url();
+			const buffer = await this.client.fetchImageBinary(source);
 			await this.cache.writeBinary(relPath, buffer);
 			// Made from the buffer in hand, not re-read from the store.
 			return this.imageMemCache.put(relPath, buffer, budgeted);
 		})();
 
-		this.imageInFlight.set(relPath, load);
+		this.imageInFlight.set(relPath, { load, url: () => source });
 		try {
 			return await load;
 		} finally {
@@ -1099,7 +1131,7 @@ export class PokedexRepository {
 		// PokeApiClient enforces the real PokeAPI-friendly concurrency cap at
 		// the actual HTTP call site (see NETWORK_CONCURRENCY) — a cache hit
 		// resolves near-instantly and frees its slot, a cache miss blocks on
-		// the client's own semaphore rather than this loop's concurrency.
+		// the client's own queues rather than this loop's concurrency.
 		await mapWithConcurrency(ids, DISK_READ_CONCURRENCY, fetchRow, handleResult, isCancelled);
 
 		// dexNumber first (so a regional-form row sits next to its base

@@ -1,26 +1,42 @@
 // Caps how many `fn` calls run at once *globally*, independent of how many
 // separate callers are dispatching work — unlike mapWithConcurrency's limit,
 // which only bounds one particular array-processing call, a single Semaphore
-// instance shared across every call site (e.g. PokeApiClient's live HTTP
-// calls) enforces its cap no matter how many concurrent id-fetch loops are
+// instance shared across every call site (e.g. PokeApiClient's live JSON
+// requests) enforces its cap no matter how many concurrent id-fetch loops are
 // feeding it at once.
+//
+// `next` is which waiting call a freed slot goes to: the one that has waited
+// longest, or the newest, for work whose latest ask matters most (the sprites
+// of the rows on screen, over the ones scrolled past).
 export class Semaphore {
-	private queue: (() => void)[] = [];
+	private queue: { start: () => void; key?: string }[] = [];
 	private active = 0;
 
-	constructor(private limit: number) {}
+	constructor(
+		private limit: number,
+		private next: "oldest" | "newest",
+	) {}
 
-	async run<T>(fn: () => Promise<T>): Promise<T> {
+	// `key` names the call for `renew`.
+	async run<T>(fn: () => Promise<T>, key?: string): Promise<T> {
 		if (this.active >= this.limit) {
-			await new Promise<void>((resolve) => this.queue.push(resolve));
+			await new Promise<void>((start) => this.queue.push({ start, key }));
 		}
 		this.active++;
 		try {
 			return await fn();
 		} finally {
 			this.active--;
-			this.queue.shift()?.();
+			(this.next === "newest" ? this.queue.pop() : this.queue.shift())?.start();
 		}
+	}
+
+	// Makes a call still waiting under `key` the newest one, as if it had just
+	// been asked for. Does nothing once the call has started.
+	renew(key: string): void {
+		const waiting = this.queue.filter((call) => call.key === key);
+		if (waiting.length === 0) return;
+		this.queue = [...this.queue.filter((call) => call.key !== key), ...waiting];
 	}
 }
 

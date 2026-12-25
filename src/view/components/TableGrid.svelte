@@ -18,6 +18,7 @@
 	import FavoriteMark from "./FavoriteMark.svelte";
 	import InfoPopoverBox from "./InfoPopoverBox.svelte";
 	import Icon from "./Icon.svelte";
+	import Sprite from "./Sprite.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
 
 	// The table (CONTEXT.md, "Table window"): the browse screen's rows drawn as
@@ -338,11 +339,7 @@ accessibility tree. -->
 					>
 						<!-- A row without a sprite keeps the sprite's box, so every row
 						is one height (the Table window's spacers count on it). -->
-						{#if row.spriteDataUri}
-							<img src={row.spriteDataUri} alt={formatPokemonDisplayName(row)} class="sprite-thumb" />
-						{:else}
-							<span class="sprite-thumb"></span>
-						{/if}
+						<Sprite id={row.id} alt={formatPokemonDisplayName(row)} />
 					</td>
 					<td class="name-cell pin pin-name">
 						{#if narrow}
@@ -400,16 +397,12 @@ accessibility tree. -->
 	</table>
 </div>
 
-{#if hoveredSpriteId !== null && previewPos}
-	{@const hoveredRow = rows.find((r) => r.id === hoveredSpriteId)}
-	{#if hoveredRow?.spriteDataUri}
-		<img
-			src={hoveredRow.spriteDataUri}
-			alt=""
-			class="sprite-preview"
-			style="top: {previewPos.top}px; left: {previewPos.left}px;"
-		/>
-	{/if}
+<!-- Only while its row is listed: a search can take the row away under the
+pointer. -->
+{#if hoveredSpriteId !== null && previewPos && rows.some((r) => r.id === hoveredSpriteId)}
+	<div class="sprite-preview" style="top: {previewPos.top}px; left: {previewPos.left}px;">
+		<Sprite id={hoveredSpriteId} />
+	</div>
 {/if}
 
 <InfoPopoverBox popover={typePopover}>
@@ -471,7 +464,7 @@ accessibility tree. -->
 	tbody tr.family-only {
 		color: var(--lk-text-faint);
 	}
-	tbody tr.family-only img {
+	tbody tr.family-only .sprite-cell :global(img) {
 		opacity: 0.5;
 	}
 	tbody tr:not(.gap):hover {
@@ -537,17 +530,11 @@ accessibility tree. -->
 	.type-tooltip-text {
 		text-transform: capitalize;
 	}
-	.sprite-thumb {
-		display: inline-block;
-		width: 32px;
-		height: 32px;
-		image-rendering: pixelated;
+	.sprite-cell {
+		--pkdx-sprite-size: 32px;
 	}
 	.sprite-preview {
 		/* 2x the sprite's native 96x96 resolution, not 200% of the 32px thumb.
-		!important: Obsidian's own `body:not(.zoom-off) .view-content img {
-		max-width: 100% }` (its click-to-zoom feature) outranks a plain
-		two-class selector on specificity (0,2,2 vs 0,2,0).
 		position: absolute, relative to BrowseScreen's root (not the immediate
 		.sprite-cell, and NOT position: fixed) — two separate bugs ruled
 		that out: (1) .table-wrap has `overflow: auto`, which clips any
@@ -560,20 +547,27 @@ accessibility tree. -->
 		(by however tall the tab bar is). Absolute positioning against a
 		container we control (BrowseScreen's root, read at hover time —
 		see showPreview) sidesteps both. */
-		width: 192px;
-		height: 192px;
-		max-width: none !important;
-		max-height: none !important;
+		--pkdx-sprite-size: 192px;
+		display: flex;
+		width: var(--pkdx-sprite-size);
+		height: var(--pkdx-sprite-size);
 		position: absolute;
 		z-index: 50;
 		transform: translateY(-50%);
-		image-rendering: pixelated;
+		pointer-events: none;
+	}
+	/* The frame is the image's, so a sprite that hasn't loaded shows no empty
+	box. !important: Obsidian's own `body:not(.zoom-off) .view-content img {
+	max-width: 100% }` (its click-to-zoom feature) outranks this rule on
+	specificity (0,2,2 vs 0,2,1). */
+	.sprite-preview :global(img) {
+		max-width: none !important;
+		max-height: none !important;
 		background: var(--lk-surface);
 		border: 1px solid var(--lk-border);
 		border-radius: var(--lk-radius-m);
 		box-shadow: var(--lk-shadow-s);
 		padding: 6px;
-		pointer-events: none;
 	}
 	table.compact td, table.compact th {
 		padding: 2px 6px;
@@ -657,8 +651,7 @@ accessibility tree. -->
 	table.narrow .type-icon-target + .type-icon-target {
 		margin-left: 3px;
 	}
-	table.compact .sprite-thumb {
-		width: 24px;
-		height: 24px;
+	table.compact .sprite-cell {
+		--pkdx-sprite-size: 24px;
 	}
 </style>

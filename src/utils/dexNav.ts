@@ -16,7 +16,6 @@ export interface DexNavEntry {
 	dexNumber: number;
 	name: string;
 	formLabel: string | null;
-	spriteDataUri: string | null;
 }
 
 function toNavEntry(row: PokedexTableRow): DexNavEntry {
@@ -25,7 +24,6 @@ function toNavEntry(row: PokedexTableRow): DexNavEntry {
 		dexNumber: row.dexNumber,
 		name: row.name,
 		formLabel: row.formLabel,
-		spriteDataUri: row.spriteDataUri,
 	};
 }
 

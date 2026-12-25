@@ -108,6 +108,12 @@ One of the eight groups the browse screen's FilterBar draws as a rail segment (o
 
 The two checkbox groups in FilterBar. Each option is one entry in `src/utils/quirksAndTraits.ts` (`QUIRKS`, `TRAITS`) carrying its key, label, icon and `matches(row)` predicate, so an option cannot exist without its predicate. `filterPokemon` only decides how a selection combines: **Quirks** are OR'd (a personal shortlist that can overlap on one Pokemon: "pickup OR holds an item"), **Traits** are AND'd (independent yes/no properties of the Pokemon: "Baby AND Fossil"). Each takes an Active Gen row, so `held-item` sees only the Active Gen's items.
 
+## Data pack
+
+The versioned, prebuilt Pokémon data the plugin ships: everything it shows that comes from PokeAPI, except images. It holds finished data, ready to show, with values that changed kept for every generation. Tables kept by hand (move roles, defence abilities) are not part of it. It travels inside the plugin and has no version of its own: the plugin version is the pack version, and a new pack means a new plugin release. Its label is the date of the PokeAPI data it was built from. Once it ships, "cache" means only images stored on a device: no setting downloads them ahead of time, and they are cleared all together, not by generation.
+
+Decided, not built yet (wayfinder map #80): until it lands, data is fetched from PokeAPI and cached per device, as Entry load describes.
+
 ## Entry load
 
 What opening one Pokemon's detail screen loads, in order: the core (pokemon, species, sprite, a regional form's own text), then the move pool and the extras side by side (large images in the chosen render, the evolution chain with its variety ids), then the chain members' pokemon and sprites. Defined once, as `PokedexRepository.loadEntry` (its comment holds the rules), and run two ways that differ only in the images: a detail open holds them as blob URLs, and the settings "Cache" action (`cacheRange`) writes their bytes to the store. So a cached generation opens every detail screen with no network (ADR-0010 addendum). `cacheRange` also stores each species' Mega and Gigantamax forms, so the Variety toggle works offline too; they are not part of the Entry load, and nor are ability and held-item descriptions, which load on hover. A Sprite style switch re-runs only the extras stage, `loadEntryExtras`.

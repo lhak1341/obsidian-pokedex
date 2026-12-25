@@ -32,7 +32,7 @@ interface Held {
 // (`budgeted: false`) is never evicted to make room. Revoking happens in two
 // places only, making room and dispose (ADR-0028): a revoked URL never loads
 // again in a new <img> (probed in Obsidian), and a long-lived view keeps the
-// URLs it was handed (table rows, the hover preview, dex nav, an open detail
+// URLs it was handed (table rows, a drawn Sprite.svelte, an open detail
 // screen whose panels remount). So a cache clear only forgets a path: the next
 // read makes a new URL, while the old one keeps loading and keeps its place
 // in the LRU, revoked by a later budget squeeze if budgeted, else at dispose.

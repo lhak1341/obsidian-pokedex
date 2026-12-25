@@ -1612,6 +1612,73 @@ describe("PokedexRepository image memory", () => {
 	});
 });
 
+// A sprite by Pokémon id (#94): what the shared sprite component asks for
+// when it is drawn, apart from the row.
+describe("sprites by id", () => {
+	const spriteUrl = bulbasaur.sprites.front_default;
+
+	it("fetches a sprite by its Pokémon's id and keeps it under the table's image key", async () => {
+		const { cache, client, repository } = makeRepository();
+
+		const url = await repository.getSprite(10091);
+
+		expect(client.fetchPokemon).toHaveBeenCalledWith(10091);
+		expect(client.fetchImageBinary).toHaveBeenCalledWith(spriteUrl);
+		expect(await cache.exists("images/10091-sprite.png")).toBe(true);
+		expect(repository.imagePathOf(url)).toBe("images/10091-sprite.png");
+	});
+
+	it("reads a stored sprite with no request, not even for the Pokémon's record", async () => {
+		const { cache, client } = makeRepository();
+		await cache.writeBinary("images/25-sprite.png", new Uint8Array([7, 8]).buffer);
+		const objectUrls = new RecordingObjectUrls();
+		const fresh = new PokedexRepository(client, cache, { objectUrls });
+
+		const url = await fresh.getSprite(25);
+
+		expect(await blobBytes(objectUrls.live.get(url))).toEqual(new Uint8Array([7, 8]));
+		expect(client.fetchImageBinary).not.toHaveBeenCalled();
+		expect(client.fetchPokemon).not.toHaveBeenCalled();
+	});
+
+	it("hands over a sprite already in memory at once, the row's own included", async () => {
+		const { repository } = makeRepository();
+		expect(repository.heldSprite(2)).toBeNull();
+		const { rows } = await repository.getTableRows({ start: 2, end: 2 });
+
+		expect(repository.heldSprite(2)).toBe(rows[0].spriteDataUri);
+		expect(await repository.getSprite(2)).toBe(rows[0].spriteDataUri);
+	});
+
+	it("rejects a sprite that can't load, and tries again on the next ask", async () => {
+		const { client, repository } = makeRepository();
+		client.failImage = true;
+		await expect(repository.getSprite(2)).rejects.toThrow("fake failure fetching image");
+
+		client.failImage = false;
+		expect(repository.imagePathOf(await repository.getSprite(2))).toBe("images/2-sprite.png");
+	});
+
+	it("never evicts a sprite asked for by id to make room", async () => {
+		const { client, objectUrls, repository } = makeRepository(300);
+		client.imageSize = 100;
+		const url = await repository.getSprite(9);
+
+		for (const id of [2, 3, 4]) await extrasOf(repository, id, "official-artwork");
+
+		expect(objectUrls.live.has(url)).toBe(true);
+		expect(repository.heldSprite(9)).toBe(url);
+	});
+
+	it("rejects for a Pokémon PokeAPI has no sprite of", async () => {
+		const { client, repository } = makeRepository();
+		client.pokemonById.set(10091, { ...bulbasaur, id: 10091, sprites: { ...bulbasaur.sprites, front_default: null } });
+
+		await expect(repository.getSprite(10091)).rejects.toThrow("no sprite");
+		expect(client.fetchImageBinary).not.toHaveBeenCalled();
+	});
+});
+
 // A held item's image (#68): one per item name, shared by every member and
 // species, so it is held like a sprite and only the global clear removes it.
 describe("item images", () => {
