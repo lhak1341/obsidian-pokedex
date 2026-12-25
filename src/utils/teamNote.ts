@@ -126,9 +126,9 @@ function readName(raw: unknown): string | null {
 // An ability, item or move as the PokeAPI name it means, written the way
 // the game prints it ("Thunder Punch", "King's Shield") or as PokeAPI names
 // it: PokeAPI names have no spaces and no punctuation but hyphens, and one
-// with either never loads, and is never found in a learnset or ability list.
+// with either is found by no lookup, nor in a learnset or ability list.
 // Names PokeAPI spells differently (Vise Grip is vice-grip) still miss here:
-// a move or ability is matched by its names table (isMove, teamAnalysis).
+// a move or ability is matched against the Data pack's (isMove, teamAnalysis).
 function readSlug(raw: unknown): string | null {
 	const name = readName(raw);
 	const slug = name === null ? "" : writtenSlug(name);
@@ -420,7 +420,7 @@ function withMoves(entry: unknown, moves: unknown[]): Record<string, unknown> {
 }
 
 // Whether an entry as written is `move` (a PokeAPI name, or a move as read):
-// both sides compared by their match in the move names table, so "Thunder
+// both sides compared by the real move they match (moveKey), so "Thunder
 // Bolt" is `thunderbolt`; an entry matching no move compares by its slug as
 // read (trimmed, any case, spaces as hyphens), so an unknown one can still be
 // replaced or removed.

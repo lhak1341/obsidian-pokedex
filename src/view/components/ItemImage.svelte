@@ -12,7 +12,7 @@
 	// nothing; `reserve` keeps the empty box so a picker row's name stays in
 	// line with its neighbours'.
 	let { name, size, reserve, load }: {
-		// The PokeAPI item name; only an item the holdable items table knows,
+		// The PokeAPI item name; only a holdable item (data/holdableItems.ts),
 		// since the image URL follows from the name.
 		name: string;
 		size: number;

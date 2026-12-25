@@ -26,7 +26,7 @@ const rows = [charizard, gyarados, steelix, swampert, spiritomb, lucario, bronzo
 const move = (type: string, category: MoveDetail["category"], power: number | null, accuracy: number | null = 100): MoveDetail => ({
 	type, category, power, accuracy, pp: 10, pastValues: [], description: null,
 });
-const MOVES = new Map<string, MoveDetail | null>([
+const MOVES = new Map<string, MoveDetail>([
 	["flamethrower", move("fire", "special", 90)],
 	["air-slash", move("flying", "special", 75, 95)],
 	["earthquake", move("ground", "physical", 100)],
@@ -45,16 +45,17 @@ const MOVES = new Map<string, MoveDetail | null>([
 	["dragon-dance", move("dragon", "status", null)],
 ]);
 
-function analyse(members: Record<string, string[]>, generation: number, from: readonly PokedexTableRow[], enabledGenerations: readonly number[]) {
-	const note = { members: Object.entries(members).map(([name, moves]) => ({ name, moves, ability: null, item: null })), generation, game: null };
-	return analyseTeam(note, teamRoster(note, indexRowsByPokemonName(from)), {
-		enabledGenerations,
-		moveDetails: MOVES,
-		learnsets: new Map(),
-		preEvolutionLearnsets: new Map(),
-	});
+function detailsOf(name: string): MoveDetail {
+	const detail = MOVES.get(name);
+	if (!detail) throw new Error(`no details for ${name}`);
+	return detail;
 }
-const team = (members: Record<string, string[]>, generation = 4) => analyse(members, generation, rows, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+
+function analyse(members: Record<string, string[]>, generation: number, from: readonly PokedexTableRow[]) {
+	const note = { members: Object.entries(members).map(([name, moves]) => ({ name, moves, ability: null, item: null })), generation, game: null };
+	return analyseTeam(note, teamRoster(note, indexRowsByPokemonName(from)), { detailsOf, canLearn: () => true });
+}
+const team = (members: Record<string, string[]>, generation = 4) => analyse(members, generation, rows);
 const read = (members: Record<string, string[]>, generation = 4) => {
 	const view = team(members, generation);
 	if (!view.analysis) throw new Error("the team has no analysis");
@@ -181,7 +182,7 @@ describe("hardToHit", () => {
 });
 
 describe("suggestionPool", () => {
-	it("offers the loaded generations up to the team's, in order", () => {
+	it("offers the rows' generations up to the team's, in order", () => {
 		expect(suggestionPool([dialga, gyarados, steelix, excadrill, charizard], 4, []).generations).toEqual([1, 2, 4]);
 	});
 
@@ -224,7 +225,7 @@ describe("suggestChanges", () => {
 		const mewtwo = pokemon(150, "mewtwo", ["psychic"], stats(106, 110, 90, 154, 90, 130), { rarity: "legendary" });
 		expect(suggest({ charizard: [], gyarados: [] }, 6, [dialga])).toEqual([]);
 		const rare = [...rows, mewtwo];
-		const view = analyse({ mewtwo: [], charizard: [], gyarados: [] }, 4, rare, [1, 2, 3, 4]);
+		const view = analyse({ mewtwo: [], charizard: [], gyarados: [] }, 4, rare);
 		expect(suggestChanges(view.members, view.analysis?.defence ?? [], [dialga], 4, 6).map((s) => s.row.name)).toEqual(["dialga"]);
 	});
 

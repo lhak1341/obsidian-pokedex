@@ -1,7 +1,7 @@
 // The type chart of every generation from PokeAPI's /type records, grouped into
 // eras of consecutive generations whose charts are identical (Gen 1, Gens 2-5,
 // Gens 6-9 as of 2026-12). Shared by the Data pack's builder (pack-builder.ts)
-// and the older generate-type-chart.ts, whose table the plugin still reads.
+// and the older generate-type-chart.ts, whose table goes with #106.
 //
 // Read from PokeAPI's /type/{name}:
 // - `damage_relations` is the current chart. Each `past_damage_relations`

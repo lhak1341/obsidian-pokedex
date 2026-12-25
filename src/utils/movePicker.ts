@@ -12,10 +12,10 @@ import { MOVE_METHOD_TABS, type MoveTab } from "./moveRows";
 
 // `moveIndex` drives the row shading, as in MoveRow. A "method" row heads a
 // section's matches while a tabbed picker searches.
-export type MovePickerMoveRow = { kind: "move"; move: MoveEntry; moveIndex: number; shown: MoveForGame | null; taken: boolean };
+export type MovePickerMoveRow = { kind: "move"; move: MoveEntry; moveIndex: number; shown: MoveForGame; taken: boolean };
 export type MovePickerRow = MovePickerMoveRow | { kind: "method"; key: string; label: string };
 
-// A pre-evolution's learnset, every game the cache keeps (CONTEXT.md
+// A pre-evolution's learnset, every game the pack keeps (CONTEXT.md
 // "Pre-evolution move"), first stage first.
 export interface PreEvolutionLearnset {
 	id: number;
@@ -45,12 +45,10 @@ export interface MovePickerView {
 	// every section's matches.
 	method: string | null;
 	searching: boolean;
-	// The types of the game's loaded moves, in type order, then the chosen
+	// The types of the game's moves, in type order, then the chosen
 	// type when none has it (so the filter never shows a value it doesn't list).
 	typeOptions: string[];
-	// Moves a type filter leaves out only because their details haven't
-	// loaded (or failed): their type isn't known.
-	untyped: number;
+	// The Category column: from the generation moves have one of their own.
 	showCategory: boolean;
 	// The Level column: when a Level-Up row is shown.
 	showLevel: boolean;
@@ -110,7 +108,7 @@ export function resolveMovePicker(
 	game: string,
 	generation: number,
 	choice: MovePickerChoice,
-	details: ReadonlyMap<string, MoveDetail | null>,
+	detailsOf: (move: string) => MoveDetail,
 	taken: readonly string[],
 	preEvolutionLearnsets: readonly PreEvolutionLearnset[] = [],
 ): MovePickerView {
@@ -122,11 +120,8 @@ export function resolveMovePicker(
 	].filter((section) => section.moves.length > 0);
 	const methodTabs: MoveTab[] = sections.map(({ key, label }) => ({ key, label }));
 
-	const shownOf = (move: MoveEntry): MoveForGame | null => {
-		const detail = details.get(move.name);
-		return detail ? resolveMoveForGame(move.name, detail, game) : null;
-	};
-	const shownTypes = new Set(sections.flatMap((s) => s.moves.flatMap((m) => shownOf(m)?.type ?? [])));
+	const shownOf = (move: MoveEntry): MoveForGame => resolveMoveForGame(move.name, detailsOf(move.name), game);
+	const shownTypes = new Set(sections.flatMap((s) => s.moves.map((m) => shownOf(m).type)));
 	const typeOptions: string[] = TYPE_NAMES.filter((t) => shownTypes.has(t));
 	if (choice.type !== null && !typeOptions.includes(choice.type)) typeOptions.push(choice.type);
 
@@ -138,17 +133,14 @@ export function resolveMovePicker(
 
 	const showCategory = generation >= FIRST_CATEGORY_GEN;
 	const columnsWith = (showLevel: boolean) => 5 + Number(showLevel) + Number(showCategory);
-	let untyped = 0;
+	// Numbered across the sections, so the shading runs on.
 	let moveIndex = 0;
 	const groups: MovePickerGroup[] = [];
 	for (const section of shownSections) {
 		const rows = section.moves.flatMap((move): MovePickerMoveRow[] => {
 			if (!squash(move.name).includes(query)) return [];
 			const shown = shownOf(move);
-			if (choice.type !== null && shown?.type !== choice.type) {
-				if (!shown) untyped++;
-				return [];
-			}
+			if (choice.type !== null && shown.type !== choice.type) return [];
 			return [{ kind: "move", move, moveIndex: moveIndex++, shown, taken: taken.includes(move.name) }];
 		});
 		if (rows.length === 0) continue;
@@ -163,7 +155,6 @@ export function resolveMovePicker(
 		method,
 		searching,
 		typeOptions,
-		untyped,
 		showCategory,
 		showLevel,
 		columnCount: columnsWith(showLevel),

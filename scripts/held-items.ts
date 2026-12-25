@@ -1,7 +1,7 @@
 // Every item a Team member can be given to hold, from PokeAPI's item records,
 // with the generation it first exists in and a short effect text. Shared by
 // the Data pack's builder (pack-builder.ts) and the older
-// generate-holdable-items.ts, whose table the plugin still reads.
+// generate-holdable-items.ts, whose table goes with #106.
 //
 // Which items (#55, re-probed 2026-12-15):
 // - By PokeAPI item category, from an allow-list. PokeAPI's `holdable`

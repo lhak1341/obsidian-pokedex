@@ -14,12 +14,13 @@ import {
 	type TypeName,
 	VERSION_TO_GENERATION,
 } from "./constants";
-import { findHoldableItem, hasHeldItems, HOLDABLE_ITEMS, holdableItemsIn } from "./holdableItems";
-import { ABILITY_NAMES, findAbility } from "./abilityNames";
-import { findMove, MOVE_NAMES } from "./moveNames";
+import { bundledPack } from "./bundledPack";
+import { findHoldableItem, hasHeldItems, holdableItem, holdableItems, holdableItemsIn } from "./holdableItems";
+import { abilityName, findAbility } from "./abilityNames";
+import { findMove, moveName } from "./moveNames";
 import { itemKey, SHARED_ABILITY_KEYS } from "./nameKeys";
-import { POKEMON_NAMES } from "./pokemonNames";
-import { TYPE_CHART_ERAS, typeChartEra, typeMultiplier } from "./typeChart";
+import { knownGeneration, knownPokemon } from "./pokemonNames";
+import { typeChartEra, typeChartEras, typeMultiplier } from "./typeChart";
 
 // Offline consistency between the hand-maintained generation-keyed tables in
 // constants.ts (see the "Recipe: adding the next generation" in
@@ -105,18 +106,18 @@ describe("curated tables reference real generations", () => {
 
 describe("type chart eras", () => {
 	it("gives every generation exactly one era, in generation order", () => {
-		expect(TYPE_CHART_ERAS.flatMap((era) => era.generations)).toEqual(GENERATIONS.map((g) => g.id));
+		expect(typeChartEras().flatMap((era) => era.generations)).toEqual(GENERATIONS.map((g) => g.id));
 	});
 
 	// The generator merges consecutive generations with equal charts rather
 	// than assuming the boundaries; this pins what PokeAPI's past entries gave.
 	it("splits into Gen 1, Gens 2-5 and Gens 6 onward", () => {
-		expect(TYPE_CHART_ERAS.map((era) => era.generations[0])).toEqual([1, 2, 6]);
+		expect(typeChartEras().map((era) => era.generations[0])).toEqual([1, 2, 6]);
 	});
 
 	it("lists exactly the types that exist in each era (15, 17, 18)", () => {
-		expect(TYPE_CHART_ERAS.map((era) => era.types.length)).toEqual([15, 17, 18]);
-		for (const era of TYPE_CHART_ERAS) {
+		expect(typeChartEras().map((era) => era.types.length)).toEqual([15, 17, 18]);
+		for (const era of typeChartEras()) {
 			for (const generation of era.generations) {
 				const existing = TYPE_NAMES.filter((type) => (TYPE_INTRODUCED_GEN[type] ?? 1) <= generation);
 				expect(era.types, `types of Gen ${generation}`).toEqual(existing);
@@ -125,7 +126,7 @@ describe("type chart eras", () => {
 	});
 
 	it("names only the era's own types on both sides, never unknown, shadow or stellar", () => {
-		for (const era of TYPE_CHART_ERAS) {
+		for (const era of typeChartEras()) {
 			const types: readonly string[] = era.types;
 			for (const [attacking, row] of Object.entries(era.chart)) {
 				expect(types.includes(attacking), `attacking ${attacking} in Gen ${era.generations[0]}`).toBe(true);
@@ -160,14 +161,14 @@ describe("type chart eras", () => {
 	});
 });
 
-describe("Pokémon names table", () => {
-	const entries = Object.entries(POKEMON_NAMES);
-	const species = entries.filter(([, [id]]) => id <= lastDex);
-	const forms = entries.filter(([, [id]]) => id > lastDex);
+describe("Pokémon names", () => {
+	const entries = [...knownPokemon()];
+	const species = entries.filter(([, { id }]) => id <= lastDex);
+	const forms = entries.filter(([, { id }]) => id > lastDex);
 
 	it("lists every dex number once, at its dex range's generation", () => {
-		expect(species.map(([, [id]]) => id).sort((a, b) => a - b)).toEqual(Array.from({ length: lastDex }, (_, i) => i + 1));
-		for (const [name, [id, generation]] of species) {
+		expect(species.map(([, { id }]) => id).sort((a, b) => a - b)).toEqual(Array.from({ length: lastDex }, (_, i) => i + 1));
+		for (const [name, { id, generation }] of species) {
 			const range = GENERATIONS.find((g) => id >= g.start && id <= g.end);
 			expect(generation, `${name} (#${id})`).toBe(range?.id);
 		}
@@ -176,7 +177,7 @@ describe("Pokémon names table", () => {
 	it("lists only Regional forms beyond the dex, each at its form's own generation", () => {
 		const suffixes = Object.keys(REGIONAL_FORMS).sort((a, b) => b.length - a.length);
 		expect(forms.length).toBeGreaterThan(0);
-		for (const [name, [id, generation]] of forms) {
+		for (const [name, { id, generation }] of forms) {
 			// PokeAPI's variety ids start at 10001.
 			expect(id > 10000, `${name} id ${id}`).toBe(true);
 			const suffix = suffixes.find((s) => name.endsWith(`-${s}`));
@@ -184,24 +185,23 @@ describe("Pokémon names table", () => {
 			expect(GENERATION_IDS.has(generation), `${name} generation ${generation}`).toBe(true);
 			expect(generation, name).toBe(suffix ? REGIONAL_FORMS[suffix].generationId : -1);
 		}
-		expect(new Set(forms.map(([, [id]]) => id)).size).toBe(forms.length);
+		expect(new Set(forms.map(([, { id }]) => id)).size).toBe(forms.length);
 	});
 
 	it("keys by PokeAPI pokemon names, lower-case, so a note's member reads straight in", () => {
 		for (const [name] of entries) expect(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name), name).toBe(true);
-		expect(POKEMON_NAMES["rattata-alola"]?.[1]).toBe(7);
-		expect(POKEMON_NAMES["deoxys-normal"]?.[0]).toBe(386);
+		expect(knownGeneration("rattata-alola")).toBe(7);
+		expect(knownPokemon().get("deoxys-normal")?.id).toBe(386);
 	});
 });
 
-describe("holdable items table", () => {
-	const entries = Object.entries(HOLDABLE_ITEMS);
+describe("holdable items", () => {
+	const entries = [...holdableItems()];
 
 	it("dates every item to a real generation, from the first with held items", () => {
 		expect(entries.length).toBeGreaterThan(0);
 		for (const [name, entry] of entries) {
-			expect(entry.length, name).toBe(4);
-			const [generation, label, category, effect] = entry;
+			const { generation, label, category, effect } = entry;
 			expect(GENERATION_IDS.has(generation) && generation >= HELD_ITEMS_FROM_GEN, `${name} generation ${generation}`).toBe(true);
 			expect(typeof label === "string" && label !== "", `${name} label`).toBe(true);
 			expect(typeof category === "string" && category !== "", `${name} category`).toBe(true);
@@ -218,18 +218,18 @@ describe("holdable items table", () => {
 	});
 
 	it("dates the known items: Leftovers from Gen 2, Choice Scarf from Gen 4, Covert Cloak from Gen 9", () => {
-		expect(HOLDABLE_ITEMS["leftovers"]?.[0]).toBe(2);
-		expect(HOLDABLE_ITEMS["choice-scarf"]?.[0]).toBe(4);
-		expect(HOLDABLE_ITEMS["covert-cloak"]?.[0]).toBe(9);
+		expect(holdableItem("leftovers")?.generation).toBe(2);
+		expect(holdableItem("choice-scarf")?.generation).toBe(4);
+		expect(holdableItem("covert-cloak")?.generation).toBe(9);
 		// A Legends: Z-A Mega Stone has no game indices: dated by hand.
-		expect(HOLDABLE_ITEMS["clefablite"]?.[0]).toBe(9);
+		expect(holdableItem("clefablite")?.generation).toBe(9);
 		const inGen4 = holdableItemsIn(4).map((i) => i.name);
 		expect([inGen4.includes("choice-scarf"), inGen4.includes("covert-cloak")]).toEqual([true, false]);
 		expect(holdableItemsIn(1)).toEqual([]);
 	});
 
 	it("keeps only the Z-Crystals' held copies, never their bag copies", () => {
-		const crystals = entries.filter(([, [, , category]]) => category === "z-crystals").map(([name]) => name);
+		const crystals = entries.filter(([, item]) => item.category === "z-crystals").map(([name]) => name);
 		expect(crystals.length).toBeGreaterThan(0);
 		for (const name of crystals) expect(name.endsWith("-z--held"), name).toBe(true);
 		expect(entries.filter(([name]) => name.endsWith("--bag")).map(([name]) => name)).toEqual([]);
@@ -237,7 +237,7 @@ describe("holdable items table", () => {
 
 	it("gives no two items one key, so an item written as the game prints it finds one item", () => {
 		const owners = new Map<string, string>();
-		for (const [name, [, label]] of entries) {
+		for (const [name, { label }] of entries) {
 			for (const key of new Set([itemKey(name), itemKey(label)])) {
 				expect(owners.get(key) ?? name, `${key}: ${name} and ${owners.get(key)}`).toBe(name);
 				owners.set(key, name);
@@ -250,24 +250,23 @@ describe("holdable items table", () => {
 	});
 
 	it("holds the items outside the kept categories that are held all the same", () => {
-		expect(HOLDABLE_ITEMS["red-orb"]?.[0]).toBe(6);
-		expect(HOLDABLE_ITEMS["berry-juice"]?.[0]).toBe(2);
-		expect(HOLDABLE_ITEMS["griseous-core"]?.[0]).toBe(9);
+		expect(holdableItem("red-orb")?.generation).toBe(6);
+		expect(holdableItem("berry-juice")?.generation).toBe(2);
+		expect(holdableItem("griseous-core")?.generation).toBe(9);
 	});
 
 	it("falls back to flavor text where PokeAPI has no effect entry", () => {
-		expect(HOLDABLE_ITEMS["covert-cloak"]?.[3]).toMatch(/^An item to be held by a Pokémon/);
+		expect(holdableItem("covert-cloak")?.effect).toMatch(/^An item to be held by a Pokémon/);
 	});
 });
 
-describe("move names table", () => {
-	const entries = Object.entries(MOVE_NAMES);
+describe("move names", () => {
+	const entries = bundledPack.records("moves").map(({ name, label, oldNames = [] }): [string, string[]] => [name, [label, ...oldNames]]);
 
 	it("gives every move an English name, then any old names", () => {
-		// 884 as of 2026-12-16: a big drop means a bad regeneration.
+		// 884 as of 2026-12-16: a big drop means a bad pack build.
 		expect(entries.length).toBeGreaterThan(800);
 		for (const [name, entry] of entries) {
-			expect(Array.isArray(entry) && entry.length >= 1, name).toBe(true);
 			for (const text of entry) expect(typeof text === "string" && text.trim() !== "", `${name}: ${String(text)}`).toBe(true);
 		}
 	});
@@ -277,7 +276,7 @@ describe("move names table", () => {
 		expect(entries.filter(([name]) => name.startsWith("shadow-")).map(([name]) => name)).toEqual(["shadow-ball", "shadow-bone", "shadow-claw", "shadow-force", "shadow-punch", "shadow-sneak"]);
 		// Kept however few Pokémon learn them (none, for Struggle and the Max and
 		// signature Z-moves), so a real move reads as "can't learn", never a typo.
-		expect(["struggle", "max-flare", "catastropika", "10-000-000-volt-thunderbolt"].filter((name) => !(name in MOVE_NAMES))).toEqual([]);
+		expect(["struggle", "max-flare", "catastropika", "10-000-000-volt-thunderbolt"].filter((name) => moveName(name) === null)).toEqual([]);
 	});
 
 	it("gives no two moves one key, so a move written any way finds one move", () => {
@@ -301,14 +300,13 @@ describe("move names table", () => {
 	});
 });
 
-describe("ability names table", () => {
-	const entries = Object.entries(ABILITY_NAMES);
+describe("ability names", () => {
+	const entries = bundledPack.records("abilities").map(({ name, label }): [string, string[]] => [name, [label]]);
 
 	it("gives every ability one English name", () => {
-		// 315 as of 2026-12-16: a big drop means a bad regeneration.
+		// 315 as of 2026-12-16: a big drop means a bad pack build.
 		expect(entries.length).toBeGreaterThan(300);
 		for (const [name, entry] of entries) {
-			expect(Array.isArray(entry) && entry.length === 1, name).toBe(true);
 			for (const text of entry) expect(typeof text === "string" && text.trim() !== "", `${name}: ${String(text)}`).toBe(true);
 		}
 	});
@@ -317,7 +315,7 @@ describe("ability names table", () => {
 		for (const [name] of entries) expect(/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name), name).toBe(true);
 		// Embody Aspect is kept however few species list it, so a real ability
 		// never reads as a typo.
-		expect(["embody-aspect", "thick-fat", "as-one-glastrier", "as-one-spectrier"].every((name) => name in ABILITY_NAMES)).toBe(true);
+		expect(["embody-aspect", "thick-fat", "as-one-glastrier", "as-one-spectrier"].every((name) => abilityName(name) !== null)).toBe(true);
 	});
 
 	it("gives no two abilities one key but As One's", () => {

@@ -112,8 +112,7 @@ export interface TeamRoleRow {
 	by: { slot: number; moves: string[] }[];
 }
 
-// Each role with the members whose moves play it. A move still loading counts:
-// a role goes by its name.
+// Each role with the members whose moves play it.
 export function teamRoles(members: readonly TeamMemberState[], generation: number): { rows: TeamRoleRow[]; note: string | null; withoutMoves: number[] } {
 	const counted = members.filter(isCounted);
 	const rows = TEAM_ROLES.map(({ key, label, description }): TeamRoleRow => ({
@@ -207,7 +206,7 @@ interface Judged {
 	defence: ReadonlyMap<TypeName, number>;
 }
 
-// The fully evolved loaded Pokémon of the team's generation, each judged as a
+// The fully evolved Pokémon of the rows, up to the team's generation, each judged as a
 // member with nothing set is: with its ability only where it has no choice.
 function judgedPokemon(era: TypeChartEra, rows: readonly PokedexTableRow[], generation: number): Judged[] {
 	// Many share a typing, so each typing's defence is worked out once.

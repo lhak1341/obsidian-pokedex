@@ -1,4 +1,5 @@
 import type { EvolutionNode, PokedexTableRow } from "../data/types";
+import { matchesGenerations } from "./filterPokemon";
 import { pokemonNameText } from "./pokemonDisplay";
 
 // The evolution-line strip on a Team member's roster card (CONTEXT.md "Team
@@ -10,21 +11,20 @@ import { pokemonNameText } from "./pokemonDisplay";
 // line (Alolan Rattata to Alolan Raticate).
 
 export interface StripStage {
-	// The PokeAPI pokemon id, which finds the stage's browse row and its sprite
-	// (Sprite.svelte), so a stage with no row still has a picture.
+	// The PokeAPI pokemon id, which finds its sprite (Sprite.svelte).
 	id: number;
-	// The stage's browse row's PokeAPI name, the one spelling a slot is
-	// rewritten to; null when it has no row (its generation turned
-	// off), so it is drawn but can't be chosen.
-	pokemonName: string | null;
+	// Its PokeAPI name, the one spelling a slot is rewritten to.
+	pokemonName: string;
 	// Its name and form label, as a browse row has them, for
 	// formatPokemonDisplayName / pokemonNameText.
 	name: string;
 	formLabel: string | null;
 	// The member itself.
 	current: boolean;
+	// Its own generation when that is turned off: drawn, but it can't be chosen.
+	offGeneration: number | null;
 	// Introduced after the team's generation: marked "not in Gen N", still
-	// choosable. False when the team has no generation or the row isn't loaded.
+	// choosable. False when the team has no generation or the stage's is off.
 	laterGeneration: boolean;
 }
 
@@ -33,7 +33,23 @@ export interface StripStage {
 export function stageTitle(stage: StripStage, generation: number | null): string {
 	const name = pokemonNameText(stage);
 	if (stage.laterGeneration) return `${name} · not in Gen ${generation ?? ""}`;
-	return stage.pokemonName === null ? `${name} · not loaded` : name;
+	return stage.offGeneration === null ? name : `${name} · Gen ${stage.offGeneration} is off`;
+}
+
+// The line under a strip that says why some of its stages look different (a
+// title has no hover on a phone): `drawn` is what the strip shows, "+N" left
+// out, since its menu says so itself. `markLater` is false for a member whose
+// own card already says it isn't in the team's generation. null with nothing to
+// say.
+export function stripNote(drawn: readonly StripStage[], generation: number | null, markLater: boolean): string | null {
+	const notes: string[] = [];
+	if (markLater && drawn.some((stage) => stage.laterGeneration)) notes.push(`Dashed: not in Gen ${generation ?? ""}`);
+	const off = [...new Set(drawn.flatMap((stage) => stage.offGeneration ?? []))].sort((a, b) => a - b);
+	if (off.length > 0) {
+		const last = off[off.length - 1];
+		notes.push(`Can't be chosen: ${off.length === 1 ? `Gen ${last} is` : `Gens ${off.slice(0, -1).join(", ")} and ${last} are`} off`);
+	}
+	return notes.length > 0 ? notes.join(" · ") : null;
 }
 
 export interface EvolutionStrip {
@@ -47,15 +63,20 @@ export interface EvolutionStrip {
 }
 
 // null when the member has no line (Rotom's forms, Tauros) or isn't in the
-// chain it was given.
+// chain it was given. `allRows` is every row of the Data pack, whatever
+// generations are on: a stage it lacks is a form that can't be a member
+// (Midnight Lycanroc) and is left out, while one whose generation is off is
+// drawn and says so.
 export function evolutionStrip(
 	chain: EvolutionNode,
 	memberId: number,
-	rowsById: ReadonlyMap<number, PokedexTableRow>,
+	allRows: ReadonlyMap<number, PokedexTableRow>,
+	enabledGenerations: readonly number[],
 	teamGeneration: number | null,
 ): EvolutionStrip | null {
-	if (chain.children.length === 0) return null;
-	const path = pathTo(chain, memberId);
+	const line = withRows(chain, allRows);
+	if (line.children.length === 0) return null;
+	const path = pathTo(line, memberId);
 	if (path === null) return null;
 
 	// Past the member, the line continues in the strip while it is a single path.
@@ -65,21 +86,30 @@ export function evolutionStrip(
 		path.push(tail);
 	}
 	const shown = new Set(path);
-	const stage = (node: EvolutionNode): StripStage => {
-		const row = rowsById.get(node.id) ?? null;
-		return {
-			id: node.id,
-			pokemonName: row?.pokemonName ?? null,
-			name: (row ?? node).name,
-			formLabel: (row ?? node).formLabel,
-			current: node.id === memberId,
-			laterGeneration: row !== null && teamGeneration !== null && row.generationId > teamGeneration,
-		};
+	const stage = ({ id }: EvolutionNode): StripStage[] => {
+		const row = allRows.get(id);
+		if (!row) return [];
+		const on = matchesGenerations(row, [...enabledGenerations]);
+		return [{
+			id,
+			pokemonName: row.pokemonName,
+			name: row.name,
+			formLabel: row.formLabel,
+			current: id === memberId,
+			offGeneration: on ? null : row.generationId,
+			laterGeneration: on && teamGeneration !== null && row.generationId > teamGeneration,
+		}];
 	};
 	return {
-		stages: path.map(stage),
-		branches: allNodes(chain).filter((node) => !shown.has(node)).map(stage),
+		stages: path.flatMap(stage),
+		branches: allNodes(line).filter((node) => !shown.has(node)).flatMap(stage),
 	};
+}
+
+// The chain without its forms that have no row. Each is the last of its line
+// (evolutionStrip.test.ts walks every row's), so nothing after one is lost.
+function withRows(node: EvolutionNode, allRows: ReadonlyMap<number, PokedexTableRow>): EvolutionNode {
+	return { ...node, children: node.children.filter((child) => allRows.has(child.id)).map((child) => withRows(child, allRows)) };
 }
 
 // A member's pre-evolutions, first stage first (Staryu for Starmie, Charmander

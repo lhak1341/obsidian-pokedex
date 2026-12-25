@@ -1,21 +1,32 @@
-import namesData from "./pokemonNames.json";
+import { bundledPack } from "./bundledPack";
 
-// Every Pokémon a Team member can be (a browse row: each species' default
-// variety and each Regional form), by its PokeAPI `pokemon.name`, from
-// scripts/generate-pokemon-names.ts. Committed rather than fetched, so the
-// Team screen tells a misspelt member from a turned-off generation with nothing
-// loaded at all. generationTables.test.ts checks it against GENERATIONS and
-// REGIONAL_FORMS, committed-pack.test.ts against the Data pack's rows.
+// Every Pokémon a Team member can be (each browse row: a species' default
+// variety or a Regional form), by its PokeAPI `pokemon.name`, whatever
+// generations are on. So the Team screen tells a misspelt member from one whose
+// generation is off. generationTables.test.ts checks them against GENERATIONS
+// and REGIONAL_FORMS.
 
-// name -> [PokeAPI pokemon id, the generation its browse row has]:
-// the dex range's for a species, the form's own for a Regional form.
+// The shape of pokemonNames.json, which scripts/generate-pokemon-names.ts
+// writes and only committed-pack.test.ts reads; all go with #106.
+// name -> [PokeAPI pokemon id, the generation its browse row has].
 export type PokemonNameTable = Record<string, [id: number, generation: number]>;
 
-// JSON imports type tuples as number[]; generationTables.test.ts checks the shape.
-export const POKEMON_NAMES: Readonly<PokemonNameTable> = namesData as unknown as PokemonNameTable;
+export interface KnownPokemon {
+	id: number;
+	// The one its browse row has: the dex range's for a species, the form's own
+	// for a Regional form.
+	generation: number;
+}
 
-// The generation a Pokémon name is scoped by, or null for a name not in the
-// table (misspelt, or newer than the table).
+let byName: ReadonlyMap<string, KnownPokemon> | null = null;
+
+export function knownPokemon(): ReadonlyMap<string, KnownPokemon> {
+	byName ??= new Map(bundledPack.records("rows").map((row) => [row.pokemonName, { id: row.id, generation: row.generationId }]));
+	return byName;
+}
+
+// The generation a Pokémon name is scoped by, or null for a name the pack has
+// no row for (misspelt, or newer than the pack).
 export function knownGeneration(name: string): number | null {
-	return Object.prototype.hasOwnProperty.call(POKEMON_NAMES, name) ? (POKEMON_NAMES[name]?.[1] ?? null) : null;
+	return knownPokemon().get(name)?.generation ?? null;
 }

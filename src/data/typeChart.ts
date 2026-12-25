@@ -1,12 +1,11 @@
+import { bundledPack } from "./bundledPack";
 import type { TypeName } from "./constants";
-import typeChartData from "./typeChart.json";
 
-// The type chart by generation, from scripts/generate-type-chart.ts (PokeAPI's
-// damage relations, committed rather than fetched: stable until the next
-// generation). Consecutive generations with the same chart share one era:
-// Gen 1, Gens 2-5 and Gens 6-9 as of 2026-12. typeChart.test.ts diffs every
-// era against game data; generationTables.test.ts checks the eras against
-// GENERATIONS.
+// The type chart by generation, from the Data pack (PokeAPI's damage
+// relations: scripts/type-chart.ts). Consecutive generations with the same
+// chart share one era: Gen 1, Gens 2-5 and Gens 6-9 as of 2026-12.
+// typeChart.test.ts diffs every era against game data; generationTables.test.ts
+// checks the eras against GENERATIONS.
 export interface TypeChartEra {
 	generations: number[];
 	// Exactly the types that exist in these generations, in TYPE_NAMES order.
@@ -15,10 +14,12 @@ export interface TypeChartEra {
 	chart: Partial<Record<TypeName, Partial<Record<TypeName, number>>>>;
 }
 
-export const TYPE_CHART_ERAS: readonly TypeChartEra[] = typeChartData as TypeChartEra[];
+export function typeChartEras(): readonly TypeChartEra[] {
+	return bundledPack.records("typeChart");
+}
 
 export function typeChartEra(generation: number): TypeChartEra | undefined {
-	return TYPE_CHART_ERAS.find((era) => era.generations.includes(generation));
+	return typeChartEras().find((era) => era.generations.includes(generation));
 }
 
 // A pair the era's chart does not name is 1x. That includes a type outside

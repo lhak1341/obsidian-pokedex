@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOLDABLE_ITEMS } from "../data/holdableItems";
+import { holdableItems } from "../data/holdableItems";
 import { ITEM_GROUP_OF_CATEGORY, resolveItemPicker } from "./itemPicker";
 
 const names = (generation: number, query = "") =>
@@ -30,10 +30,10 @@ describe("resolveItemPicker", () => {
 		expect(resolveItemPicker(9, "sitrus").groups.map((g) => g.label)).toEqual(["Berries"]);
 	});
 
-	it("puts every category in the items table in a group", () => {
-		const categories = new Set(Object.values(HOLDABLE_ITEMS).map(([, , category]) => category));
+	it("puts every holdable item's category in a group", () => {
+		const categories = new Set([...holdableItems().values()].map((item) => item.category));
 		for (const category of categories) expect(category in ITEM_GROUP_OF_CATEGORY, category).toBe(true);
 		const offered = resolveItemPicker(9, "").groups.reduce((n, g) => n + g.items.length, 0);
-		expect(offered).toBe(Object.keys(HOLDABLE_ITEMS).length);
+		expect(offered).toBe(holdableItems().size);
 	});
 });

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { makeRow } from "../data/__fixtures__/rows";
 import { isSheet, openPickerMember, type OpenPicker, type PickerMember } from "./teamOpenPicker";
 
 const PATH = "Teams/Kanto.md";
+const ROW = makeRow();
 
 function member(name: string, moveNames: string[] = []): PickerMember {
-	return { name, moveNames };
+	return { name, moveNames, row: ROW };
 }
 
 const roster = [member("pikachu", ["thunderbolt", "surf"]), member("starmie", ["surf", "psychic", "recover", "ice-beam"])];
@@ -52,6 +54,13 @@ describe("openPickerMember", () => {
 	it("closes a replace once the replaced move is gone", () => {
 		const replace: OpenPicker = { kind: "move", path: PATH, slot: 0, name: "pikachu", replacing: "surf" };
 		expect(openPickerMember(replace, PATH, [member("pikachu", ["thunderbolt", "hydro-pump"])])).toBeUndefined();
+	});
+
+	it("closes a move picker once its member can't be shown (its generation turned off), and only that one", () => {
+		const off = [{ ...roster[0], row: null }];
+		const replace: OpenPicker = { kind: "move", path: PATH, slot: 0, name: "pikachu", replacing: "surf" };
+		expect([addMove, replace].map((open) => openPickerMember(open, PATH, off))).toEqual([undefined, undefined]);
+		expect([ability, item].map((open) => openPickerMember(open, PATH, off))).toEqual([off[0], off[0]]);
 	});
 
 	it("never closes an item or ability picker for a full move set", () => {

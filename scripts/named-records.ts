@@ -1,7 +1,7 @@
 // The moves and abilities a hand-written Team value can name, each with its
 // English name and, for a move, any old name a past game printed. Shared by
 // the Data pack's builder (pack-builder.ts) and the older
-// generate-move-ability-names.ts, whose tables the plugin still reads. Spec
+// generate-move-ability-names.ts, whose tables go with #106. Spec
 // #69, "Tables and generator".
 //
 // Which moves (#73, probed 2026-12-16: 884 of 938): every PokeAPI move but

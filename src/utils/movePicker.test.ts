@@ -4,7 +4,7 @@ import { balanceMoveColumns, movePickerColumnCount, resolveMovePicker, type Move
 
 // A Team member's move picker (#65): the detail screen's move table for the
 // team's game, with a search across every learn-method tab and a type filter.
-// Raw in (a learnset in every cached game, cached MoveDetails), what the
+// Raw in (a learnset in every game the pack keeps, each move's details), what the
 // picker draws out.
 
 const learned = (name: string, learnMethod: string, versionGroup = "x-y", levelLearnedAt = 0): MoveEntry => ({
@@ -39,7 +39,7 @@ const learnset: MoveEntry[] = [
 	learned("light-screen", "form-change"),
 ];
 
-const details = new Map<string, MoveDetail | null>([
+const details = new Map<string, MoveDetail>([
 	["thunder-shock", detail("electric", { power: 40 })],
 	["quick-attack", detail("normal", { category: "physical", power: 40 })],
 	["thunderbolt", detail("electric")],
@@ -47,11 +47,20 @@ const details = new Map<string, MoveDetail | null>([
 	["charm", detail("fairy", { category: "status", power: null, pastValues: [{ versionGroup: "x-y", type: "normal", power: null, accuracy: null, pp: null }] })],
 	["thunder-punch", detail("electric", { category: "physical", power: 75 })],
 	["surf", detail("water")],
-	// volt-tackle still loading; a failed load is null.
+	["volt-tackle", detail("electric", { category: "physical", power: 120 })],
+	["water-gun", detail("water", { power: 40 })],
+	["bubble-beam", detail("water", { power: 65 })],
+	["tackle", detail("normal", { category: "physical", power: 40 })],
+	["ember", detail("fire", { power: 40 })],
 ]);
+function detailsOf(name: string): MoveDetail {
+	const found = details.get(name);
+	if (!found) throw new Error(`no details for ${name}`);
+	return found;
+}
 
 const pick = (choice: { method?: string; query?: string; type?: string | null } = {}, taken: string[] = [], game = "x-y", generation = 6) =>
-	resolveMovePicker(learnset, game, generation, { method: "level-up", query: "", type: null, ...choice }, details, taken);
+	resolveMovePicker(learnset, game, generation, { method: "level-up", query: "", type: null, ...choice }, detailsOf, taken);
 
 const labels = (rows: MovePickerRow[]) =>
 	rows.map((r) => (r.kind === "method" ? `[${r.label}]` : `${r.move.name}${r.taken ? "*" : ""}`));
@@ -102,27 +111,23 @@ describe("resolveMovePicker", () => {
 		expect(labels(pick({ query: "t", type: "electric" }).rows)).toEqual([
 			"[Level-Up]", "thunder-shock", "thunderbolt",
 			"[Machine]", "thunderbolt",
+			"[Egg]", "volt-tackle",
 			"[Tutor]", "thunder-punch",
 		]);
 	});
 
-	it("offers the types the game's moves have, in type order, and counts moves it can't type yet", () => {
-		const view = pick({ method: "egg", type: "electric" });
-		expect(view.typeOptions).toEqual(["normal", "electric", "fairy"]);
-		// volt-tackle is still loading: left out under a type filter, and counted.
-		expect(view.untyped).toBe(1);
-		expect(pick({ method: "egg" }).untyped).toBe(0);
-		expect(labels(pick({ method: "egg" }).rows)).toEqual(["charm", "volt-tackle"]);
+	it("offers the types the game's moves have, in type order", () => {
+		expect(pick({ method: "egg", type: "electric" }).typeOptions).toEqual(["normal", "electric", "fairy"]);
 		// A chosen type stays offered when nothing has it.
 		expect(pick({ type: "dragon" }).typeOptions).toEqual(["normal", "electric", "fairy", "dragon"]);
 	});
 
-	it("shows each row's values in the team's game, null while loading", () => {
+	it("shows each row's values in the team's game", () => {
 		const rows = pick({ method: "egg" }).rows;
-		const shown = rows.map((r) => (r.kind === "move" ? r.shown?.type ?? null : "heading"));
-		expect(shown).toEqual(["fairy", null]);
+		const shown = rows.map((r) => (r.kind === "move" ? r.shown.type : "heading"));
+		expect(shown).toEqual(["fairy", "electric"]);
 		const old = pick({ method: "egg" }, [], "black-white", 5).rows;
-		expect(old.map((r) => (r.kind === "move" ? r.shown?.type : "heading"))).toEqual(["normal"]);
+		expect(old.map((r) => (r.kind === "move" ? r.shown.type : "heading"))).toEqual(["normal"]);
 	});
 
 	it("marks the member's moves as taken", () => {
@@ -147,7 +152,7 @@ describe("pre-evolution moves", () => {
 	const starmie = [learned("water-gun", "level-up", "x-y", 1), learned("thunderbolt", "machine")];
 	const staryu = { id: 120, label: "Staryu", learnset: [learned("water-gun", "level-up", "x-y", 1), learned("bubble-beam", "level-up", "x-y", 28), learned("bubble-beam", "machine"), learned("tackle", "level-up", "x-y", 1), learned("surf", "machine", "black-white")] };
 	const at = (choice: { method?: string; query?: string; columns?: boolean } = {}, pre = [staryu]) =>
-		resolveMovePicker(starmie, "x-y", 6, { method: "level-up", query: "", type: null, ...choice }, details, ["bubble-beam"], pre);
+		resolveMovePicker(starmie, "x-y", 6, { method: "level-up", query: "", type: null, ...choice }, detailsOf, ["bubble-beam"], pre);
 
 	it("offers what only a pre-evolution learns in the game, as its own tab after the learn methods", () => {
 		const view = at({ method: "pre-120" });

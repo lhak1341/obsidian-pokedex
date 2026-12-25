@@ -46,10 +46,8 @@
 	const roles = $derived(teamRoles(members, generation));
 	const pace = $derived(speedAndBulk(members, generation));
 	const hard = $derived(hardToHit(members, rows, generation));
-	// A move still loading would read as a gap.
-	const movesLoading = $derived(members.some((m) => m.moves.some((move) => move.status === "loading")));
 	const pool = $derived(suggestionPool(rows, generation, suggestFrom));
-	const suggestions = $derived(movesLoading ? [] : suggestChanges(members, result.defence, pool.rows, generation, places));
+	const suggestions = $derived(suggestChanges(members, result.defence, pool.rows, generation, places));
 
 	const HARD_SHOWN = 8;
 	// A STAB 120-power move fills the coverage bar.
@@ -238,7 +236,7 @@ sprites. -->
 		<h3 class="section-heading">Hard to hit</h3>
 		{#if hard}
 			<p class="explain">
-				{hard.rows.length === 0 ? "Every" : `${hard.rows.length} of ${hard.checked}`} fully evolved Pokémon loaded for Gen {generation}
+				{hard.rows.length === 0 ? "Every" : `${hard.rows.length} of ${hard.checked}`} fully evolved Pokémon listed for Gen {generation}
 				{hard.rows.length === 0 ? "takes" : "take"} {hard.rows.length === 0 ? "a" : "no"} super-effective hit from this team.
 			</p>
 			{#if hard.rows.length > 0}<ul class="pokemon-list">
@@ -326,10 +324,8 @@ sprites. -->
 				{/each}
 			</div>
 		{/if}
-		{#if movesLoading}
-			<p class="explain">Loading moves...</p>
-		{:else if suggestions.length === 0}
-			<p class="explain">No Pokémon loaded{pool.narrowed ? " from the picked generations" : ""} would clearly close more gaps than it opens.</p>
+		{#if suggestions.length === 0}
+			<p class="explain">No listed Pokémon{pool.narrowed ? " from the picked generations" : ""} would clearly close more gaps than it opens.</p>
 		{:else}
 			<ul class="suggestions">
 				{#each suggestions as suggestion (suggestion.row.id)}

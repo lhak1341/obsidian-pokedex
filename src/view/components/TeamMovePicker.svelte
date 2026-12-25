@@ -15,21 +15,19 @@
 	// closes. Wide, every tab is a column of its own; at phone width the Team
 	// screen shows it alone, as a full-screen sheet, with the tabs.
 	let {
-		memberLabel, gameLabel, game, generation, learnset, preEvolutions, moveDetails, taken, replacing, useTypeIcons, useCategoryIcons, sheet, onPick, onClose,
+		memberLabel, gameLabel, game, generation, learnset, preEvolutions, detailsOf, taken, replacing, useTypeIcons, useCategoryIcons, sheet, onPick, onClose,
 	}: {
 		// The member's display name, and the team's game's label (X/Y).
 		memberLabel: string;
 		gameLabel: string;
 		game: string;
 		generation: number;
-		// undefined while it loads, null when it couldn't load.
-		learnset: readonly MoveEntry[] | null | undefined;
-		// Its pre-evolutions' learnsets that have loaded, first stage first:
-		// the "As Staryu" sections.
+		learnset: readonly MoveEntry[];
+		// Its pre-evolutions' learnsets, first stage first: the "As Staryu"
+		// sections.
 		preEvolutions: readonly PreEvolutionLearnset[];
-		// Each move's details by name: null when its load failed, missing while
-		// it loads (its row shows "…" and a type filter leaves it out).
-		moveDetails: ReadonlyMap<string, MoveDetail | null>;
+		// A move's details by its PokeAPI name (the repository's getMoveDetails).
+		detailsOf: (name: string) => MoveDetail;
 		// The member's moves: shown, faded, and not pickable again.
 		taken: readonly string[];
 		// The move being replaced, or null when adding to an empty slot.
@@ -52,7 +50,7 @@
 	let type = $state<string | null>(null);
 
 	const resolve = (columns: boolean) =>
-		learnset ? resolveMovePicker(learnset, game, generation, { method, query, type, columns }, moveDetails, taken, preEvolutions) : null;
+		resolveMovePicker(learnset, game, generation, { method, query, type, columns }, detailsOf, taken, preEvolutions);
 	const tabbed = $derived(resolve(false));
 
 	// Wide, each section (a learn method, a pre-evolution) is a table of its
@@ -73,15 +71,15 @@
 		width = el.clientWidth;
 		return watchSize(el, () => el.clientWidth, (w) => (width = w));
 	});
-	const columnCount = $derived(sheet || !tabbed ? 1 : movePickerColumnCount(width, COLUMN_GAP, tabbed.methodTabs.length));
+	const columnCount = $derived(sheet ? 1 : movePickerColumnCount(width, COLUMN_GAP, tabbed.methodTabs.length));
 	const wide = $derived(columnCount >= 2);
 	const view = $derived(wide ? resolve(true) : tabbed);
 	// A search keeps the column count, so the columns don't jump as it narrows.
 	const columns = $derived(
-		view === null || !wide ? [] : balanceMoveColumns(view.groups.map((g) => g.rows.length), columnCount).map((c) => c.map((i) => view.groups[i])),
+		!wide ? [] : balanceMoveColumns(view.groups.map((g) => g.rows.length), columnCount).map((c) => c.map((i) => view.groups[i])),
 	);
 
-	const describe = (name: string) => moveDetails.get(name)?.description;
+	const describe = (name: string) => detailsOf(name).description;
 
 	// A PokeAPI slug as text no CSS capitalizes (an option, a heading).
 	const slugText = formatItemName;
@@ -119,17 +117,13 @@
 			onchange={(e) => (type = e.currentTarget.value === "" ? null : e.currentTarget.value)}
 		>
 			<option value="">All types</option>
-			{#each view?.typeOptions ?? [] as option (option)}
+			{#each view.typeOptions as option (option)}
 				<option value={option}>{slugText(option)}</option>
 			{/each}
 		</select>
 	</div>
 	</div>
-	{#if learnset === undefined}
-		<p class="text-muted">Loading moves...</p>
-	{:else if view === null}
-		<p class="text-muted">Couldn't load {memberLabel}'s moves. Close and open the picker to try again.</p>
-	{:else if view.methodTabs.length === 0}
+	{#if view.methodTabs.length === 0}
 		<p class="text-muted">{memberLabel} learns no moves in {gameLabel}.</p>
 	{:else}
 		<div class="picker-list" style:--pkdx-moves-room={sheet && viewportHeight > 0 ? `${viewportHeight}px` : undefined}>
@@ -174,11 +168,6 @@
 				{describe}
 				onPick={(move) => onPick(move.name)}
 			/>
-		{/if}
-		{#if view.untyped > 0}
-			<p class="text-muted untyped">
-				{view.untyped === 1 ? "1 move isn't" : `${view.untyped} moves aren't`} shown: {view.untyped === 1 ? "its" : "their"} type hasn't loaded.
-			</p>
 		{/if}
 		</div>
 	{/if}
@@ -300,9 +289,5 @@
 	}
 	.picker-list {
 		min-height: var(--pkdx-moves-room, 0);
-	}
-	.untyped {
-		margin: var(--lk-space-2) 0 0;
-		font-size: 0.85em;
 	}
 </style>

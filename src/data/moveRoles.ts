@@ -2,7 +2,7 @@
 // hand-kept and dated by generation: PokeAPI has no such grouping the plugin
 // caches. A bare name plays the role wherever the move exists; a dated one
 // only from that generation on. moveRoles.test.ts checks every name against
-// the move names table.
+// the Data pack's moves.
 //
 // `description` is what the Roles panel's Info popover says: what the role is
 // for, true in every generation.

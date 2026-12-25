@@ -1,22 +1,23 @@
 <script lang="ts">
 	import { Menu, Notice } from "obsidian";
-	import { onDestroy, onMount, tick, untrack } from "svelte";
+	import { onMount, tick, untrack } from "svelte";
 	import { GENERATIONS } from "../../data/constants";
 	import { moveKey, type MoveName } from "../../data/moveNames";
-	import type { EvolutionNode, MoveDetail, MoveEntry, PokedexTableRow } from "../../data/types";
-	import { evolutionStrip, type EvolutionStrip, stageTitle, type StripStage } from "../../utils/evolutionStrip";
+	import type { PokedexRepository } from "../../data/PokedexRepository";
+	import type { PokedexTableRow } from "../../data/types";
+	import { evolutionStrip, type EvolutionStrip, stageTitle, stripNote, type StripStage } from "../../utils/evolutionStrip";
 	import { formatPokemonDisplayName, pokemonNameText } from "../../utils/pokemonDisplay";
 	import { labelTeams, TEAM_SIZE, type TeamNote, teamGames } from "../../utils/teamNote";
 	import type { PreEvolutionLearnset } from "../../utils/movePicker";
 	import { analyseTeam, type MemberMove, type TeamAnalysis, type TeamMemberState } from "../../utils/teamAnalysis";
 	import { memberCard } from "../../utils/teamMemberCard";
 	import type { Suggestion } from "../../utils/teamInsights";
+	import { TeamLines } from "../../utils/teamLines";
 	import { memberText, warningsRow } from "../../utils/teamWarningsRow";
 	import { shownTeamTab, type TeamTab, teamTabs } from "../../utils/teamTabs";
 	import { indexRowsByPokemonName, pickerRowEnd, teamRoster } from "../../utils/teamRoster";
 	import { teamScreenOutcome } from "../DetailNavigationState";
 	import { provideScreenRoot, windowOf } from "../domPosition";
-	import { lineLearnsets, pickerLearnsets, TeamLoadState, type TeamLoadSnapshot } from "../TeamLoadState";
 	import { type TeamEdit, TeamEdits, type TeamEditsSnapshot, type TeamUndo } from "../TeamEdits";
 	import { isSheet, openPickerMember, type OpenPicker } from "../teamOpenPicker";
 	import type { TeamSource } from "../VaultTeams";
@@ -42,32 +43,16 @@
 	// Nothing here reads Active Gen: a team's typing and type chart are its own
 	// generation's (utils/teamAnalysis.ts).
 	let {
-		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, getAbilityDescription, loadItemImage, enabledGenerations, onOpenSettings, useTypeIcons,
+		teams, repository, rows, enabledGenerations, onOpenSettings, useTypeIcons,
 		useCategoryIcons, phone, openPath,
 		onOpenTeam, onCreateTeam, onBackToTeams, onBackToTable,
 	}: {
 		teams: TeamSource;
+		// Everything a team shows is read from it at once, but for images.
+		repository: PokedexRepository;
 		// The browse rows, unscoped: each member's row is found by its
 		// PokeAPI name and scoped to the team's generation.
 		rows: PokedexTableRow[];
-		// A member's evolution chain, scoped to its variety, for its card's
-		// strip (the repository's getEvolutionChain); null on failure.
-		loadEvolutionChain: (id: number) => Promise<EvolutionNode | null>;
-		// A member's learnset by its row's id (the repository's getLearnset),
-		// null on failure, so none of its moves is flagged.
-		loadLearnset: (id: number) => Promise<MoveEntry[] | null>;
-		// One move's details (the repository's getMoveDetails), rejecting
-		// when it can't load.
-		loadMoveDetail: (name: string) => Promise<MoveDetail>;
-		// A whole learnset's details for the move picker, each reported as it
-		// loads (the repository's getMoveDetails for each); a failure is skipped.
-		loadMoveDetails: (names: string[], onResult: (name: string, detail: MoveDetail) => void) => Promise<void>;
-		// An ability's description for the ability picker's Info popovers (the
-		// repository's getAbilityDescription).
-		getAbilityDescription: (name: string) => string | null;
-		// A held item's image, by its PokeAPI name, for the item chip and picker
-		// (the repository's getItemImage); rejects when it can't load.
-		loadItemImage: (name: string) => Promise<string>;
 		enabledGenerations: readonly number[];
 		// Opens the plugin's settings tab, where generations are turned on.
 		onOpenSettings: () => void;
@@ -104,38 +89,15 @@
 		return outcome.kind === "open" ? null : outcome;
 	});
 	const rowsByName = $derived(indexRowsByPokemonName(rows));
-	// Move details, learnsets and evolution chains, asked for once each while
-	// the screen is open (view/TeamLoadState.ts owns what is asked for, what
-	// failed, and what Retry and an opened picker ask for again). Its snapshot
-	// is replaced on every answer.
-	const loads = new TeamLoadState(
-		// Closures, so a loader prop that changes is the one called.
-		{
-			loadEvolutionChain: (id) => loadEvolutionChain(id),
-			loadLearnset: (id) => loadLearnset(id),
-			loadMoveDetail: (name) => loadMoveDetail(name),
-			loadMoveDetails: (names, onResult) => loadMoveDetails(names, onResult),
-		},
-		() => (loaded = loads.snapshot()),
-	);
-	let loaded = $state.raw<TeamLoadSnapshot>(loads.snapshot());
-	onDestroy(() => loads.cancel());
-	// One way: the note's roster (rows and names only) says what to load, and the
-	// analysis reads that roster and what has loaded, never the other way.
-	const noteRoster = $derived(open ? teamRoster(open.team, rowsByName) : []);
-	// Untracked, so the effect follows the roster only.
-	$effect(() => {
-		const members = noteRoster;
-		untrack(() => loads.setRoster(members));
-	});
-	const lineLearnsetMaps = $derived(lineLearnsets(noteRoster.map((m) => m.row), loaded));
+	// Every Pokémon a stage or a pre-evolution can be, its generation on or off.
+	const allRowsById = $derived(new Map(repository.getTableRows().map((row) => [row.id, row])));
+	const lines = $derived(new TeamLines(repository));
+	const detailsOf = (move: string) => repository.getMoveDetails(move);
 	const teamView = $derived(
 		open
-			? analyseTeam(open.team, noteRoster, {
-					enabledGenerations,
-					moveDetails: loaded.moveDetails,
-					learnsets: lineLearnsetMaps.own,
-					preEvolutionLearnsets: lineLearnsetMaps.earlier,
+			? analyseTeam(open.team, teamRoster(open.team, rowsByName), {
+					detailsOf,
+					canLearn: (rowId, move, game) => lines.canLearn(rowId, move, game),
 				})
 			: null,
 	);
@@ -143,12 +105,7 @@
 	const roster = $derived(teamView?.members ?? []);
 	// The open team's game, as the warnings row and the card titles name it.
 	const openGameLabel = $derived(open ? gameLabel(open.team, teamView?.game ?? null) : "");
-	// The warnings row's lines and what its one Retry asks for again
-	// (utils/teamWarningsRow.ts): one Retry for every move and evolution
-	// line that failed, not one per card.
-	const warnings = $derived(
-		open ? warningsRow({ note: open.team, view: teamView, failedChainIds: loaded.failedChains, gameLabel: openGameLabel }) : null,
-	);
+	const warnings = $derived(open ? warningsRow({ note: open.team, view: teamView, gameLabel: openGameLabel }) : []);
 
 	// "New team": an empty team, opened with its name selected. Re-read at once:
 	// the list's own re-read is debounced, and the screen would be blank until it.
@@ -376,14 +333,12 @@
 	}
 
 	// The move picker (TeamMovePicker): adding to an empty slot (`replacing`
-	// null) or replacing one move.
-	// Its own learnset (null when it failed, undefined while it loads) and its
-	// pre-evolutions' that have loaded: the picker's "As Staryu" sections.
-	const pickerLists = $derived(moveTarget && pickerMember?.row ? pickerLearnsets(loaded, pickerMember.row.id) : undefined);
-	const pickerLearnset = $derived(pickerLists?.learnset);
+	// null) or replacing one move. Its lists are the member's own learnset and
+	// its pre-evolutions', the "As Staryu" sections.
+	const moverRow = $derived(moveTarget ? (pickerMember?.row ?? null) : null);
 	const pickerPreEvolutions = $derived(
-		(pickerLists?.preEvolutions ?? []).map(
-			(stage): PreEvolutionLearnset => ({ id: stage.id, label: pokemonNameText(rowsById.get(stage.id) ?? stage), learnset: stage.learnset }),
+		(moverRow ? lines.preEvolutions(moverRow.id) : []).map(
+			(stage): PreEvolutionLearnset => ({ id: stage.id, label: pokemonNameText(allRowsById.get(stage.id) ?? stage), learnset: stage.learnset }),
 		),
 	);
 	// The member's moves, and those picked for it and not yet drawn on its card:
@@ -394,21 +349,10 @@
 	]);
 
 	function openMovePicker(team: TeamNote, member: TeamMemberState, replacing: string | null) {
-		const row = member.row;
-		if (!row) return;
-		loads.openPicker(row.id);
+		if (!member.row) return;
 		saveScrollForSheet();
 		openPicker = { kind: "move", path: team.path, slot: member.slot, name: member.name, replacing };
 	}
-
-	// Every move the open picker lists has its details asked for once in a
-	// batch (TeamLoadState.setPicker).
-	$effect(() => {
-		const rowId = moveTarget ? pickerMember?.row?.id : undefined;
-		const game = teamView?.game ?? null;
-		const target = rowId !== undefined && game !== null ? { rowId, game } : null;
-		untrack(() => loads.setPicker(target));
-	});
 
 	function pickMove(team: TeamNote, move: string) {
 		if (moveTarget) void edit(team, { kind: "pick-move", member: moveTarget, move, replacing: moveTarget.replacing });
@@ -469,19 +413,15 @@
 		void edit(team, { kind: "add", row });
 	}
 
-	const rowsById = $derived(new Map(rows.map((row) => [row.id, row])));
-
 	function stripOf(member: TeamMemberState, team: TeamNote): EvolutionStrip | null {
-		const chain = member.row ? loaded.chains.get(member.row.id) : undefined;
-		return member.row && chain ? evolutionStrip(chain, member.row.id, rowsById, team.generation) : null;
+		return member.row && evolutionStrip(lines.chain(member.row.id), member.row.id, allRowsById, enabledGenerations, team.generation);
 	}
 
 	// Tapping a stage swaps that member for it in the same slot; the note's
 	// re-read draws the new card.
 	function replaceWith(team: TeamNote, member: TeamMemberState, stage: StripStage) {
-		const to = stage.pokemonName;
-		if (to === null || stage.current) return;
-		void edit(team, { kind: "stage", member, to, stage });
+		if (stage.offGeneration !== null || stage.current) return;
+		void edit(team, { kind: "stage", member, to: stage.pokemonName, stage });
 	}
 
 	// "+N": the line's other branches, under the chip as the detail screen's
@@ -492,7 +432,7 @@
 			menu.addItem((item) =>
 				item
 					.setTitle(stageTitle(stage, team.generation))
-					.setDisabled(stage.pokemonName === null)
+					.setDisabled(stage.offGeneration !== null)
 					.onClick(() => replaceWith(team, member, stage)),
 			);
 		}
@@ -645,9 +585,9 @@
 				</button>
 			{/if}
 		</header>
-		{#if warnings && (warnings.lines.length > 0 || warnings.retryCount > 0)}
+		{#if warnings.length > 0}
 			<ul class="team-warnings">
-				{#each warnings.lines as line, i (i)}
+				{#each warnings as line, i (i)}
 					<li class="lk-chip lk-chip--warning">
 						{line.text}
 						{#if line.fix?.kind === "move"}
@@ -663,13 +603,6 @@
 						{/if}
 					</li>
 				{/each}
-				{#if warnings.retryCount > 0}
-					<li>
-						<button type="button" class="lk-button retry-button" onclick={() => loads.retry()}>
-							Retry {warnings.retryCount}
-						</button>
-					</li>
-				{/if}
 			</ul>
 		{/if}
 		{#if phone && teamView?.analysis}
@@ -799,8 +732,6 @@
 							<button type="button" class="lk-chip lk-chip--warning gen-off-chip" title="Open settings" onclick={onOpenSettings}>
 								{card.status.text}
 							</button>
-						{:else if card.status?.kind === "not-loaded"}
-							<span class="lk-chip lk-chip--warning">{card.status.text}</span>
 						{/if}
 						<div class="member-set-box">
 						<div class="member-set">
@@ -833,18 +764,17 @@
 										name={member.item.known.name}
 										size={16}
 										reserve={false}
-										load={loadItemImage}
+										load={(name) => repository.getItemImage(name)}
 									/>{/if}<span class="cell-value">{card.item.text}</span></button>
 						{/if}
 						{#if stats && !statsInHead}<div class="set-stats"><TeamMemberStats {stats} /></div>{/if}
 						</div>
 						{/if}
 						<div class="move-slots" role="group" aria-label="Moves">
-							{#each card.moves as { move, title, pending, flagged, category }, i (i)}
+							{#each card.moves as { move, title, flagged, category }, i (i)}
 								<button
 									type="button"
 									class="set-cell move-cell"
-									class:pending
 									class:illegal={flagged}
 									{title}
 									aria-label={title}
@@ -874,10 +804,9 @@
 						{#if isPickerFor("ability", team, member) && team.generation !== null}
 							<TeamAbilityPicker
 								memberLabel={memberText(member)}
-								generation={team.generation}
 								options={member.abilityOptions}
 								current={member.ability?.written ? member.ability.key : null}
-								getDescription={getAbilityDescription}
+								getDescription={(name) => repository.getAbilityDescription(name)}
 								onPick={(ability) => writeAbility(team, member, ability)}
 								onRemove={() => writeAbility(team, member, null)}
 								onClose={() => (openPicker = null)}
@@ -942,7 +871,7 @@ box here, and holds no Info popover (src/view/CLAUDE.md). -->
 <!-- A member's move picker: under its row when wide, the whole screen at
 phone width. Keyed by what it picks for, so a new target opens fresh. -->
 {#snippet movePicker(team: TeamNote)}
-	{#if moveTarget && pickerMember && team.generation !== null && teamView?.game}
+	{#if moveTarget && pickerMember && moverRow && team.generation !== null && teamView?.game}
 		{#key `${moveTarget.slot}:${moveTarget.replacing}`}
 			<div class="picker-slot" bind:this={pickerEl}>
 				<TeamMovePicker
@@ -950,9 +879,9 @@ phone width. Keyed by what it picks for, so a new target opens fresh. -->
 					gameLabel={gameLabel(team, teamView.game)}
 					game={teamView.game}
 					generation={team.generation}
-					learnset={pickerLearnset}
+					learnset={lines.learnset(moverRow.id)}
 					preEvolutions={pickerPreEvolutions}
-					moveDetails={loaded.moveDetails}
+					{detailsOf}
 					taken={takenMoves}
 					replacing={moveTarget.replacing}
 					{useTypeIcons}
@@ -979,7 +908,7 @@ fresh. -->
 					generation={team.generation}
 					current={member.item?.known?.name ?? member.item?.name ?? null}
 					sheet={phone}
-					{loadItemImage}
+					loadItemImage={(name) => repository.getItemImage(name)}
 					onPick={(item) => writeItem(team, member, item)}
 					onRemove={() => writeItem(team, member, null)}
 					onClose={() => (openPicker = null)}
@@ -994,17 +923,16 @@ stages after it up to a branch, then as many of the line's other branches as
 the card has room for and "+N" for the rest (TeamEvolutionStrip). A
 stage later than the team's generation is dashed and faded, with a "not in
 Gen N" note under the strip (titles have no hover on a phone) unless the
-member's own chip already says it; it can still be chosen. -->
+member's own chip already says it; it can still be chosen. One whose own
+generation is off can't, and the note says that too (stripNote). -->
 {#snippet evolutionStripView(team: TeamNote, member: TeamMemberState, strip: EvolutionStrip)}
 	<TeamEvolutionStrip
 		{strip}
 		titleOf={(stage) => stageTitle(stage, team.generation)}
 		onPick={(stage) => replaceWith(team, member, stage)}
+		noteOf={(drawn) => stripNote(drawn, team.generation, member.uncounted !== "later-generation")}
 		onMore={(anchor, stages) => openBranches(anchor, team, member, stages)}
 	/>
-	{#if team.generation !== null && member.uncounted !== "later-generation" && strip.stages.some((s) => s.laterGeneration)}
-		<p class="evo-note">Dashed: not in Gen {team.generation}</p>
-	{/if}
 {/snippet}
 
 <!-- A team record whose path holds no team: the note was deleted, or no
@@ -1335,11 +1263,6 @@ here: its record already moved to the new path (TeamRenames). -->
 		background: var(--lk-surface-hover);
 		color: var(--lk-text);
 	}
-	.evo-note {
-		margin: 0;
-		color: var(--lk-text-muted);
-		font-size: 0.75em;
-	}
 	/* Faded but for Remove and the chip that says why: both are there to be
 	used. */
 	.member-card.uncounted {
@@ -1537,12 +1460,6 @@ here: its record already moved to the new path (TeamRenames). -->
 			padding: 0 5px;
 			font-size: 0.8em;
 		}
-	}
-	/* Loading or couldn't load: not counted. An unknown move is not counted
-	either, but is styled as illegal: the user's to fix, not the network's. */
-	button.move-cell.pending {
-		border: 1px dashed var(--lk-border-strong);
-		opacity: 0.55;
 	}
 	.picker-slot {
 		width: 100%;

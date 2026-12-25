@@ -11,9 +11,8 @@
 	// hidden one marked, each with an Info popover on its "i". Opens inside the
 	// member's card, under its chip; the Team screen writes the pick and closes
 	// it.
-	let { memberLabel, generation, options, current, getDescription, onPick, onRemove, onClose }: {
+	let { memberLabel, options, current, getDescription, onPick, onRemove, onClose }: {
 		memberLabel: string;
-		generation: number;
 		options: readonly AbilityEntry[];
 		// The ability written in the note, by its matched PokeAPI name
 		// (MemberAbility.key), or null: offered as Remove, and its option (if
@@ -37,7 +36,7 @@
 <div class="ability-picker" role="group" aria-labelledby={`${uid}-label`}>
 	<span class="visually-hidden" id={`${uid}-label`}>{memberLabel}'s ability</span>
 	{#if options.length === 0}
-		<p class="ability-empty">{memberLabel}'s abilities in Gen {generation} show once it loads.</p>
+		<p class="ability-empty">{memberLabel} can't be shown, so there are no abilities to choose from.</p>
 	{:else}
 		<ul class="ability-options">
 			{#each options as option (`${option.isHidden}:${option.name}`)}

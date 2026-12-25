@@ -16,8 +16,7 @@ export type CardStatus =
 	| { kind: "later-generation"; text: string }
 	// The closest real name, offered as a one-tap fix, or null.
 	| { kind: "unknown"; text: string; suggestion: string | null }
-	| { kind: "generation-off"; text: string }
-	| { kind: "not-loaded"; text: string };
+	| { kind: "generation-off"; text: string };
 
 export interface SetCell {
 	text: string;
@@ -25,16 +24,14 @@ export interface SetCell {
 	// own name.
 	title: string;
 	// "implied": the species' only ability, not written in the note. "flagged":
-	// one the member can't have, or that no table knows.
+	// one the member can't have, or an unknown one.
 	state: "set" | "implied" | "empty" | "flagged";
 }
 
 export interface MoveCell {
 	move: MemberMove;
 	title: string;
-	// Its details are loading or failed. Separate from flagged: a learnset can
-	// rule a move out before its details arrive, or when they never do.
-	pending: boolean;
+	// Unknown, or one the member can't learn.
 	flagged: boolean;
 	// The category badge's, null for no badge.
 	category: MoveCategory | null;
@@ -47,8 +44,8 @@ export interface MemberCard {
 	ability: SetCell | null;
 	item: SetCell | null;
 	moves: MoveCell[];
-	// Moves are picked in a game the cached learnsets hold: none on Gens 1-2,
-	// nor before the member's row loads.
+	// Moves are picked in a game the pack's learnsets hold: none on Gens 1-2,
+	// nor for a member with no row.
 	canPickMoves: boolean;
 	// How many "+" to draw after the moves: none where moves can't be picked.
 	emptyMoveSlots: number;
@@ -83,13 +80,11 @@ function cardStatus(member: TeamMemberState, { generation }: MemberCardTeam): Ca
 			return { kind: "unknown", text: "Unknown Pokémon", suggestion: member.suggestion };
 		case "generation-off":
 			return { kind: "generation-off", text: `Gen ${member.memberGeneration ?? ""} is off` };
-		case "not-loaded":
-			return { kind: "not-loaded", text: "Couldn't load" };
 	}
 }
 
 // Written, or the species' only ability; "Choose" when there is a choice and
-// none is written. Picking needs the member's row, so before it loads only a
+// none is written. Picking needs the member's row, so without one only a
 // written ability is drawn (its picker removes it).
 function abilityCell(member: TeamMemberState, generation: number | null): SetCell | null {
 	const { ability } = member;
@@ -103,7 +98,7 @@ function abilityCell(member: TeamMemberState, generation: number | null): SetCel
 	return { text, title: text, state: "set" };
 }
 
-// Needs no row: the items table answers offline. A misspelt member's name is
+// Needs no row. A misspelt member's name is
 // fixed first, so it is offered nothing to hold.
 function itemCell(member: TeamMemberState, generation: number | null): SetCell | null {
 	const { item } = member;
@@ -121,18 +116,15 @@ function moveCell(move: MemberMove, member: TeamMemberState, team: MemberCardTea
 	return {
 		move,
 		title: moveTitle(move, member, team, dated),
-		pending: move.status === "loading" || move.status === "failed",
-		flagged: move.illegal || move.status === "unknown",
+		flagged: move.illegal || move.known === null,
 		category: move.shown && dated ? move.shown.category : null,
 	};
 }
 
 // A status move is named as one in any generation, badge or not.
 function moveTitle(move: MemberMove, member: TeamMemberState, { gameLabel }: MemberCardTeam, dated: boolean): string {
-	if (move.status === "unknown") return `${unknownMoveText(member, move.label)} · not counted`;
+	if (move.known === null) return `${unknownMoveText(member, move.label)} · not counted`;
 	const parts = [move.label];
-	if (move.status === "failed") parts.push("couldn't load, not counted");
-	if (move.status === "loading") parts.push("loading");
 	if (move.shown) parts.push(dated || move.shown.category === "status" ? `${move.shown.type}, ${move.shown.category}` : move.shown.type);
 	if (move.illegal) parts.push(`${memberText(member)} can't learn it in ${gameLabel}`);
 	return parts.join(" · ");

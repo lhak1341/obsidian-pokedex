@@ -8,8 +8,8 @@ import { FLAVOR_TEXT_TABS_BY_GEN, GENERATIONS, HELD_ITEMS_FROM_GEN, MOVE_VERSION
 import { type CompressedPack, DataPack } from "../src/data/DataPack";
 import { SHARED_ABILITY_KEYS } from "../src/data/nameKeys";
 import { PACK_PARTS, type PackChainNode, type PackInfo, type PackMove, type PackParts, type PackRow } from "../src/data/packParts";
-import { POKEMON_NAMES } from "../src/data/pokemonNames";
-import { TYPE_CHART_ERAS } from "../src/data/typeChart";
+import pokemonNames from "../src/data/pokemonNames.json";
+import typeChartTable from "../src/data/typeChart.json";
 import { compressPart } from "./compress-pack";
 import { sharedKeys } from "./named-records";
 import { parsePart } from "./pack-builder";
@@ -78,9 +78,9 @@ describe("the committed Data pack", () => {
 		expect(rowNames).toEqual(inOrder.map((r) => r.pokemonName));
 	});
 
-	it("has a row for exactly the Pokémon a Team member can be, by the same id and generation", () => {
+	it("has a row for exactly the Pokémon scripts/generate-pokemon-names.ts listed, by the same id and generation", () => {
 		const members = Object.fromEntries(rows.map((r) => [r.pokemonName, [r.id, r.generationId]]));
-		expect(members).toEqual(POKEMON_NAMES);
+		expect(members).toEqual(pokemonNames);
 	});
 
 	it("has a row for every dex number and all 57 regional forms, each name and id once", () => {
@@ -184,8 +184,8 @@ describe("the committed Data pack", () => {
 		}
 	});
 
-	it("has the type chart that typeChart.test.ts diffs against game data", () => {
-		expect(typeChart).toEqual(TYPE_CHART_ERAS);
+	it("has the type chart scripts/generate-type-chart.ts made on its own", () => {
+		expect(typeChart).toEqual(typeChartTable);
 	});
 
 	it("labels only regional forms, by the hand-kept table", () => {

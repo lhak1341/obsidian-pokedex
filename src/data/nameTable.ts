@@ -1,10 +1,11 @@
 import { closestName } from "../utils/typoMatch";
 import { itemKey } from "./nameKeys";
 
-// The lookup the move and ability names tables share (moveNames.ts,
-// abilityNames.ts), both from scripts/generate-move-ability-names.ts.
+// The lookup the Data pack's move and ability names share (moveNames.ts,
+// abilityNames.ts).
 
-// PokeAPI name -> [its English name, then any old names a past game printed].
+// The rows scripts/named-records.ts lists for the pack's builder: PokeAPI name
+// -> [its English name, then any old names a past game printed].
 export type NameTable = Record<string, [label: string, ...oldNames: string[]]>;
 
 // A name as the PokeAPI slug it is written as: lower-cased, punctuation but
@@ -23,16 +24,21 @@ export interface NamedRecord {
 	label: string;
 }
 
+// A record with any old names a past game printed for it.
+export interface WrittenRecord extends NamedRecord {
+	oldNames?: readonly string[];
+}
+
 export interface NameLookup {
-	// A record by its exact PokeAPI name, or null for one not in the table.
+	// A record by its exact PokeAPI name, or null for one there is none of.
 	named: (name: string) => NamedRecord | null;
 	// A record as a note may write it: its exact PokeAPI name first, then any
 	// spelling whose letters and digits equal its PokeAPI name's, English
 	// name's or an old name's, by the held items' key (findHoldableItem). null
-	// for one the table doesn't know, or a key two records share.
+	// for one no record has, or a key two records share.
 	find: (written: string) => NamedRecord | null;
 	// The record a misspelt one most likely meant ("Did you mean Thunderbolt?"):
-	// the closest PokeAPI or English name in the whole table, by the members'
+	// the closest PokeAPI or English name of every record, by the members'
 	// rule (closestName), so it needs no learnset and works offline. None for
 	// a name under five letters and digits: the allowance gives such a name no
 	// typo, but a completion is still 0 typos away ("thun" is inside Thunder).
@@ -41,18 +47,21 @@ export interface NameLookup {
 	closest: (written: string) => NamedRecord | null;
 }
 
-export function nameLookup(table: Readonly<NameTable>): NameLookup {
+// `records` is called at the first lookup, never before: importing a names
+// module must not unpack a part of the Data pack.
+export function nameLookup(records: () => readonly WrittenRecord[]): NameLookup {
+	let byName: Map<string, NamedRecord> | null = null;
 	const named = (name: string): NamedRecord | null => {
-		const entry = Object.prototype.hasOwnProperty.call(table, name) ? table[name] : undefined;
-		return entry ? { name, label: entry[0] } : null;
+		byName ??= new Map(records().map((record) => [record.name, { name: record.name, label: record.label }]));
+		return byName.get(name) ?? null;
 	};
 	// A key two records share maps to null: it finds neither.
 	let byKey: Map<string, string | null> | null = null;
 	const keyOwners = (): Map<string, string | null> => {
 		if (!byKey) {
 			const keys = new Map<string, string | null>();
-			for (const [name, texts] of Object.entries(table)) {
-				for (const key of new Set([name, ...texts].map(itemKey))) {
+			for (const { name, label, oldNames = [] } of records()) {
+				for (const key of new Set([name, label, ...oldNames].map(itemKey))) {
 					const owner = keys.get(key);
 					keys.set(key, owner === undefined || owner === name ? name : null);
 				}
@@ -74,7 +83,7 @@ export function nameLookup(table: Readonly<NameTable>): NameLookup {
 		if (itemKey(written).length < 5) return null;
 		// The English name also as a note reads it (writtenSlug: "As One" is
 		// as-one), so a written slug is compared with a slug.
-		suggestible ??= Object.entries(table).flatMap(([name, [label]]) => {
+		suggestible ??= records().flatMap(({ name, label }) => {
 			const texts = new Set([name, label.toLowerCase(), writtenSlug(label)]);
 			return [...texts].map((text): [string, string | null] => [text, keyOwners().get(itemKey(text)) === null ? null : name]);
 		});

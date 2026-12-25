@@ -1,6 +1,6 @@
-// Regenerates src/data/typeChart.json, which the plugin reads until the Data
-// pack replaces it (spec #93). How the chart is read from PokeAPI:
-// type-chart.ts. src/data/typeChart.test.ts diffs the result against game data.
+// Regenerates src/data/typeChart.json, which only committed-pack.test.ts reads,
+// to compare with the Data pack's chart; both go with #106. How the chart is read from PokeAPI:
+// type-chart.ts. src/data/typeChart.test.ts diffs the pack's against game data.
 //
 // Usage: bun run generate:type-chart
 

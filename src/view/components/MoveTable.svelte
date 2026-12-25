@@ -20,10 +20,8 @@
 		columnCount: number;
 		useTypeIcons: boolean;
 		useCategoryIcons: boolean;
-		// A move's Info popover text: its cached description, null when it has
-		// none, undefined while its details load (both read "No description
-		// available.").
-		describe: (name: string) => string | null | undefined;
+		// A move's Info popover text, null when PokeAPI has none.
+		describe: (name: string) => string | null;
 		onPick?: (move: MoveEntry) => void;
 	} = $props();
 
@@ -100,30 +98,22 @@
 						<td class="move-name-cell"><span class="pkdx-info-target" {...nameTarget(move.name)}>{moveText(move.name)}</span></td>
 						{#if showLevel}<td class="col-right num">{move.learnMethod === "level-up" ? move.levelLearnedAt : ""}</td>{/if}
 						<td class="col-center">
-							{#if shown}
-								<!-- Narrow, the name gives way to the type's icon (the
-								Type icons setting's look, with the name as its
-								tooltip): "Electric" alone took a quarter of the
-								table. -->
-								<span class="badge-wide"><TypeBadge type={shown.type} useIcon={useTypeIcons} /></span
-								><span class="badge-narrow"><TypeBadge type={shown.type} useIcon small /></span>
-							{:else}
-								…
-							{/if}
+							<!-- Narrow, the name gives way to the type's icon (the
+							Type icons setting's look, with the name as its
+							tooltip): "Electric" alone took a quarter of the
+							table. -->
+							<span class="badge-wide"><TypeBadge type={shown.type} useIcon={useTypeIcons} /></span
+							><span class="badge-narrow"><TypeBadge type={shown.type} useIcon small /></span>
 						</td>
 						{#if showCategory}
 							<td class="col-center">
-								{#if shown}
-									<span class="badge-wide"><CategoryBadge category={shown.category} useIcon={useCategoryIcons} /></span
-									><span class="badge-narrow"><CategoryBadge category={shown.category} useIcon small /></span>
-								{:else}
-									…
-								{/if}
+								<span class="badge-wide"><CategoryBadge category={shown.category} useIcon={useCategoryIcons} /></span
+								><span class="badge-narrow"><CategoryBadge category={shown.category} useIcon small /></span>
 							</td>
 						{/if}
-						<td class="col-right num">{shown ? (shown.power ?? "-") : "…"}</td>
-						<td class="col-right num col-acc">{shown ? (shown.accuracy ?? "-") : "…"}</td>
-						<td class="col-right num">{shown ? shown.pp : "…"}</td>
+						<td class="col-right num">{shown.power ?? "-"}</td>
+						<td class="col-right num col-acc">{shown.accuracy ?? "-"}</td>
+						<td class="col-right num">{shown.pp}</td>
 					</tr>
 				{/if}
 			{/each}

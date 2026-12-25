@@ -10,8 +10,7 @@
 
 	// A Team member's held-item picker (CONTEXT.md "Team member"): every item
 	// that exists in the team's generation (utils/itemPicker.ts), grouped,
-	// with a search, each with an Info popover of its effect from the items
-	// table (offline). A tap picks; the Team screen writes it and closes the
+	// with a search, each with an Info popover of its effect. A tap picks; the Team screen writes it and closes the
 	// picker. At phone width the Team screen shows it alone, as a full-screen
 	// sheet, as it does the move picker.
 	let { memberLabel, generation, current, sheet, loadItemImage, onPick, onRemove, onClose }: {

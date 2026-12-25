@@ -5,9 +5,8 @@ import type { MemberItem, TeamMemberState, TeamView } from "./teamAnalysis";
 import { describeTeamWarning, type TeamNote } from "./teamNote";
 
 // The Team screen's warnings row (CONTEXT.md "Warnings row"): every line it
-// shows, in order, and what its one Retry asks for again. The template loops
-// over the lines and draws Retry after them; the chip titles share this
-// file's phrases, not its lines, since a title is shaped per chip.
+// shows, in order. The chip titles share this file's phrases, not its lines,
+// since a title is shaped per chip.
 
 // A "Did you mean" fix on a line. The component does the write: a move's
 // through the move menu's Replace, writing the PokeAPI name into that one
@@ -22,35 +21,24 @@ export interface WarningLine {
 	fix: WarningFix | null;
 }
 
-export interface WarningsRow {
-	lines: WarningLine[];
-	// What Retry asks for again, so not lines.length: each move whose details
-	// failed once however many members have it (one load per move), and each
-	// evolution line that failed. 0 leaves Retry out.
-	retryCount: number;
-}
-
 export interface WarningsRowInput {
 	note: Pick<TeamNote, "warnings" | "generation">;
 	// The analysis (analyseTeam); null while no team is open.
-	view: Pick<TeamView, "members" | "warnings" | "failedMoves" | "unknownMoves" | "unknownAbilities"> | null;
-	// The evolution lines that failed, by row id (TeamLoadState).
-	failedChainIds: Iterable<number>;
+	view: Pick<TeamView, "members" | "warnings" | "unknownMoves" | "unknownAbilities"> | null;
 	// The team's game as the game dropdown names it ("Red/Blue").
 	gameLabel: string;
 }
 
 // The order: the note's own warnings, then how many members are counted;
 // then moves, abilities and held items, each kind's unknown lines (with a
-// "Did you mean" fix when one is close) just before its can't-have lines;
-// couldn't-load lines last, just before Retry.
-export function warningsRow({ note, view, failedChainIds, gameLabel }: WarningsRowInput): WarningsRow {
+// "Did you mean" fix when one is close) just before its can't-have lines.
+export function warningsRow({ note, view, gameLabel }: WarningsRowInput): WarningLine[] {
 	const roster = view?.members ?? [];
 	const lines: WarningLine[] = [];
 	const add = (text: string, fix: WarningFix | null = null) => lines.push({ text, fix });
 	for (const warning of note.warnings) add(describeTeamWarning(warning));
 	for (const warning of view?.warnings ?? []) add(warning);
-	// Hand-written values the tables don't know are kept and not counted;
+	// Hand-written values that are unknown are kept and not counted;
 	// those a member can't have in the team's generation or game are kept and
 	// counted (CONTEXT.md "Team member"). Each is named here, since a chip's
 	// title has no hover on a phone.
@@ -75,22 +63,7 @@ export function warningsRow({ note, view, failedChainIds, gameLabel }: WarningsR
 	for (const member of roster) {
 		if (member.item?.illegal) add(itemWarning(member, member.item, note.generation));
 	}
-	const failedMoves = view?.failedMoves ?? [];
-	for (const failed of failedMoves) {
-		const member = roster[failed.slot];
-		add(`${failed.label} (${member ? memberText(member) : failed.label}) not counted: couldn't load`);
-	}
-	// One line per failed line, named by its first member on the roster (a
-	// duplicate shares its chain).
-	let failedLines = 0;
-	for (const id of failedChainIds) {
-		const member = roster.find((m) => m.row?.id === id);
-		if (!member) continue;
-		failedLines++;
-		add(`${memberText(member)}'s evolution line couldn't load`);
-	}
-	const failedMoveNames = new Set(failedMoves.map((f) => f.move)).size;
-	return { lines, retryCount: failedMoveNames + failedLines };
+	return lines;
 }
 
 // The member's name as text no CSS capitalizes (a warning, a title).
@@ -106,7 +79,7 @@ export function unknownAbilityText(member: Pick<TeamMemberState, "row" | "name">
 	return `${memberText(member)}'s ability ${label} isn't an ability`;
 }
 
-// An item's name as the game prints it: the table's, else the slug as
+// An item's name as the game prints it: the pack's, else the slug as
 // written, split into words.
 export function itemText(item: MemberItem): string {
 	return item.known?.label ?? formatItemName(item.name);

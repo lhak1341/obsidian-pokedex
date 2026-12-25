@@ -24,12 +24,12 @@ export interface RosterMember {
 	// Its moves as the note has them (PokeAPI names), [] when none is set.
 	moveNames: string[];
 	// Its ability as read (readTeamNote's slug), null when none is set;
-	// matched against the ability names table by teamAnalysis.
+	// matched against the pack's abilities by teamAnalysis.
 	abilityName: string | null;
 	// Its held item as the note has it (a PokeAPI name), null when none is set.
 	itemName: string | null;
-	// The browse row for that name, or null when none is loaded: not yet, or
-	// never (a misspelt name, a turned-off generation).
+	// The browse row for that name, or null when there is none: an unknown name,
+	// or a turned-off generation.
 	row: TeamRow | null;
 	// At the team's generation; null without a row or a generation.
 	types: string[] | null;

@@ -2,7 +2,7 @@
 // hit connects: PokeAPI's power is one hit's, so Bullet Seed (25) would read
 // as weaker than Tackle. Hand-kept; a 2-to-5-hit move averages 3 (3.1 from Gen
 // 5), and Triple Kick and Triple Axel grow by their own power each hit (1 + 2
-// + 3). multiHitMoves.test.ts checks every name against the move names table.
+// + 3). multiHitMoves.test.ts checks every name against the pack's moves.
 const AVERAGE_HITS: Readonly<Record<string, number>> = {
 	"arm-thrust": 3, barrage: 3, "bone-rush": 3, "bullet-seed": 3, "comet-punch": 3, "double-slap": 3, "fury-attack": 3, "fury-swipes": 3,
 	"icicle-spear": 3, "pin-missile": 3, "rock-blast": 3, "scale-shot": 3, "spike-cannon": 3, "tail-slap": 3, "water-shuriken": 3,

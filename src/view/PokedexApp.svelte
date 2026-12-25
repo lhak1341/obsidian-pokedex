@@ -308,16 +308,8 @@
 		need the room the detail screen's rail gets. -->
 		<TeamScreen
 			{teams}
+			{repository}
 			{rows}
-			loadEvolutionChain={async (id) => repository.getEvolutionChain(id)}
-			loadLearnset={async (id) => repository.getLearnset(id)}
-			loadMoveDetail={async (name) => repository.getMoveDetails(name)}
-			getAbilityDescription={(name) => repository.getAbilityDescription(name)}
-			loadItemImage={(name) => repository.getItemImage(name)}
-			loadMoveDetails={async (names, onResult) => {
-				await tick();
-				for (const name of names) onResult(name, repository.getMoveDetails(name));
-			}}
 			{enabledGenerations}
 			onOpenSettings={openSettings}
 			useTypeIcons={settings.useTypeIcons}

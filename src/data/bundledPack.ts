@@ -12,9 +12,10 @@ import rows from "./pack/rows.jsonl";
 import typeChart from "./pack/typeChart.jsonl";
 import { DataPack } from "./DataPack";
 
-// The committed Data pack as main.js carries it. Only main.ts imports this:
-// the .jsonl imports resolve through esbuild alone (scripts/compress-pack.ts),
-// so a test that reached it would fail to load.
+// The committed Data pack as main.js carries it: main.ts gives it to the
+// repository, and the name lookups and type chart read it themselves
+// (moveNames.ts, typeChart.ts and kin), each part at its first lookup. Nothing
+// the pack's builder imports may import this, or it reads what it writes.
 export const bundledPack = new DataPack({
 	abilities, chains, encounters, flavorTexts, forms, items, learnsets, moves, rowlessForms, rows, typeChart,
 }, info.imageExceptions);

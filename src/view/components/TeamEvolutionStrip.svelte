@@ -8,10 +8,12 @@
 	// as many of the line's other branches as the card has room for, and "+N"
 	// for the rest. A tap on a stage swaps the member for it; "+N" opens the
 	// rest as a menu.
-	let { strip, titleOf, onPick, onMore }: {
+	let { strip, titleOf, noteOf, onPick, onMore }: {
 		strip: EvolutionStrip;
 		// A stage's name as its tooltip says it ("Leafeon · not in Gen 3").
 		titleOf: (stage: StripStage) => string;
+		// The line under the strip, given the stages it draws; null for none.
+		noteOf: (drawn: readonly StripStage[]) => string | null;
 		onPick: (stage: StripStage) => void;
 		onMore: (anchor: HTMLElement, stages: readonly StripStage[]) => void;
 	} = $props();
@@ -32,6 +34,7 @@
 	const shown = $derived(width === 0 ? 0 : shownBranchCount(width, STAGE_WIDTH, MORE_WIDTH, strip.stages.length, strip.branches.length));
 	const stages = $derived([...strip.stages, ...strip.branches.slice(0, shown)]);
 	const rest = $derived(strip.branches.slice(shown));
+	const note = $derived(noteOf(stages));
 </script>
 
 <!-- The card's full width, so its own size is the room the strip has. -->
@@ -45,7 +48,7 @@
 				class:later={stage.laterGeneration}
 				aria-current={stage.current ? "true" : undefined}
 				aria-label={titleOf(stage)}
-				disabled={stage.current || stage.pokemonName === null}
+				disabled={stage.current || stage.offGeneration !== null}
 				onclick={() => onPick(stage)}
 			>
 				<Sprite id={stage.id} letters={stage.name.slice(0, 2)} />
@@ -61,6 +64,7 @@
 		{/if}
 	</div>
 </div>
+{#if note}<p class="evo-note">{note}</p>{/if}
 
 <style>
 	.evo-fit {
@@ -114,5 +118,10 @@
 		color: var(--lk-text-muted);
 		font-size: 0.8em;
 		line-height: 24px;
+	}
+	.evo-note {
+		margin: 0;
+		color: var(--lk-text-muted);
+		font-size: 0.75em;
 	}
 </style>

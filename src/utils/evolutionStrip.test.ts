@@ -8,7 +8,10 @@ import {
 	type SpeciesVariety,
 } from "../data/normalize";
 import type { PokedexTableRow, RawEvolutionChain, RawEvolutionChainLink } from "../data/types";
-import { evolutionStrip, preEvolutions, shownBranchCount, stageTitle, type StripStage } from "./evolutionStrip";
+import { FakePokeApiClient, MemoryCacheStore } from "../data/__fixtures__/fakes";
+import { bundledPack } from "../data/bundledPack";
+import { PokedexRepository } from "../data/PokedexRepository";
+import { evolutionStrip, preEvolutions, shownBranchCount, stageTitle, stripNote, type StripStage } from "./evolutionStrip";
 import { formatPokemonDisplayName } from "./pokemonDisplay";
 
 // The chain a member's strip is drawn from, made the way the Data pack's
@@ -50,6 +53,7 @@ async function stripFor(
 	member: PokedexTableRow,
 	teamGeneration: number | null,
 	rows: readonly PokedexTableRow[] = ROWS,
+	enabled: readonly number[] = [],
 ) {
 	const link = typeof root === "string" ? canonicalizeEvolutionChain(raw[root]).chain : root;
 	const speciesName = member.name;
@@ -57,7 +61,7 @@ async function stripFor(
 		normalizeEvolutionChainForViewed(link, { id: member.id, pokemonName: member.pokemonName, speciesName }),
 		varietiesOf,
 	);
-	return evolutionStrip(chain, member.id, new Map(rows.map((row) => [row.id, row])), teamGeneration);
+	return evolutionStrip(chain, member.id, new Map(rows.map((row) => [row.id, row])), enabled, teamGeneration);
 }
 
 const row = (pokemonName: string) => {
@@ -124,29 +128,99 @@ describe("evolutionStrip", () => {
 		expect(await stripFor(rotom, species("rotom", 479), 4, [species("rotom", 479)])).toBeNull();
 	});
 
-	it("shows a stage whose row isn't loaded, without a name to choose (its generation turned off)", async () => {
-		const strip = await stripFor("magnemite", row("magneton"), 4, ROWS.filter((r) => r.pokemonName !== "magnezone"));
-		const magnezone = strip?.stages[2];
-		expect(magnezone?.name).toBe("magnezone");
+	it("draws a stage whose generation is off, and says which it is", async () => {
+		// Magnezone is Gen 4's, on a Gen 1 team: off, which is why it can't be
+		// chosen, whatever the team's generation has.
+		const strip = await stripFor("magnemite", row("magneton"), 1, ROWS, [1, 2, 3]);
+		expect(show(strip?.stages ?? [])).toEqual(["magnemite", "magneton*", "magnezone"]);
+		expect(strip?.stages.map((s) => s.offGeneration)).toEqual([null, null, 4]);
 		// Its sprite is asked for by this id.
-		expect(magnezone?.id).toBe(462);
-		expect(magnezone?.pokemonName).toBeNull();
-		expect(magnezone?.laterGeneration).toBe(false);
+		expect(strip?.stages[2]?.id).toBe(462);
+	});
+});
+
+// Over the committed pack, whose chains hold forms with no row of their own.
+describe("evolutionStrip, from the pack", () => {
+	const repository = new PokedexRepository(new FakePokeApiClient(), new MemoryCacheStore(), bundledPack);
+	const allRows = new Map(repository.getTableRows().map((r) => [r.id, r]));
+	const stripOf = (id: number) => {
+		const chain = repository.getEvolutionChain(id);
+		if (!chain) throw new Error(`no chain for ${id}`);
+		return evolutionStrip(chain, id, allRows, [], 9);
+	};
+
+	it("leaves out a stage that can't be a member, however its generation is set (Midnight Lycanroc)", () => {
+		const chain = repository.getEvolutionChain(744);
+		expect(chain?.children.map((c) => c.id)).toEqual([745, 10126, 10152]);
+		// One stage left after Rockruff, so a plain line, not a branch behind "+N".
+		const strip = stripOf(744);
+		expect(strip?.stages.map((s) => s.pokemonName)).toEqual(["rockruff", "lycanroc-midday"]);
+		expect(strip?.branches).toEqual([]);
+	});
+
+	it("leaves out three-segment Dudunsparce", () => {
+		expect(stripOf(206)?.stages.map((s) => s.pokemonName)).toEqual(["dunsparce", "dudunsparce-two-segment"]);
+		expect(stripOf(206)?.branches).toEqual([]);
+	});
+
+	it("draws every row of every line it draws, as a stage or a branch", () => {
+		// Leaving out a form must never drop a row past it.
+		const missing = [...allRows.values()].flatMap((r) => {
+			const strip = stripOf(r.id);
+			if (!strip) return [];
+			const drawn = new Set([...strip.stages, ...strip.branches].map((s) => s.id));
+			const ids = (node: NonNullable<ReturnType<typeof repository.getEvolutionChain>>): number[] => [node.id, ...node.children.flatMap(ids)];
+			const chain = repository.getEvolutionChain(r.id);
+			return chain ? ids(chain).filter((id) => allRows.has(id) && !drawn.has(id)) : [];
+		});
+		expect(missing).toEqual([]);
 	});
 });
 
 describe("stageTitle", () => {
-	const titles = async (teamGeneration: number | null, rows?: readonly PokedexTableRow[]) =>
-		(await stripFor("magnemite", row("magneton"), teamGeneration, rows))?.stages.map((s) => stageTitle(s, teamGeneration));
+	const titles = async (teamGeneration: number | null, enabled?: readonly number[]) =>
+		(await stripFor("magnemite", row("magneton"), teamGeneration, ROWS, enabled))?.stages.map((s) => stageTitle(s, teamGeneration));
 
 	it("names a stage, and says when the team's generation doesn't have it", async () => {
 		expect(await titles(1)).toEqual(["Magnemite", "Magneton", "Magnezone · not in Gen 1"]);
 		expect(await titles(null)).toEqual(["Magnemite", "Magneton", "Magnezone"]);
 	});
 
-	it("says when no row is loaded for it", async () => {
-		const loaded = ROWS.filter((r) => r.pokemonName !== "magnemite");
-		expect(await titles(4, loaded)).toEqual(["Magnemite · not loaded", "Magneton", "Magnezone"]);
+	it("says a stage's generation is off, rather than that the team's doesn't have it", async () => {
+		expect(await titles(1, [1])).toEqual(["Magnemite", "Magneton", "Magnezone · Gen 4 is off"]);
+	});
+});
+
+describe("stripNote", () => {
+	const noteFor = async (root: string, member: string, teamGeneration: number | null, enabled: readonly number[], options: { drawn?: number; markLater?: boolean } = {}) => {
+		const strip = await stripFor(root, row(member), teamGeneration, ROWS, enabled);
+		if (!strip) throw new Error("no strip");
+		return stripNote([...strip.stages, ...strip.branches.slice(0, options.drawn ?? 0)], teamGeneration, options.markLater ?? true);
+	};
+
+	it("says why a stage is dashed, and why one can't be chosen", async () => {
+		expect(await noteFor("magnemite", "magneton", 4, [])).toBeNull();
+		expect(await noteFor("magnemite", "magneton", 1, [])).toBe("Dashed: not in Gen 1");
+		expect(await noteFor("magnemite", "magneton", 4, [1])).toBe("Can't be chosen: Gen 4 is off");
+	});
+
+	it("says both, and leaves the first out where the member's own card says it", async () => {
+		// Pichu is Gen 2's and on, Alolan Raichu Gen 7's and off.
+		expect(await noteFor("pichu", "raichu-alola", 1, [1, 2])).toBe("Dashed: not in Gen 1 · Can't be chosen: Gen 7 is off");
+		expect(await noteFor("pichu", "raichu-alola", 1, [1, 2], { markLater: false })).toBe("Can't be chosen: Gen 7 is off");
+	});
+
+	it("explains a dashed branch beside the line as it does a dashed stage in it", async () => {
+		// Umbreon's fifth branch is Leafeon, Gen 4's.
+		expect(await noteFor("eevee", "umbreon", 2, [], { drawn: 4 })).toBeNull();
+		expect(await noteFor("eevee", "umbreon", 2, [], { drawn: 5 })).toBe("Dashed: not in Gen 2");
+	});
+
+	it("names each generation that is off once, among the stages drawn", async () => {
+		// Eevee's branches: three of Gen 1, two each of Gens 2 and 4, one of Gen 6.
+		expect(await noteFor("eevee", "eevee", 1, [1])).toBeNull();
+		expect(await noteFor("eevee", "eevee", 1, [1], { drawn: 4 })).toBe("Can't be chosen: Gen 2 is off");
+		expect(await noteFor("eevee", "eevee", 1, [1], { drawn: 8 })).toBe("Can't be chosen: Gens 2, 4 and 6 are off");
 	});
 });
 

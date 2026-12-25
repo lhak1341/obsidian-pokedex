@@ -1,14 +1,13 @@
 import type { TypeName } from "../data/constants";
-import { knownGeneration, POKEMON_NAMES } from "../data/pokemonNames";
+import { knownGeneration, knownPokemon } from "../data/pokemonNames";
 import { type AbilityName, closestAbility, findAbility } from "../data/abilityNames";
 import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbilities";
 import { type TypeChartUse, typeChartUse } from "../data/fixedDamageMoves";
 import { findHoldableItem, hasHeldItems, type HoldableItem } from "../data/holdableItems";
 import { closestMove, findMove, moveKey, type MoveName } from "../data/moveNames";
 import { averageHits } from "../data/multiHitMoves";
-import type { AbilityEntry, MoveDetail, MoveEntry, PokedexTableRow } from "../data/types";
+import type { AbilityEntry, MoveDetail, PokedexTableRow } from "../data/types";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
-import { matchesGenerations } from "./filterPokemon";
 import { type MoveForGame, resolveMoveForGame } from "./moveForGame";
 import { formatItemName } from "./pokemonDisplay";
 import { hasAbilities, isTeamGame, teamGame, type TeamNote } from "./teamNote";
@@ -25,24 +24,20 @@ import { closestName } from "./typoMatch";
 // generation member (Alolan Rattata on a Gen 1 team) is left out rather than
 // typed as if it were in the team's generation, which would quietly analyse
 // a different Pokémon; its column still shows, faded. A member with no row is
-// told apart offline by the Pokémon names table (#63), so a typo is never
-// taken for a network problem:
-// - "unknown": not a name in the table (misspelt, or a Pokémon PokeAPI added
-//   after the table was generated);
-// - "generation-off": a real Pokémon whose generation is turned off, so it
-//   has no browse row;
-// - "not-loaded": a real Pokémon in an enabled generation with no row:
-//   none while the names table and the Data pack list the same Pokémon.
-export type Uncounted = "later-generation" | "unknown" | "generation-off" | "not-loaded";
+// one of two:
+// - "unknown": not a Pokémon of the Data pack (misspelt, or newer than it);
+// - "generation-off": one the pack has, whose generation is turned off. That is
+//   the only thing that keeps a pack row from the browse rows.
+export type Uncounted = "later-generation" | "unknown" | "generation-off";
 
 // One of a member's moves, as its slot on the card draws it.
 export interface MemberMove {
 	// As read from the note (readTeamNote's slug): what the move menu's writes
 	// find the entry by.
 	name: string;
-	// Its record in the move names table, matched by any spelling of a real
-	// move ("Thunder Bolt", "Hi Jump Kick"), or null for one the table doesn't
-	// know.
+	// The real move it is, matched by any spelling of one ("Thunder Bolt", "Hi
+	// Jump Kick"), or null for an unknown one (misspelt, or newer than the Data
+	// pack), which is left out of offence.
 	known: MoveName | null;
 	// What its details and the learnset are looked up by: the matched PokeAPI
 	// name, else the name as read.
@@ -50,21 +45,16 @@ export interface MemberMove {
 	// What its chip, title and warnings show: the English name, else the name
 	// as read, in words.
 	label: string;
-	// "loading" until its details arrive, "failed" when they couldn't load
-	// (offline and not cached), "unknown" when the table doesn't know it
-	// (misspelt, or newer than the table): never loaded, so never failed or
-	// retried. Any of the three is left out of offence.
-	status: "loaded" | "loading" | "failed" | "unknown";
-	// For "unknown": the closest move in the table ("Did you mean
-	// Thunderbolt?"), or null when none is close or the member already has
-	// it. null otherwise.
+	// For an unknown one: the closest move ("Did you mean Thunderbolt?"), or
+	// null when none is close or the member already has it. null otherwise.
 	suggestion: MoveName | null;
-	// Its values in the team's game, null unless loaded.
+	// Its values in the team's game, null for an unknown move or on a team
+	// without a generation.
 	shown: MoveForGame | null;
-	// The member's learnset is loaded and doesn't teach it in the team's
-	// game. Kept, flagged and still counted: never removed. Never on a Gen 1-2
-	// team, whose games the cached learnsets don't hold, nor for an unknown
-	// move, which no learnset could name.
+	// Neither the member nor a pre-evolution learns it in the team's game. Kept,
+	// flagged and still counted: never removed. Never on a Gen 1-2 team, whose
+	// games the pack's learnsets don't hold, nor for a member with no row, nor
+	// for an unknown move, which no learnset could name.
 	illegal: boolean;
 }
 
@@ -74,9 +64,8 @@ export interface MemberAbility {
 	// As read from the note (readTeamNote's slug), or the species' one
 	// ability's PokeAPI name when none is written.
 	name: string;
-	// Its record in the ability names table, matched by any spelling of a
-	// real ability ("Thick-Fat", "ThickFat"), or null for one the table
-	// doesn't know.
+	// The real ability it is, matched by any spelling of one ("Thick-Fat",
+	// "ThickFat"), or null for one the pack doesn't know.
 	known: AbilityName | null;
 	// What legality, the defence effect and the picker's chosen option are
 	// keyed by: the matched PokeAPI name, else the name as read.
@@ -87,15 +76,15 @@ export interface MemberAbility {
 	// Written in the note; else the species' one ability at the team's
 	// generation, which leaves nothing to pick (Gengar's Levitate in Gen 3).
 	written: boolean;
-	// Written, the member's row is loaded, and the species has no such ability
-	// at the team's generation. Kept, flagged and still counted. Never for an
+	// Written, the member has a row, and the species has no such ability at the
+	// team's generation. Kept, flagged and still counted. Never for an
 	// unknown ability, which no species could list.
 	illegal: boolean;
-	// Written and the table doesn't know it (misspelt, newer than the table, or
-	// a bare "As One"): told apart offline, judged on defence as no ability
+	// Written and the pack doesn't know it (misspelt, newer than the pack, or
+	// a bare "As One"): judged on defence as no ability
 	// (its key names no effect), with no fallback to the species' only one.
 	unknown: boolean;
-	// For an unknown one: the closest ability in the table ("Did you mean
+	// For an unknown one: the closest ability ("Did you mean
 	// Static?"), or null when none is close. null otherwise.
 	suggestion: AbilityName | null;
 }
@@ -105,12 +94,12 @@ export interface MemberAbility {
 export interface MemberItem {
 	// A PokeAPI item name, as written.
 	name: string;
-	// Its entry in the holdable items table, or null for a name not in it.
+	// The holdable item it is, or null for a name that is none.
 	// Found by its PokeAPI name or its name as the game prints it ("Normalium
 	// Z" is `normalium-z--held`).
 	known: HoldableItem | null;
 	// Kept, flagged and still shown: "unknown" when it isn't a held item the
-	// table knows (misspelt, a Potion, or newer than the table), "later-
+	// pack knows (misspelt, a Potion, or newer than the pack), "later-
 	// generation" when it first exists after the team's generation (Covert
 	// Cloak on a Gen 4 team).
 	illegal: "unknown" | "later-generation" | null;
@@ -130,41 +119,33 @@ export interface TeamMemberState extends RosterMember {
 	// a written one is ignored and warned about by readTeamNote) or without a
 	// generation.
 	item: MemberItem | null;
-	// The member has moves and none of them loaded: left out of offence
+	// The member has moves and all of them are unknown: left out of offence
 	// rather than judged by STAB, which would analyse a different set.
 	offenceUncounted: boolean;
 	uncounted: Uncounted | null;
-	// For "unknown": the closest name in the table ("Did you mean pikachu?"),
+	// For "unknown": the closest real name ("Did you mean pikachu?"),
 	// or null when none is close. null otherwise.
 	suggestion: string | null;
 	// The member's own generation as its browse row holds it (a Regional
-	// form's own, Alolan Rattata 7), from the names table, or null when the
-	// name isn't in it. "generation-off" names it.
+	// form's own, Alolan Rattata 7), whether or not it is on, or null for an
+	// unknown name. "generation-off" names it.
 	memberGeneration: number | null;
 }
 
 // What the data layer has for a team beside its roster (teamRoster).
 export interface TeamData {
-	// None means all, as matchesGenerations reads it.
-	enabledGenerations: readonly number[];
-	// Each move's cached details by PokeAPI name: null when its load failed,
-	// missing while it loads.
-	moveDetails: ReadonlyMap<string, MoveDetail | null>;
-	// Each member's learnset by its PokeAPI name, every game the cache keeps;
-	// missing until its own and its pre-evolutions' have all loaded, and then
-	// nothing is flagged illegal.
-	learnsets: ReadonlyMap<string, readonly MoveEntry[]>;
-	// Each member's pre-evolutions' learnsets, first stage first (Staryu's for
-	// Starmie): a move one of them learns in the game is legal on the member
-	// (CONTEXT.md "Pre-evolution move"). Missing for a first stage.
-	preEvolutionLearnsets: ReadonlyMap<string, readonly (readonly MoveEntry[])[]>;
+	// A move's details by its PokeAPI name (the repository's getMoveDetails).
+	detailsOf: (move: string) => MoveDetail;
+	// Whether the Pokémon with this row id can know a move in a game, learned
+	// itself or as an earlier stage (TeamLines.canLearn).
+	canLearn: (rowId: number, move: string, game: string) => boolean;
 }
 
 export interface DefenceRow {
 	// The attacking type.
 	type: TypeName;
 	// Per slot, the member's multiplier against it: 0, 0.25, 0.5, 1, 2 or 4.
-	// null where the member hasn't loaded. An uncounted member's value shows
+	// null where the member has no row. An uncounted member's value shows
 	// but is in none of the counts.
 	multipliers: (number | null)[];
 	// Counts of counted members, never sums of multipliers: weak is 2x or 4x,
@@ -230,14 +211,10 @@ export interface TeamView {
 	warnings: string[];
 	// The game moves are judged in (teamGame), null without a generation.
 	game: string | null;
-	// Every move whose details couldn't load, by slot: named as uncounted
-	// under the screen's one Retry.
-	// `move` is the details' key (MemberMove.key), `label` its chip's text.
-	failedMoves: { slot: number; move: string; label: string }[];
-	// Every move the table doesn't know, by slot: `move` as read (what a
+	// Every unknown move, by slot: `move` as read (what a
 	// "Did you mean" fix replaces), `label` its chip's text.
 	unknownMoves: { slot: number; move: string; label: string; suggestion: MoveName | null }[];
-	// Every written ability the table doesn't know, by slot: `ability` as
+	// Every unknown written ability, by slot: `ability` as
 	// read, `label` its chip's text.
 	unknownAbilities: { slot: number; ability: string; label: string; suggestion: AbilityName | null }[];
 	analysis: TeamAnalysis | null;
@@ -351,24 +328,22 @@ export function isLaterGeneration(row: Pick<PokedexTableRow, "generationId">, ge
 	return generation !== null && row.generationId > generation;
 }
 
-// The names table's names, lowest id first: the order closestName breaks a
-// last tie by. The table isn't in id order (regional forms sit by name).
+// Every known name, lowest id first: the order closestName breaks a last tie
+// by. The pack isn't in id order (a regional form follows its base).
 let namesById: [string, string][] | null = null;
 
-// The name in the Pokémon names table closest to a misspelt member, by Typo
-// tolerance's rule (closestName, CONTEXT.md); a last tie goes to the lower id.
+// The known name closest to a misspelt member, by Typo tolerance's rule (closestName, CONTEXT.md); a last tie goes to the lower id.
 export function closestPokemonName(written: string): string | null {
-	namesById ??= Object.entries(POKEMON_NAMES)
-		.sort(([, [a]], [, [b]]) => a - b)
+	namesById ??= [...knownPokemon()]
+		.sort(([, a], [, b]) => a.id - b.id)
 		.map(([name]): [string, string] => [name, name]);
 	return closestName(written, namesById);
 }
 
 function memberMoves(member: RosterMember, generation: number | null, game: string | null, data: TeamData): MemberMove[] {
-	// A learnset can only answer for a game the cache keeps: a pickable one.
+	const { row } = member;
+	// A learnset can only answer for a game the pack keeps: a pickable one.
 	const checkable = generation !== null && isTeamGame(generation, game);
-	const own = checkable ? data.learnsets.get(member.name) : undefined;
-	const learnset = own && [own, ...(data.preEvolutionLearnsets.get(member.name) ?? [])].flat();
 	// A suggestion the member already has is dropped: the fix's Replace would
 	// refuse it as a second copy.
 	const held = new Set(member.moveNames.map(moveKey));
@@ -379,13 +354,11 @@ function memberMoves(member: RosterMember, generation: number | null, game: stri
 		if (!known) {
 			const closest = closestMove(name);
 			const suggestion = closest && !held.has(closest.name) ? closest : null;
-			return { name, known, key, label, status: "unknown", suggestion, shown: null, illegal: false };
+			return { name, known, key, label, suggestion, shown: null, illegal: false };
 		}
-		const detail = data.moveDetails.get(key);
-		const status = detail === undefined ? "loading" : detail === null ? "failed" : "loaded";
-		const shown = detail && game !== null ? resolveMoveForGame(key, detail, game) : null;
-		const illegal = !!learnset && game !== null && !learnset.some((m) => m.name === key && m.versionGroup === game);
-		return { name, known, key, label, status, suggestion: null, shown, illegal };
+		const shown = game === null ? null : resolveMoveForGame(key, data.detailsOf(key), game);
+		const illegal = checkable && row !== null && game !== null && !data.canLearn(row.id, key, game);
+		return { name, known, key, label, suggestion: null, shown, illegal };
 	});
 }
 
@@ -409,13 +382,13 @@ function memberAbility(member: RosterMember, generation: number | null): Pick<Te
 	return { ability: implied, abilityOptions };
 }
 
-// An ability as read, matched against the ability names table.
+// An ability as read, matched against the pack's.
 function abilityAsRead(name: string): Pick<MemberAbility, "name" | "known" | "key" | "label"> {
 	const known = findAbility(name);
 	return { name, known, key: known?.name ?? name, label: known?.label ?? formatItemName(name) };
 }
 
-// Needs no row: the items table answers offline.
+// Needs no row.
 function memberItem(member: RosterMember, generation: number | null): MemberItem | null {
 	if (member.itemName === null || generation === null || !hasHeldItems(generation)) return null;
 	const known = findHoldableItem(member.itemName);
@@ -432,24 +405,18 @@ function memberState(member: RosterMember, generation: number | null, game: stri
 		moves,
 		...abilities,
 		item: memberItem(member, generation),
-		offenceUncounted: moves.length > 0 && !moves.some((m) => m.status === "loaded"),
+		offenceUncounted: moves.length > 0 && moves.every((m) => m.known === null),
 		uncounted,
 		suggestion,
 		memberGeneration,
 	});
-	const { enabledGenerations } = data;
-	// A row always counts as known: one PokeAPI added after the table was
-	// generated still loads by its name.
 	if (member.row) return state(isLaterGeneration(member.row, generation) ? "later-generation" : null);
-	if (memberGeneration === null) return state("unknown", closestPokemonName(member.name));
-	// The browse scope's own rule, so "off" here is exactly "never loaded there".
-	const on = matchesGenerations({ generationId: memberGeneration }, [...enabledGenerations]);
-	return state(on ? "not-loaded" : "generation-off");
+	return memberGeneration === null ? state("unknown", closestPokemonName(member.name)) : state("generation-off");
 }
 
 // What a counted member attacks with in the era: its damaging moves
-// in the team's game where it has moves (status moves ignored, and so are
-// moves still loading or failed), else its own types (STAB). A type the era lacks
+// in the team's game where it has moves (status and unknown moves ignored),
+// else its own types (STAB). A type the era lacks
 // (a hand-written later move) hits nothing there.
 export function attacksOf(era: TypeChartEra, member: TeamMemberState, generation: number): Attack[] {
 	const types = member.types ?? [];
@@ -468,27 +435,25 @@ export function stabAttacks(types: readonly string[]): Attack[] {
 
 export const isDamaging = (move: MemberMove) => move.shown !== null && move.shown.category !== "status";
 
-// `roster` is teamRoster's for this same team. The caller builds it, since what
-// the analysis reads (TeamLoadState's loads) is asked for from it first.
+// `roster` is teamRoster's for this same team.
 export function analyseTeam(team: Pick<TeamNote, "generation" | "game">, roster: readonly RosterMember[], data: TeamData): TeamView {
 	const game = teamGame(team);
 	const members = roster.map((m) => memberState(m, team.generation, game, data));
-	const failedMoves = members.flatMap((m) => m.moves.flatMap((move) => (move.status === "failed" ? [{ slot: m.slot, move: move.key, label: move.label }] : [])));
 	const unknownMoves = members.flatMap((m) =>
-		m.moves.flatMap((move) => (move.status === "unknown" ? [{ slot: m.slot, move: move.name, label: move.label, suggestion: move.suggestion }] : [])),
+		m.moves.flatMap((move) => (move.known === null ? [{ slot: m.slot, move: move.name, label: move.label, suggestion: move.suggestion }] : [])),
 	);
 	const unknownAbilities = members.flatMap((m) =>
 		m.ability?.unknown ? [{ slot: m.slot, ability: m.ability.name, label: m.ability.label, suggestion: m.ability.suggestion }] : [],
 	);
 	const era = team.generation === null ? undefined : typeChartEra(team.generation);
-	if (!era || team.generation === null) return { members, warnings: [], game, failedMoves, unknownMoves, unknownAbilities, analysis: null };
+	if (!era || team.generation === null) return { members, warnings: [], game, unknownMoves, unknownAbilities, analysis: null };
 
 	const counted = members.filter((m) => m.uncounted === null).length;
 	const offenceCounted = members.filter((m) => m.uncounted === null && !m.offenceUncounted).length;
 	const warnings = counted < members.length ? [`${counted} of ${members.length} members counted`] : [];
 	if (offenceCounted < counted) warnings.push(`${offenceCounted} of ${members.length} members counted on offence`);
 	// Nothing to judge: every count would be 0 and every type a finding.
-	if (counted === 0) return { members, warnings, game, failedMoves, unknownMoves, unknownAbilities, analysis: null };
+	if (counted === 0) return { members, warnings, game, unknownMoves, unknownAbilities, analysis: null };
 
 	const generation = team.generation;
 	const defence = era.types.map((type): DefenceRow => {
@@ -516,11 +481,11 @@ export function analyseTeam(team: Pick<TeamNote, "generation" | "game">, roster:
 		const attacks = attacksOf(era, m, generation);
 		return attacks.length > 0 ? [{ slot: m.slot, attacks }] : [];
 	});
-	// Said only once every counted member's moves are known: one still loading,
-	// failed or unknown may be the damaging one.
+	// Said only when every counted member's moves are known: an unknown one may
+	// be the damaging one.
 	const noDamagingMove = members
 		.filter((m) => m.uncounted === null)
-		.every((m) => m.moves.length > 0 && m.moves.every((move) => move.status === "loaded" && !isDamaging(move)));
+		.every((m) => m.moves.length > 0 && m.moves.every((move) => move.known !== null && !isDamaging(move)));
 	const coverage = attackers.length === 0 ? [] : era.types.map((type): CoverageRow => {
 		const all = attackers.flatMap(({ slot, attacks }) => {
 			const hit = bestAttack(attacks, (attacking) => typeMultiplier(era, attacking, type));
@@ -545,7 +510,6 @@ export function analyseTeam(team: Pick<TeamNote, "generation" | "game">, roster:
 		members,
 		warnings,
 		game,
-		failedMoves,
 		unknownMoves,
 		unknownAbilities,
 		analysis: { headlines: headlinesOf(defence, coverage, noDamagingMove), defence, coverage, footnote: TEAM_ANALYSIS_FOOTNOTE },

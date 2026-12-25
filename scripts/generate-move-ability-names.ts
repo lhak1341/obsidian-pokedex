@@ -1,5 +1,5 @@
-// Regenerates src/data/moveNames.json and src/data/abilityNames.json, which the
-// plugin reads until the Data pack replaces them (spec #93): every move and
+// Regenerates src/data/moveNames.json and src/data/abilityNames.json, which
+// nothing reads since the Data pack replaced them; all go with #106. They hold every move and
 // ability a hand-written Team value can name, by its PokeAPI name. Which ones,
 // and how they are matched: named-records.ts. The run fails when two records
 // of one table share a key.

@@ -40,13 +40,13 @@ CONTEXT.md defines the capitalised terms used here and the ADRs hold the measure
 
 ## Testing
 
-- Vitest has no Svelte plugin or jsdom (ADR-0003), so a `.svelte.ts` rune module can't be tested. Put the branching in `utils/` (`pressHold.ts`), a plain class the screen mirrors when it holds loaders or counters (`TeamLoadState`, `TeamEdits`), or for one value with one rule a tagged type and a pure function (`teamOpenPicker.ts`); and give a DOM-bound module its DOM piece as a parameter so a test passes a fake (`settleEvolutionLayout(…, read, apply)`, `keepTopRow`; fakes in `view/__fixtures__/`).
+- Vitest has no Svelte plugin or jsdom (ADR-0003), so a `.svelte.ts` rune module can't be tested. Put the branching in `utils/` (`pressHold.ts`), a plain class the screen mirrors when it holds loaders or counters (`DetailLoadState`, `TeamEdits`), or for one value with one rule a tagged type and a pure function (`teamOpenPicker.ts`); and give a DOM-bound module its DOM piece as a parameter so a test passes a fake (`settleEvolutionLayout(…, read, apply)`, `keepTopRow`; fakes in `view/__fixtures__/`).
 - An async settle loop that an event starts takes a run counter so a newer event stops the older run, and a superseded unsettled run's target carries to the newer one (two Card size loops once scrolled toward their own anchors in turn, 55px off).
 
 ## PokeAPI-driven rendering
 
 - PokeAPI images do not place or scale their content consistently in the canvas, so a layout that frames one tightly sizes and centres it by its alpha bbox (`contentBounds`/`contentScale`, `imageBounds.ts`). Treat "this sprite looks bigger/smaller" as a bbox scan of the whole variety group before assuming a plugin bug.
-- A PokeAPI name is a slug, not display text ("Vise Grip" is `vice-grip`): match letters and digits against a generated table's names (`findHoldableItem`, `findMove`) on both sides of a comparison (`moveKey`), and show its English name. CSS `text-transform: capitalize` suits a one-word Pokémon name only; outside the styled DOM (a `Menu` title, a `Notice`) use `pokemonNameText`, and for a slug no table names `formatItemName`, which survives a doubled hyphen.
+- A PokeAPI name is a slug, not display text ("Vise Grip" is `vice-grip`): match letters and digits against the Data pack's names (`findHoldableItem`, `findMove`) on both sides of a comparison (`moveKey`), and show its English name. CSS `text-transform: capitalize` suits a one-word Pokémon name only; outside the styled DOM (a `Menu` title, a `Notice`) use `pokemonNameText`, and for a slug the pack doesn't name `formatItemName`, which survives a doubled hyphen.
 - A type is told by its solid colour with its icon or name (`TypeBadge`), never by a faded tint alone: at the sprite wells' ~30% mix on a dark surface, Electric, Rock and Ground are one olive. A wash is decoration beside a badge.
 
 ## Tables and grids

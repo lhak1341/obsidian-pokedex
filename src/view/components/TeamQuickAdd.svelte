@@ -6,7 +6,7 @@
 
 	// The Team screen's quick-add box: the quick-jump dropdown's third caller,
 	// whose select adds a member at the end of the team. It searches every
-	// loaded generation, not the team's: a later-generation Pokémon is marked
+	// enabled generation, not the team's: a later-generation Pokémon is marked
 	// "not in Gen N" and can still be added (the roster card warns again).
 	// Enter or a click adds, clears the box and keeps focus, so several can be
 	// added in a row; past six still adds (the team warns "7 of 6").

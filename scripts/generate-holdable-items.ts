@@ -1,5 +1,5 @@
-// Regenerates src/data/holdableItems.json, which the plugin reads until the
-// Data pack replaces it (spec #93): every item a Team member can be given to
+// Regenerates src/data/holdableItems.json, which nothing reads since the Data
+// pack replaced it; both go with #106. It holds every item a Team member can be given to
 // hold, by its PokeAPI item name. Which items, and how each is dated and
 // described: held-items.ts.
 //
