@@ -165,7 +165,9 @@ export async function buildPack(
 	const screens = [...entries, ...rowless];
 
 	const rows = entries.map(toPackRow);
-	const rowlessForms = rowless.map(toPackRow);
+	// Labelled as their evolution cards are, so a card and its screen agree.
+	const cardLabels = new Map(chainsShown.flatMap(formLabels));
+	const rowlessForms = rowless.map((entry): PackRow => ({ ...toPackRow(entry), formLabel: cardLabels.get(entry.pokemon.id) ?? null }));
 	const learnsets = screens.flatMap(({ pokemon }) => groupMoves(pokemon.name, normalizeMoves(pokemon.moves)));
 
 	const flavorTexts = screens.map(({ pokemon, species }): PackParts["flavorTexts"][number] => {
@@ -327,6 +329,8 @@ function shownChain({ pokemon, species, chain }: Entry, speciesById: ReadonlyMap
 		(dexNumber) => Promise.resolve(varieties(dexNumber)),
 	);
 }
+
+const formLabels = (node: EvolutionNode): [id: number, label: string | null][] => [[node.id, node.formLabel], ...node.children.flatMap(formLabels)];
 
 // Each chain once, with the ids of the entries that show it: `roots` is the
 // entries' chains, in their order.

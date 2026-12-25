@@ -166,6 +166,7 @@ export class PokedexRepository {
 			chainMembers: this.chainMembers(evolutionChain),
 			megaForms: forms.megaForms,
 			gigantamaxForms: forms.gigantamaxForms,
+			hasRow: !this.pack.records("rowlessForms").some((form) => form.id === id),
 		};
 	}
 

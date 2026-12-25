@@ -211,9 +211,9 @@
 	// The Team items of the Pokémon menu (favoriteMenu.ts): browse's long-press
 	// menu and the detail screen's team button. The teams are read when a menu
 	// opens, so one made a moment ago is listed. They take the Pokémon, not an id
-	// to look up in the rows: the detail screen can show one with no browse row
-	// (an evolution card's, or the open one's, whose generation is off), and it
-	// joins a team all the same (CONTEXT.md "Team member").
+	// to look up in the rows: the detail screen can show one whose generation is
+	// off (an evolution card's, or the open one's), and it joins a team all the
+	// same (CONTEXT.md "Team member").
 	type MenuPokemon = Pick<PokedexTableRow, "id" | "name" | "formLabel" | "pokemonName">;
 	const rowsById = $derived(new Map(rows.map((row) => [row.id, row])));
 	const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));

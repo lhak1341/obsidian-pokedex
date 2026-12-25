@@ -186,6 +186,7 @@ describe("detail entries", () => {
 		expect(midnight?.moves.map((move) => move.name)).toEqual(["counter"]);
 		expect(midnight?.evolutionChain).toEqual(repository.getEntry(744)?.evolutionChain);
 		expect(repository.getTableRows().map((row) => row.id)).toEqual([19, 10091, 20, 744]);
+		expect([10126, 744, 10091].map((id) => repository.getEntry(id)?.hasRow)).toEqual([false, true, true]);
 	});
 
 	it("are null for an id the pack has nothing of", () => {

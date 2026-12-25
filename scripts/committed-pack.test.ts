@@ -151,6 +151,7 @@ describe("the committed Data pack", () => {
 		const rowless = [...members].filter((id) => !withRow.has(id)).sort((a, b) => a - b);
 		expect(rowlessForms.map((r) => r.id)).toEqual(rowless);
 		expect(rowless.length).toBe(14);
+		expect(rowlessForms.filter((r) => r.formLabel === null)).toEqual([]);
 	});
 
 	it("names moves, abilities and items so that no two share a key, but As One's pair", () => {
@@ -203,7 +204,8 @@ describe("the committed Data pack", () => {
 		const [, lycanroc] = only(chains, ([usedBy]) => usedBy.includes(745));
 		expect((lycanroc.children ?? []).map((node) => node.formLabel)).toEqual(["midday", "midnight", "dusk"]);
 		const midnight = only(rowlessForms, (r) => r.id === 10126);
-		expect([midnight.pokemonName, midnight.typesAllGens.current, midnight.statsAllGens.current.speed]).toEqual(["lycanroc-midnight", ["rock"], 82]);
+		expect([midnight.pokemonName, midnight.formLabel, midnight.typesAllGens.current, midnight.statsAllGens.current.speed]).toEqual(["lycanroc-midnight", "midnight", ["rock"], 82]);
+		expect(row("lycanroc-midday").formLabel).toBeNull();
 		const charizard = only(forms, (f) => f.pokemonName === "charizard");
 		expect(charizard.megaForms.map((f) => [f.key, f.typesAllGens.current])).toEqual([
 			["charizard-mega-x", ["fire", "dragon"]],

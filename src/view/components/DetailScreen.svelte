@@ -62,7 +62,7 @@
 		isFavorite: boolean;
 		onToggleFavorite: (id: number) => void;
 		// The team button: opens the Pokémon menu (Team items included) under it.
-		// Handed the entry's own names, since it may have no browse row.
+		// Handed the entry's own names, since `rows` lacks it when its generation is off.
 		onTeamMenu: (pokemon: Pick<PokedexTableRow, "id" | "name" | "formLabel" | "pokemonName">, anchor: HTMLElement) => void;
 		onBack: () => void;
 		onSelect: (id: number) => void;
@@ -358,17 +358,21 @@
 						<p class="dex-eyebrow">No. {formatDexNumber(entry.dexNumber)} ({romanNumeral(entry.generationId)})</p>
 						<div class="name-line">
 							<p class="mon-name" role="heading" aria-level="2">{formatPokemonDisplayName(entry)}</p>
-							<FavoriteToggle active={isFavorite} onToggle={() => onToggleFavorite(entry.id)} size={18} />
-							<!-- Adding to a team (CONTEXT.md "Team"): the same menu as
-							browse's long-press, so being on a team stars nothing. -->
-							<button
-								type="button"
-								class="team-menu-button"
-								aria-label="Add to a team"
-								onclick={(e) => onTeamMenu(entry, e.currentTarget)}
-							>
-								<Icon name="users" size={16} strokeWidth={2.25} />
-							</button>
+							<!-- Favourites and Teams hold browse rows, so a form without one
+							(Lycanroc Midnight) gets neither button. -->
+							{#if entry.hasRow}
+								<FavoriteToggle active={isFavorite} onToggle={() => onToggleFavorite(entry.id)} size={18} />
+								<!-- Adding to a team (CONTEXT.md "Team"): the same menu as
+								browse's long-press, so being on a team stars nothing. -->
+								<button
+									type="button"
+									class="team-menu-button"
+									aria-label="Add to a team"
+									onclick={(e) => onTeamMenu(entry, e.currentTarget)}
+								>
+									<Icon name="users" size={16} strokeWidth={2.25} />
+								</button>
+							{/if}
 						</div>
 						<div class="type-row">
 							{#each heroTypes as type (type)}

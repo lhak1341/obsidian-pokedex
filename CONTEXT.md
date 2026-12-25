@@ -124,7 +124,7 @@ A regional variety of a species shown as a row of its own beside its base Pokém
 
 One Pokémon or form in the evolution chain a detail screen shows, whichever generations are enabled (Pichu on Pikachu's screen while browsing Gen 1). Its card shows its typing, which `scopeChainMembers` cuts to the Active Gen's, so it agrees with the badges on that Pokémon's own screen, and a sprite it asks for by id, in a box that keeps its size while the sprite loads and when it fails.
 
-Every member's card opens its detail screen. Most members have a browse row; 14 are forms without one (Midnight Lycanroc, Low Key Toxtricity), which only an evolution card opens. The Data pack holds those in full too, their row fields in a part of their own (`rowlessForms`), so the table, search, filters and Teams never see them. The pack's builder finds them from the chains; no list names them.
+Every member's card opens its detail screen. Most members have a browse row; 14 are forms without one (Midnight Lycanroc, Low Key Toxtricity), which only an evolution card opens. The Data pack holds those in full too, their row fields in a part of their own (`rowlessForms`), so the table, search, filters and Teams never see them. The pack's builder finds them from the chains; no list names them. Such a form's screen carries its card's name ("Midnight Lycanroc") and has no star or team button (`PokedexEntry.hasRow`), since Favourites and Teams hold browse rows. A Pokémon whose generation is off has a row in the pack and keeps both.
 
 ## Image set
 

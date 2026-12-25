@@ -369,7 +369,7 @@ describe("buildPack", () => {
 				evolves_to: [
 					{
 						species: resource("sirfetchd", "/api/v2/pokemon-species/865/"),
-						evolution_details: [{ min_level: 20, evolved_pokemon_form: resource("sirfetchd-dusk", "/api/v2/pokemon-form/999/"), is_default: true }],
+						evolution_details: ["sirfetchd", "sirfetchd-dusk"].map((form) => ({ min_level: 20, evolved_pokemon_form: resource(form, "/api/v2/pokemon-form/999/"), is_default: form === "sirfetchd" })),
 						evolves_to: [],
 					},
 				],
@@ -390,7 +390,8 @@ describe("buildPack", () => {
 
 		expect(parts.rows.map((r) => r.pokemonName)).toEqual(["farfetchd", "farfetchd-galar", "sirfetchd"]);
 		expect(parts.rowlessForms.map((r) => [r.id, r.dexNumber, r.name, r.pokemonName, r.formLabel, r.typesAllGens.current, r.evolutionStages, r.isFinalStage])).toEqual([
-			[10902, 865, "sirfetchd", "sirfetchd-dusk", null, ["dark"], 1, true],
+			// Named as its evolution card is.
+			[10902, 865, "sirfetchd", "sirfetchd-dusk", "dusk", ["dark"], 1, true],
 		]);
 		const [usedBy] = parts.chains.find(([ids]) => ids.includes(10902)) ?? [];
 		expect(usedBy).toEqual([83, 865, 10902]);

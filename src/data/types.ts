@@ -552,6 +552,9 @@ export interface PokedexEntry extends PokedexTableRow {
 	// The Mega and Gigantamax forms this Pokémon has, if any (empty for most).
 	megaForms: MegaForm[];
 	gigantamaxForms: GigantamaxForm[];
+	// Whether the pack has a browse row for it, its generation on or off. A form
+	// without one (CONTEXT.md "Chain member") can't be a favourite or a Team member.
+	hasRow: boolean;
 }
 
 // key is the raw PokeAPI variety name (e.g. "charizard-mega-x"), which also

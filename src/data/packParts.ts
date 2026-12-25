@@ -80,7 +80,8 @@ export interface PackItem extends PackNamed {
 export interface PackParts {
 	rows: PackRow[];
 	// The Chain members (CONTEXT.md) that have a detail screen but no browse row
-	// (Lycanroc Midnight), in a row's shape. The parts below hold their records
+	// (Lycanroc Midnight), in a row's shape, with their evolution card's label as
+	// formLabel. The parts below hold their records
 	// beside the rows', but for encounters: they have none.
 	rowlessForms: PackRow[];
 	encounters: PackEncounters[];
