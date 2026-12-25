@@ -94,10 +94,10 @@ function evolutionNode({ children = [], ...fields }: PackChainNode): EvolutionNo
 export class PokedexRepository {
 	private tableRows: PokedexTableRow[] | null = null;
 	private capturePlaces: Map<string, CapturePlace[]> | null = null;
-	// Each made from its part of the pack when first asked for.
-	private rowsById: Map<number, PokedexTableRow> | null = null;
+	// Each made from its parts of the pack when first asked for.
+	private screensById: Map<number, PokedexTableRow> | null = null;
 	private formsByName: Map<string, PackForms> | null = null;
-	private chainsByRowId: Map<number, PackChain> | null = null;
+	private chainsById: Map<number, PackChain> | null = null;
 	private movesByName: Map<string, PackMoveDetail> | null = null;
 	private abilitiesByName: Map<string, PackAbility> | null = null;
 	private itemsByName: Map<string, PackItem> | null = null;
@@ -134,17 +134,21 @@ export class PokedexRepository {
 		return this.capturePlaces.get(pokemonName) ?? [];
 	}
 
-	private rowOf(id: number): PokedexTableRow | undefined {
-		this.rowsById ??= byKey(this.getTableRows(), (row) => row.id);
-		return this.rowsById.get(id);
+	// The row fields of any Pokémon with a detail screen: a browse row, or a form
+	// that has none (Lycanroc Midnight), which only an evolution card opens.
+	private screenRowOf(id: number): PokedexTableRow | undefined {
+		this.screensById ??= byKey(
+			[...this.getTableRows(), ...this.pack.records("rowlessForms").map((row) => ({ ...row, encounterLocationsAllGens: [] }))],
+			(row) => row.id,
+		);
+		return this.screensById.get(id);
 	}
 
 	// Everything a detail screen shows of a Pokémon but its images, whatever
-	// generations are enabled. null for an id with no browse row: the evolution
-	// chain names forms that have none (ChainMember.hasEntry), and a saved tab
-	// can hold one.
+	// generations are enabled. null only for an id the pack has nothing of: every
+	// browse row and Chain member (CONTEXT.md) has an entry.
 	getEntry(id: number): PokedexEntry | null {
-		const row = this.rowOf(id);
+		const row = this.screenRowOf(id);
 		if (!row) return null;
 		const { pokemonName } = row;
 		this.formsByName ??= byKey(this.pack.records("forms"), (forms) => forms.pokemonName);
@@ -159,38 +163,39 @@ export class PokedexRepository {
 			genderRate: forms.genderRate,
 			moves: learnsetMoves(this.pack.recordsNamed("learnsets", pokemonName)),
 			evolutionChain,
-			chainMembers: this.chainMembers(evolutionChain, chain[2]),
+			chainMembers: this.chainMembers(evolutionChain),
 			megaForms: forms.megaForms,
 			gigantamaxForms: forms.gigantamaxForms,
 		};
 	}
 
 	private chainOf(id: number): PackChain | undefined {
-		this.chainsByRowId ??= new Map(this.pack.records("chains").flatMap((chain) => chain[0].map((rowId) => [rowId, chain] as const)));
-		return this.chainsByRowId.get(id);
+		this.chainsById ??= new Map(this.pack.records("chains").flatMap((chain) => chain[0].map((usedBy) => [usedBy, chain] as const)));
+		return this.chainsById.get(id);
 	}
 
-	private chainMembers(root: EvolutionNode, rowlessTypes: PackChain[2] = {}): Record<number, ChainMember> {
+	private chainMembers(root: EvolutionNode): Record<number, ChainMember> {
 		return Object.fromEntries(
 			collectChainIds(root).map((id): [number, ChainMember] => {
-				const row = this.rowOf(id);
-				return [id, { typesAllGens: row?.typesAllGens ?? rowlessTypes[id], hasEntry: row !== undefined }];
+				const row = this.screenRowOf(id);
+				if (!row) throw new Error(`The Data pack has no record of chain member ${id}`);
+				return [id, { typesAllGens: row.typesAllGens }];
 			}),
 		);
 	}
 
 	// A Pokémon's learnset in every game with a move tab (MOVE_VERSION_GROUPS), as
 	// its entry has it: the Team screen checks a member's moves against its
-	// team's game with it. null for an id with no browse row.
+	// team's game with it. null for an id the pack has nothing of.
 	getLearnset(id: number): MoveEntry[] | null {
-		const row = this.rowOf(id);
+		const row = this.screenRowOf(id);
 		return row ? learnsetMoves(this.pack.recordsNamed("learnsets", row.pokemonName)) : null;
 	}
 
 	// A Pokémon's evolution chain scoped to its own variety (a regional form
 	// follows its own branch), as its entry has it: the Team screen's
-	// evolution-line strip (utils/evolutionStrip.ts) reads it. null for an id
-	// with no browse row.
+	// evolution-line strip (utils/evolutionStrip.ts) reads it. null for an id the
+	// pack has nothing of.
 	getEvolutionChain(id: number): EvolutionNode | null {
 		const chain = this.chainOf(id);
 		return chain ? evolutionNode(chain[1]) : null;

@@ -69,8 +69,8 @@
 	} = $props();
 
 	// Everything shown but the images, from the Data pack: whole and at once,
-	// so no panel waits or fails. Null for an id with no page of its own (a
-	// saved tab can hold one: a form that is only a Chain member).
+	// so no panel waits or fails. Null only for an id the pack has nothing of,
+	// which no row or card opens: the screen is then its header alone.
 	const entry = $derived(repository.getEntry(id));
 
 	// Its large images arrive after it. DetailLoadState is a plain,
@@ -584,8 +584,6 @@
 				style="top: {portraitPreviewPos.top}px; left: {portraitPreviewPos.left}px; transform: translateY(-50%) scale({portraitScale});"
 			/>
 		{/if}
-		{:else}
-			<p class="no-entry">This form has no page of its own.</p>
 		{/if}
 	</div>
 </div>
@@ -1074,10 +1072,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
-	}
-	.no-entry {
-		margin: 0;
-		color: var(--lk-text-muted);
 	}
 	.detail-phone .panel {
 		padding: 12px;

@@ -1,5 +1,5 @@
 import type { TypeChartEra } from "./typeChart";
-import type { DatedTypes, EvolutionNode, GigantamaxForm, MegaForm, MoveDetail, PokedexEntry, PokedexTableRow } from "./types";
+import type { EvolutionNode, GigantamaxForm, MegaForm, MoveDetail, PokedexEntry, PokedexTableRow } from "./types";
 
 // The Data pack's parts (CONTEXT.md "Data pack"), as `bun run build:pack`
 // writes them to src/data/pack/: one file each, one JSON record per line.
@@ -39,11 +39,8 @@ export type PackChainNode = Pick<EvolutionNode, "id" | "dexNumber" | "name"> &
 	Partial<Omit<EvolutionNode, "id" | "dexNumber" | "name" | "varietyName" | "children">> & { children?: PackChainNode[] };
 
 // One evolution chain as a detail screen shows it, once, with the ids of the
-// rows that show it. The third entry is there only for a chain with members
-// that have no row (Lycanroc Midnight): their types, by id.
-export type PackChain =
-	| [usedBy: number[], chain: PackChainNode]
-	| [usedBy: number[], chain: PackChainNode, rowlessTypes: Record<string, DatedTypes>];
+// Pokémon whose screens show it.
+export type PackChain = [usedBy: number[], chain: PackChainNode];
 
 // What a detail screen shows of a Pokémon's forms and breeding past its row.
 export interface PackForms extends Pick<PokedexEntry, "eggGroups" | "genderRate"> {
@@ -82,6 +79,10 @@ export interface PackItem extends PackNamed {
 // Each part and what one line of its file holds.
 export interface PackParts {
 	rows: PackRow[];
+	// The Chain members (CONTEXT.md) that have a detail screen but no browse row
+	// (Lycanroc Midnight), in a row's shape. The parts below hold their records
+	// beside the rows', but for encounters: they have none.
+	rowlessForms: PackRow[];
 	encounters: PackEncounters[];
 	learnsets: PackLearnset[];
 	flavorTexts: PackFlavorTexts[];
@@ -94,7 +95,7 @@ export interface PackParts {
 }
 
 const PART_FILES: Record<keyof PackParts, true> = {
-	rows: true, encounters: true, learnsets: true, flavorTexts: true, chains: true,
+	rows: true, rowlessForms: true, encounters: true, learnsets: true, flavorTexts: true, chains: true,
 	forms: true, moves: true, abilities: true, items: true, typeChart: true,
 };
 

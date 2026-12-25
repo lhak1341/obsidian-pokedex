@@ -12,7 +12,7 @@
 		node: EvolutionNode;
 		onSelect: (id: number) => void;
 		// The Chain members (CONTEXT.md), one for every id in the chain: each
-		// card's type badges, and whether it opens a detail screen.
+		// card's type badges.
 		chainMembers: Record<number, ActiveGenChainMember>;
 		useTypeIcons: boolean;
 		// The level/item/trigger that led INTO this node — computed by the
@@ -55,7 +55,6 @@
 		class="evo-card"
 		data-evo-id={node.id}
 		style:--pkdx-evo-stage-width={stageWidths[depth] ? `${stageWidths[depth]}px` : null}
-		disabled={!member.hasEntry}
 		onclick={() => onSelect(node.id)}
 	>
 		<!-- Its box is full size in every state, so no card or connector moves
@@ -137,14 +136,8 @@
 		z-index: 1;
 		transition: background-color var(--lk-duration-fast) ease-out;
 	}
-	.evo-card:hover:not(:disabled) {
+	.evo-card:hover {
 		background: var(--lk-surface-hover);
-	}
-	/* A form with no detail screen of its own, not a failure: without Obsidian's
-	dimming. */
-	.evo-card:disabled {
-		opacity: 1;
-		cursor: default;
 	}
 	.evo-method {
 		font-size: 0.84em;

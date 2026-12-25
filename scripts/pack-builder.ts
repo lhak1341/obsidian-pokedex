@@ -46,7 +46,6 @@ import type {
 	PackRow,
 } from "../src/data/packParts";
 import type {
-	DatedTypes,
 	EvolutionNode,
 	MoveEntry,
 	NamedApiResource,
@@ -80,7 +79,8 @@ export type BuildResult =
 type FormPokemon = RawPokemon & { forms: NamedApiResource[] };
 type RawPackItem = RawHeldItem & { sprites: { default: string | null } };
 
-// One browse row's records: a species' default Pokémon or a regional form.
+// One detail screen's records: a browse row's (a species' default Pokémon or a
+// regional form), or those of a Chain member without one.
 interface Entry {
 	pokemon: StoredPokemon & Pick<FormPokemon, "forms">;
 	species: RawSpecies;
@@ -147,10 +147,28 @@ export async function buildPack(
 		}
 	}
 
-	const rows = entries.map(toPackRow);
-	const learnsets = entries.flatMap(({ pokemon }) => groupMoves(pokemon.name, normalizeMoves(pokemon.moves)));
+	const chainsShown = await Promise.all(entries.map((entry) => shownChain(entry, speciesById)));
+	const rowIds = new Set(entries.map((e) => e.pokemon.id));
+	const rowlessIds = new Set(chainsShown.flatMap((root) => collectChainIds(root)).filter((id) => !rowIds.has(id)));
+	const rowless = [...rowlessIds].sort((a, b) => a - b).flatMap((id): Entry[] => {
+		const raw = need<FormPokemon>(`pokemon/${id}`);
+		const species = [...speciesById.values()].find((s) => s.varieties.some((v) => idFromUrl(v.pokemon.url) === id));
+		const chain = species && chainOf(idFromUrl(species.evolution_chain.url));
+		if (!raw || !chain) {
+			// With every file there, a member of no species up to the last dex number.
+			if (missing.size === 0) throw new Error(`Pokémon ${id} is in an evolution chain but in no species`);
+			return [];
+		}
+		checkImages(id, id, raw.sprites);
+		return [{ pokemon: { ...toStoredPokemon(raw), forms: raw.forms }, species, chain }];
+	});
+	const screens = [...entries, ...rowless];
 
-	const flavorTexts = entries.map(({ pokemon, species }): PackParts["flavorTexts"][number] => {
+	const rows = entries.map(toPackRow);
+	const rowlessForms = rowless.map(toPackRow);
+	const learnsets = screens.flatMap(({ pokemon }) => groupMoves(pokemon.name, normalizeMoves(pokemon.moves)));
+
+	const flavorTexts = screens.map(({ pokemon, species }): PackParts["flavorTexts"][number] => {
 		const texts = extractFlavorTexts(species);
 		if (resolveRegionalFormSuffix(pokemon, species) === undefined) return [pokemon.name, texts];
 		const form = pokemon.forms.find((f) => f.name === pokemon.name);
@@ -167,7 +185,7 @@ export async function buildPack(
 			checkImages(form.key, id, pokemon.sprites);
 			return [{ form: { ...form, id }, pokemon }];
 		});
-	const forms = entries.map(({ pokemon, species }): PackForms => ({
+	const forms = screens.map(({ pokemon, species }): PackForms => ({
 		pokemonName: pokemon.name,
 		eggGroups: species.egg_groups.map((g) => g.name),
 		genderRate: species.gender_rate,
@@ -180,15 +198,7 @@ export async function buildPack(
 		gigantamaxForms: varietyForms(deriveGigantamaxForms(pokemon, species), species).map(({ form }) => form),
 	}));
 
-	const rowIds = new Set(entries.map((e) => e.pokemon.id));
-	const rowlessTypes = (id: number): DatedTypes | undefined => {
-		const member = rowIds.has(id) ? undefined : need<RawPokemon>(`pokemon/${id}`);
-		if (!member) return undefined;
-		// Its evolution card draws the sprite and nothing larger.
-		checkImages(id, id, member.sprites, ["sprite"]);
-		return normalizeDatedTypes(member);
-	};
-	const packChains = await groupChains(entries, speciesById, rowlessTypes);
+	const packChains = groupChains(screens, [...chainsShown, ...(await Promise.all(rowless.map((entry) => shownChain(entry, speciesById))))]);
 
 	const rawMoves = needAll<RawMove & RawName>("move", gameMoves(list("move")));
 	const rawAbilities = needAll<RawAbility & RawAbilityName>("ability", list("ability"));
@@ -204,7 +214,7 @@ export async function buildPack(
 	const categories = needAll<RawItemCategory>("item-category", categoryList);
 	const allCategories = categories.length === categoryList.length && !missing.has("item-category");
 	const holdable = allCategories ? new Set([...keptItems(categories).map((i) => i.name), ...Object.keys(HAND_KEPT_ITEMS)]) : new Set<string>();
-	const wild = rows.flatMap((r) => r.heldItemsAllGens.map((i) => i.name));
+	const wild = [...rows, ...rowlessForms].flatMap((r) => r.heldItemsAllGens.map((i) => i.name));
 	const rawItems = needAll<RawPackItem>("item", [...new Set([...holdable, ...wild])].flatMap(itemsNamed));
 
 	if (missing.size > 0) return { ok: false, missing: [...missing], disappeared: [], sharedKeys: [] };
@@ -216,7 +226,7 @@ export async function buildPack(
 	for (const { name, sprites } of itemRecords) {
 		if (sprites.default !== itemImageUrl(name)) imageExceptions[itemImagePath(name)] = sprites.default;
 	}
-	const parts: PackParts = { rows, encounters, learnsets, flavorTexts, chains: packChains, forms, moves, abilities, items, typeChart: typeChartEras(rawTypes) };
+	const parts: PackParts = { rows, rowlessForms, encounters, learnsets, flavorTexts, chains: packChains, forms, moves, abilities, items, typeChart: typeChartEras(rawTypes) };
 
 	const shared = [
 		...sharedKeys(moves.map((m) => [m.name, [m.label, ...(m.oldNames ?? [])]])).map((key) => `moves: ${key}`),
@@ -227,6 +237,7 @@ export async function buildPack(
 
 	const disappeared = [
 		...gone("rows", current.rows, rows, (r) => r.pokemonName),
+		...gone("rowlessForms", current.rowlessForms, rowlessForms, (r) => r.pokemonName),
 		...gone("moves", current.moves, moves, (m) => m.name),
 		...gone("abilities", current.abilities, abilities, (a) => a.name),
 		...gone("items", current.items, items, (i) => i.name),
@@ -307,36 +318,28 @@ function groupMoves(pokemonName: string, moves: readonly MoveEntry[]): PackLearn
 	return [...groups.values()];
 }
 
-// Each row's chain, scoped to its own form as the detail screen shows it, and
-// rows with the same one together. `rowlessTypes` answers for a member that has
-// no row, and only for one.
-async function groupChains(
-	entries: readonly Entry[],
-	speciesById: ReadonlyMap<number, RawSpecies>,
-	rowlessTypes: (id: number) => DatedTypes | undefined,
-): Promise<PackChain[]> {
+// An entry's evolution chain, scoped to its own form as its detail screen shows it.
+function shownChain({ pokemon, species, chain }: Entry, speciesById: ReadonlyMap<number, RawSpecies>): Promise<EvolutionNode> {
 	const varieties = (dexNumber: number) =>
 		(speciesById.get(dexNumber)?.varieties ?? []).map((v) => ({ name: v.pokemon.name, id: idFromUrl(v.pokemon.url) })).filter((v) => v.id > 0);
+	return resolveEvolutionVarietyIds(
+		normalizeEvolutionChainForViewed(chain, { id: pokemon.id, pokemonName: pokemon.name, speciesName: species.name }),
+		(dexNumber) => Promise.resolve(varieties(dexNumber)),
+	);
+}
+
+// Each chain once, with the ids of the entries that show it: `roots` is the
+// entries' chains, in their order.
+function groupChains(entries: readonly Entry[], roots: readonly EvolutionNode[]): PackChain[] {
 	const byChain = new Map<string, PackChain>();
-	for (const { pokemon, species, chain } of entries) {
-		const root = await resolveEvolutionVarietyIds(
-			normalizeEvolutionChainForViewed(chain, { id: pokemon.id, pokemonName: pokemon.name, speciesName: species.name }),
-			(dexNumber) => Promise.resolve(varieties(dexNumber)),
-		);
-		const node = withoutEmptyFields(root);
+	for (const [i, { pokemon }] of entries.entries()) {
+		const node = withoutEmptyFields(roots[i]);
 		const key = JSON.stringify(node);
 		const same = byChain.get(key);
-		if (same) {
-			same[0].push(pokemon.id);
-			continue;
-		}
-		const types = [...new Set(collectChainIds(root))].flatMap((id) => {
-			const own = rowlessTypes(id);
-			return own ? [[String(id), own] as const] : [];
-		});
-		byChain.set(key, types.length > 0 ? [[pokemon.id], node, Object.fromEntries(types)] : [[pokemon.id], node]);
+		if (same) same[0].push(pokemon.id);
+		else byChain.set(key, [[pokemon.id], node]);
 	}
-	return [...byChain.values()].map(([usedBy, ...rest]): PackChain => [usedBy.sort((a, b) => a - b), ...rest]);
+	return [...byChain.values()].map(([usedBy, chain]): PackChain => [usedBy.sort((a, b) => a - b), chain]);
 }
 
 function withoutEmptyFields({ children, ...fields }: EvolutionNode): PackChainNode {

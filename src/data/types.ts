@@ -401,9 +401,6 @@ export interface MoveDetail {
 export interface ChainMember {
 	// `types` exists only once scopeChainMembers has applied the Active Gen.
 	typesAllGens: DatedTypes;
-	// Whether it has a detail screen of its own: not a form without a browse row
-	// (Lycanroc Midnight), of which the Data pack holds the types alone.
-	hasEntry: boolean;
 }
 
 export interface EvYieldEntry {

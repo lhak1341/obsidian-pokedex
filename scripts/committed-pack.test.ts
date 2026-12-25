@@ -18,11 +18,14 @@ import { API_DATA_COMMIT, API_DATA_DATE } from "./pack-source";
 
 const packFile = (name: string) => readFileSync(new URL(`../src/data/pack/${name}`, import.meta.url), "utf8");
 const info = JSON.parse(packFile("pack.json")) as PackInfo;
-const { rows, encounters, learnsets, flavorTexts, chains, forms, moves, abilities, items, typeChart } = Object.fromEntries(
+const { rows, rowlessForms, encounters, learnsets, flavorTexts, chains, forms, moves, abilities, items, typeChart } = Object.fromEntries(
 	PACK_PARTS.map((part) => [part, parsePart(packFile(`${part}.jsonl`))]),
 ) as unknown as PackParts;
 
 const rowNames = rows.map((r) => r.pokemonName);
+// Every Pokémon with a detail screen: the rows, then the forms without one.
+const screens = [...rows, ...rowlessForms];
+const screenNames = screens.map((r) => r.pokemonName);
 const generationIds = new Set<number>(GENERATIONS.map((g) => g.id));
 const namesOf = (records: readonly { name: string }[]) => new Set(records.map((r) => r.name));
 // The names `used` that `known` lacks, each once.
@@ -64,9 +67,11 @@ describe("the committed Data pack", () => {
 		for (const part of PACK_PARTS) expect(pack.records(part)).toEqual(parsePart(packFile(`${part}.jsonl`)));
 		// Read by name, which finds only records that stand together.
 		for (const part of ["learnsets", "flavorTexts"] as const) {
-			expect(rowNames.flatMap((name): unknown[] => pack.recordsNamed(part, name)), part).toEqual(pack.records(part));
+			expect(screenNames.flatMap((name): unknown[] => pack.recordsNamed(part, name)), part).toEqual(pack.records(part));
 		}
-	});
+		// Compressing every part and finding every Pokémon by name takes about 5 s,
+		// vitest's default limit.
+	}, 60_000);
 
 	it("lists its rows by dex number, a regional form after its base Pokémon", () => {
 		const inOrder = [...rows].sort((a, b) => a.dexNumber - b.dexNumber || a.id - b.id);
@@ -110,15 +115,15 @@ describe("the committed Data pack", () => {
 		expect(places("sandshrew", 3, "hoenn").some((p) => typeof p === "string" && p.startsWith("mirage-tower"))).toBe(true);
 	});
 
-	it("gives every row one record of Pokédex texts and of forms, in the rows' order", () => {
-		expect(flavorTexts.map(([name]) => name)).toEqual(rowNames);
-		expect(forms.map((f) => f.pokemonName)).toEqual(rowNames);
+	it("gives every detail screen one record of Pokédex texts and of forms, in the rows' order", () => {
+		expect(flavorTexts.map(([name]) => name)).toEqual(screenNames);
+		expect(forms.map((f) => f.pokemonName)).toEqual(screenNames);
 	});
 
-	it("gives every row a learnset, each game of a move tab, each once", () => {
+	it("gives every detail screen a learnset, each game of a move tab, each once", () => {
 		// 9,121 as of 2026-12-13: a big drop means a bad build.
 		expect(learnsets.length).toBeGreaterThan(9000);
-		expect(new Set(learnsets.map(([name]) => name))).toEqual(new Set(rowNames));
+		expect(new Set(learnsets.map(([name]) => name))).toEqual(new Set(screenNames));
 		expect(new Set(learnsets.map(([, group]) => group))).toEqual(new Set(MOVE_VERSION_GROUPS));
 		expect(new Set(learnsets.map(([name, group]) => `${name}|${group}`)).size).toBe(learnsets.length);
 	});
@@ -129,8 +134,8 @@ describe("the committed Data pack", () => {
 		expect(flavorTexts.filter(([, texts]) => Object.values(texts).some((text) => text.trim() === ""))).toEqual([]);
 	});
 
-	it("shows every row in exactly one evolution chain, itself a member of it but for Manaphy", () => {
-		expect(chains.flatMap(([usedBy]) => usedBy).sort((a, b) => a - b)).toEqual(rows.map((r) => r.id).sort((a, b) => a - b));
+	it("shows every detail screen exactly one evolution chain, its Pokémon a member of it but for Manaphy", () => {
+		expect(chains.flatMap(([usedBy]) => usedBy).sort((a, b) => a - b)).toEqual(screens.map((r) => r.id).sort((a, b) => a - b));
 		const outside = chains.flatMap(([usedBy, chain]) => {
 			const members = new Set(chainNodes(chain).map((node) => node.id));
 			return usedBy.filter((id) => !members.has(id));
@@ -140,16 +145,12 @@ describe("the committed Data pack", () => {
 		expect(outside).toEqual([490]);
 	});
 
-	it("has types for every chain member: 14 without a row carry their own", () => {
-		const withRow = new Set(rows.map((r) => String(r.id)));
-		const rowless = new Set<string>();
-		for (const [, chain, types = {}] of chains) {
-			const members = chainNodes(chain).map((node) => String(node.id)).filter((id) => !withRow.has(id));
-			expect(Object.keys(types).sort()).toEqual([...new Set(members)].sort());
-			for (const id of members) rowless.add(id);
-			expect(Object.values(types).filter((t) => t.current.length === 0)).toEqual([]);
-		}
-		expect(rowless.size).toBe(14);
+	it("has a detail screen for every chain member: 14 are forms without a row", () => {
+		const withRow = new Set(rows.map((r) => r.id));
+		const members = new Set(chains.flatMap(([, chain]) => chainNodes(chain).map((node) => node.id)));
+		const rowless = [...members].filter((id) => !withRow.has(id)).sort((a, b) => a - b);
+		expect(rowlessForms.map((r) => r.id)).toEqual(rowless);
+		expect(rowless.length).toBe(14);
 	});
 
 	it("names moves, abilities and items so that no two share a key, but As One's pair", () => {
@@ -161,11 +162,11 @@ describe("the committed Data pack", () => {
 	it("has a record for every move, ability and item a Pokémon has", () => {
 		const taught = learnsets.flatMap(([, , methods]) => Object.values(methods).flat().map((m) => (typeof m === "string" ? m : m[1])));
 		expect(unknown(taught, namesOf(moves))).toEqual([]);
-		const had = [...rows, ...forms.flatMap((f) => f.megaForms)].flatMap(({ abilitiesAllGens: { current, past } }) =>
+		const had = [...screens, ...forms.flatMap((f) => f.megaForms)].flatMap(({ abilitiesAllGens: { current, past } }) =>
 			[...current, ...past.flatMap((p) => p.slots)].flatMap((a) => a.name ?? []),
 		);
 		expect(unknown(had, namesOf(abilities))).toEqual([]);
-		expect(unknown(rows.flatMap((r) => r.heldItemsAllGens.map((i) => i.name)), namesOf(items))).toEqual([]);
+		expect(unknown(screens.flatMap((r) => r.heldItemsAllGens.map((i) => i.name)), namesOf(items))).toEqual([]);
 	});
 
 	it("dates every item a Team member can hold to a generation with held items, with an effect", () => {
@@ -199,9 +200,10 @@ describe("the committed Data pack", () => {
 		const [, alolan] = only(flavorTexts, ([name]) => name === "rattata-alola");
 		// PokeAPI has the Alolan form's own Sun/Moon entry; FireRed has only Kanto's.
 		expect([alolan["sun-moon"] === rattata["sun-moon"], alolan.firered === rattata.firered]).toEqual([false, true]);
-		const [, lycanroc, types] = only(chains, ([usedBy]) => usedBy.includes(745));
+		const [, lycanroc] = only(chains, ([usedBy]) => usedBy.includes(745));
 		expect((lycanroc.children ?? []).map((node) => node.formLabel)).toEqual(["midday", "midnight", "dusk"]);
-		expect(types?.["10126"].current).toEqual(["rock"]);
+		const midnight = only(rowlessForms, (r) => r.id === 10126);
+		expect([midnight.pokemonName, midnight.typesAllGens.current, midnight.statsAllGens.current.speed]).toEqual(["lycanroc-midnight", ["rock"], 82]);
 		const charizard = only(forms, (f) => f.pokemonName === "charizard");
 		expect(charizard.megaForms.map((f) => [f.key, f.typesAllGens.current])).toEqual([
 			["charizard-mega-x", ["fire", "dragon"]],

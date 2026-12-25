@@ -112,7 +112,7 @@ The two checkbox groups in FilterBar. Each option is one entry in `src/utils/qui
 
 The versioned, prebuilt Pokémon data the plugin ships: everything it shows that comes from PokeAPI, except images. It holds finished data, ready to show, with values that changed kept for every generation. Tables kept by hand (move roles, defence abilities) are not part of it. It travels inside the plugin and has no version of its own: the plugin version is the pack version, and a new pack means a new plugin release. Its label is the date of the PokeAPI data it was built from. Once it ships, "cache" means only images stored on a device: no setting downloads them ahead of time, and they are cleared all together, not by generation.
 
-`bun run build:pack` writes its ten parts (`PackParts`, `src/data/packParts.ts`) to `src/data/pack/`, the build compresses them into `main.js`, and `DataPack` (`src/data/DataPack.ts`) unpacks a part the first time something asks for it.
+`bun run build:pack` writes its eleven parts (`PackParts`, `src/data/packParts.ts`) to `src/data/pack/`, the build compresses them into `main.js`, and `DataPack` (`src/data/DataPack.ts`) unpacks a part the first time something asks for it.
 
 Browse rows and detail screens come from it, whole and at once: `PokedexRepository.getEntry` waits for nothing. A Team's data does too, though its screen still has the loading and failed states from when it was fetched, and its type chart and name tables are still separate files (spec #93).
 
@@ -124,7 +124,7 @@ A regional variety of a species shown as a row of its own beside its base Pokém
 
 One Pokémon or form in the evolution chain a detail screen shows, whichever generations are enabled (Pichu on Pikachu's screen while browsing Gen 1). Its card shows its typing, which `scopeChainMembers` cuts to the Active Gen's, so it agrees with the badges on that Pokémon's own screen, and a sprite it asks for by id, in a box that keeps its size while the sprite loads and when it fails.
 
-Most members have a browse row, and their card opens their detail screen. 14 are forms without one (Midnight Lycanroc, Low Key Toxtricity): the Data pack holds only their types, so their card can't be opened (`ChainMember.hasEntry`).
+Every member's card opens its detail screen. Most members have a browse row; 14 are forms without one (Midnight Lycanroc, Low Key Toxtricity), which only an evolution card opens. The Data pack holds those in full too, their row fields in a part of their own (`rowlessForms`), so the table, search, filters and Teams never see them. The pack's builder finds them from the chains; no list names them.
 
 ## Image set
 

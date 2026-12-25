@@ -192,7 +192,7 @@ describe("scopeToActiveGen: typing", () => {
 	it("gives the badges, the Type filter and the evolution card one typing", () => {
 		const pokemon = toStoredPokemon({ ...bulbasaur, ...pastTypes.togetic });
 		const row = toTableRow(pokemon, bulbasaurSpecies);
-		const members = { [row.id]: { typesAllGens: row.typesAllGens, hasEntry: true } };
+		const members = { [row.id]: { typesAllGens: row.typesAllGens } };
 		for (const [gen, typing] of [[5, ["normal", "flying"]], [6, ["fairy", "flying"]]] as const) {
 			const [scoped] = scopeRowsToActiveGen([row], gen);
 			const matchedBy = (type: string) => filterPokemon([scoped], { ...EMPTY_FILTERS, types: [type] }).length === 1;

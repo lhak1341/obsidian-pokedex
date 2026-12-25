@@ -27,6 +27,7 @@ export function summarizePack(current: CurrentPack, { parts, imageExceptions }: 
 	) => summarize<PackParts[K][number]>(part, current[part] ?? [], parts[part], keyOf, describe);
 	return [
 		of("rows", (r) => r.pokemonName, changedFields),
+		of("rowlessForms", (r) => r.pokemonName, changedFields),
 		of("encounters", ([name, generation, region]) => `${name}, Gen ${generation}, ${region ?? "no region"}`, (was, now) => changedItems(places(was), places(now), "place order")),
 		of("learnsets", ([name, versionGroup]) => `${name}, ${versionGroup}`, (was, now) => changedItems(learned(was), learned(now), "move order")),
 		of("flavorTexts", ([name]) => name, ([, was], [, now]) => changedFields(was, now)),
@@ -86,7 +87,7 @@ function changedItems(was: string[], now: string[], otherwise: string): string {
 const places = (record: PackEncounters) => record[3].map((place) => JSON.stringify(place));
 const learned = (record: PackLearnset) =>
 	Object.entries(record[2]).flatMap(([method, moves]) => moves.map((move) => `${method} ${JSON.stringify(move)}`));
-const chainFields = ([usedBy, chain, rowlessTypes]: PackChain) => ({ usedBy, chain, rowlessTypes });
+const chainFields = ([usedBy, chain]: PackChain) => ({ usedBy, chain });
 
 const EXAMPLES = 5;
 

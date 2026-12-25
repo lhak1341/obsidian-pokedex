@@ -1080,3 +1080,17 @@
 {"pokemonName":"iron-crown","eggGroups":["no-eggs"],"genderRate":-1,"megaForms":[],"gigantamaxForms":[]}
 {"pokemonName":"terapagos","eggGroups":["no-eggs"],"genderRate":4,"megaForms":[],"gigantamaxForms":[]}
 {"pokemonName":"pecharunt","eggGroups":["no-eggs"],"genderRate":-1,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"wormadam-sandy","eggGroups":["bug"],"genderRate":8,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"wormadam-trash","eggGroups":["bug"],"genderRate":8,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"meowstic-female","eggGroups":["ground"],"genderRate":4,"megaForms":[{"key":"meowstic-female-mega","label":"Mega","id":10326,"typesAllGens":{"current":["psychic"],"past":[]},"abilitiesAllGens":{"current":[{"slot":1,"name":"trace","isHidden":false}],"past":[]},"statsAllGens":{"current":{"hp":74,"attack":48,"defense":76,"specialAttack":143,"specialDefense":101,"speed":124},"past":[]}}],"gigantamaxForms":[]}
+{"pokemonName":"gourgeist-small","eggGroups":["indeterminate"],"genderRate":4,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"gourgeist-large","eggGroups":["indeterminate"],"genderRate":4,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"gourgeist-super","eggGroups":["indeterminate"],"genderRate":4,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"lycanroc-midnight","eggGroups":["ground"],"genderRate":4,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"lycanroc-dusk","eggGroups":["ground"],"genderRate":4,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"toxtricity-low-key","eggGroups":["humanshape"],"genderRate":4,"megaForms":[],"gigantamaxForms":[{"key":"toxtricity-low-key-gmax","label":"Gigantamax","id":10228}]}
+{"pokemonName":"urshifu-rapid-strike","eggGroups":["no-eggs"],"genderRate":1,"megaForms":[],"gigantamaxForms":[{"key":"urshifu-rapid-strike-gmax","label":"Gigantamax","id":10227}]}
+{"pokemonName":"basculegion-female","eggGroups":["water2"],"genderRate":4,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"oinkologne-female","eggGroups":["ground"],"genderRate":0,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"dudunsparce-three-segment","eggGroups":["ground"],"genderRate":4,"megaForms":[],"gigantamaxForms":[]}
+{"pokemonName":"maushold-family-of-three","eggGroups":["ground","fairy"],"genderRate":-1,"megaForms":[],"gigantamaxForms":[]}

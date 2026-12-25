@@ -83,7 +83,7 @@ describe("table rows", () => {
 });
 
 // Rattata's line and its Alolan form's, and Rockruff's, whose Midnight Form has
-// no browse row.
+// a detail screen but no browse row.
 describe("detail entries", () => {
 	const alolan = { id: 10091, dexNumber: 19, name: "rattata", pokemonName: "rattata-alola", formLabel: "Alolan", generationId: 7 };
 	const formsOf = (pokemonName: string, rest: Partial<PackForms> = {}): PackForms => ({
@@ -93,9 +93,8 @@ describe("detail entries", () => {
 		[[19, 20], { id: 19, dexNumber: 19, name: "rattata", children: [{ id: 20, dexNumber: 20, name: "raticate", minLevel: 20, trigger: "level-up" }] }],
 		[[10091], { id: 10091, dexNumber: 19, name: "rattata", formLabel: "Alolan" }],
 		[
-			[744],
+			[744, 10126],
 			{ id: 744, dexNumber: 744, name: "rockruff", children: [{ id: 10126, dexNumber: 745, name: "lycanroc", formLabel: "midnight", timeOfDay: "night" }] },
-			{ "10126": { current: ["rock"], past: [] } },
 		],
 	];
 	const pack = () =>
@@ -106,8 +105,10 @@ describe("detail entries", () => {
 				makePackRow({ id: 20, name: "raticate", pokemonName: "raticate", typesAllGens: { current: ["normal"], past: [{ throughGen: 5, types: ["ghost"] }] } }),
 				makePackRow({ id: 744, name: "rockruff", pokemonName: "rockruff", types: ["rock"] }),
 			],
+			rowlessForms: [makePackRow({ id: 10126, dexNumber: 745, name: "lycanroc", pokemonName: "lycanroc-midnight", generationId: 7, types: ["rock"] })],
 			encounters: [["rattata", 3, "kanto", ["kanto-route-1-area"]]],
 			learnsets: [
+				["lycanroc-midnight", "sun-moon", { "level-up": ["counter"] }],
 				["rattata", "emerald", { "level-up": ["tackle", [7, "hyper-fang"]], machine: ["rest"] }],
 				["rattata", "platinum", { "level-up": ["tackle"] }],
 				["rattata-alola", "sun-moon", { egg: ["snatch"] }],
@@ -119,6 +120,7 @@ describe("detail entries", () => {
 				formsOf("rattata-alola", { megaForms: [MEGA_VENUSAUR], gigantamaxForms: [{ key: "x-gmax", label: "Gigantamax", id: 10195 }] }),
 				formsOf("raticate"),
 				formsOf("rockruff"),
+				formsOf("lycanroc-midnight", { genderRate: 4 }),
 			],
 		});
 
@@ -168,15 +170,27 @@ describe("detail entries", () => {
 		expect(repository.getEntry(19)?.evolutionChain).toEqual(repository.getEvolutionChain(20));
 	});
 
-	it("carry every chain member's dated types, also of a form without a row, which has no entry", () => {
+	it("carry every chain member's dated types", () => {
+		expect(makeRepository(undefined, pack()).repository.getEntry(19)?.chainMembers).toEqual({
+			19: { typesAllGens: { current: ["normal"], past: [] } },
+			20: { typesAllGens: { current: ["normal"], past: [{ throughGen: 5, types: ["ghost"] }] } },
+		});
+	});
+
+	it("are there for a chain member without a row, which stays out of the table", () => {
 		const { repository } = makeRepository(undefined, pack());
 
-		expect(repository.getEntry(19)?.chainMembers).toEqual({
-			19: { typesAllGens: { current: ["normal"], past: [] }, hasEntry: true },
-			20: { typesAllGens: { current: ["normal"], past: [{ throughGen: 5, types: ["ghost"] }] }, hasEntry: true },
-		});
-		expect(repository.getEntry(744)?.chainMembers[10126]).toEqual({ typesAllGens: { current: ["rock"], past: [] }, hasEntry: false });
-		expect([repository.getEntry(10126), repository.getLearnset(10126), repository.getEvolutionChain(10126)]).toEqual([null, null, null]);
+		expect(repository.getEntry(744)?.chainMembers[10126]).toEqual({ typesAllGens: { current: ["rock"], past: [] } });
+		const midnight = repository.getEntry(10126);
+		expect(midnight).toMatchObject({ id: 10126, dexNumber: 745, pokemonName: "lycanroc-midnight", genderRate: 4, encounterLocationsAllGens: [] });
+		expect(midnight?.moves.map((move) => move.name)).toEqual(["counter"]);
+		expect(midnight?.evolutionChain).toEqual(repository.getEntry(744)?.evolutionChain);
+		expect(repository.getTableRows().map((row) => row.id)).toEqual([19, 10091, 20, 744]);
+	});
+
+	it("are null for an id the pack has nothing of", () => {
+		const { repository } = makeRepository(undefined, pack());
+		expect([repository.getEntry(9999), repository.getLearnset(9999), repository.getEvolutionChain(9999)]).toEqual([null, null, null]);
 	});
 });
 
