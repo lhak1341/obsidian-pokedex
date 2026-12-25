@@ -1,4 +1,5 @@
 import { Notice, Plugin } from "obsidian";
+import { bundledPack } from "./data/bundledPack";
 import { IndexedDbCacheStore } from "./data/IndexedDbCacheStore";
 import { deleteLegacyDiskCache, LEGACY_CACHE_NOTICE, legacyDiskCacheDirs } from "./data/legacyDiskCache";
 import { PokeApiClient } from "./data/PokeApiClient";
@@ -29,7 +30,7 @@ export default class PokedexPlugin extends Plugin {
 		await this.loadSettings();
 
 		this.cache = IndexedDbCacheStore.forVault(this.app);
-		this.repository = new PokedexRepository(new PokeApiClient(), this.cache);
+		this.repository = new PokedexRepository(new PokeApiClient(), this.cache, bundledPack);
 		// After layout, so deleting a large synced folder never delays startup.
 		this.app.workspace.onLayoutReady(() => void this.removeSyncedCache());
 

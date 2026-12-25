@@ -1,4 +1,5 @@
 import { resolveGenerationId } from "../constants";
+import type { PackRow } from "../packParts";
 import type { DatedStats, EvYieldEntry, PokedexTableRow, StatBlock } from "../types";
 import { type ActiveGenRow, scopeToActiveGen } from "../../utils/activeGenScope";
 
@@ -57,6 +58,12 @@ export function makeRow({ abilities, types, stats, evYield, ...overrides }: RowO
 		evolutionChainId: null,
 		...overrides,
 	};
+}
+
+// A row as the Data pack holds it: its capture places are another part.
+export function makePackRow(overrides: Omit<RowOverrides, "encounterLocationsAllGens"> = {}): PackRow {
+	const { encounterLocationsAllGens: _places, ...row } = makeRow(overrides);
+	return row;
 }
 
 // A regional-form row (e.g. Alolan Rattata: id 10091, dexNumber 19, generationId

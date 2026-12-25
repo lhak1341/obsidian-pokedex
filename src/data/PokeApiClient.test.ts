@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryCacheStore, RecordingObjectUrls } from "./__fixtures__/fakes";
+import { fixturePack, MemoryCacheStore, RecordingObjectUrls } from "./__fixtures__/fakes";
 import { PokeApiClient } from "./PokeApiClient";
 import { PokedexRepository } from "./PokedexRepository";
 
@@ -44,10 +44,10 @@ describe("PokeApiClient request queues", () => {
 	});
 
 	// A row scrolled past while its image waits, then scrolled back to. Through
-	// the repository, which shares one download between both asks. Item images,
-	// whose URL needs no record; sprites take the same path (holdImage).
+	// the repository, which shares one download between both asks. Sprites
+	// take the same path (holdImage).
 	it("moves a waiting image to the front when it is asked for again, and downloads it once", async () => {
-		const repository = new PokedexRepository(new PokeApiClient(), new MemoryCacheStore(), { objectUrls: new RecordingObjectUrls() });
+		const repository = new PokedexRepository(new PokeApiClient(), new MemoryCacheStore(), fixturePack(), { objectUrls: new RecordingObjectUrls() });
 		const names = () => http.sent.map((url) => url.replace(/^.*\/|\.png$/g, ""));
 		for (const n of oneTo(13)) void repository.getItemImage(`item-${n}`);
 		await settle();

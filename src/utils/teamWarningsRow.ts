@@ -24,14 +24,10 @@ export interface WarningLine {
 
 export interface WarningsRow {
 	lines: WarningLine[];
-	// What Retry asks for again, so not lines.length: each member not loaded
-	// (named on its card, not in the row), each move whose details failed once
-	// however many members have it (one load per move), and each evolution
-	// line that failed. 0 leaves Retry out.
+	// What Retry asks for again, so not lines.length: each move whose details
+	// failed once however many members have it (one load per move), and each
+	// evolution line that failed. 0 leaves Retry out.
 	retryCount: number;
-	// Some member's browse row is what failed: Retry runs the browse load's
-	// Retry too, which asks again for every missing browse row.
-	retriesBrowse: boolean;
 }
 
 export interface WarningsRowInput {
@@ -40,9 +36,6 @@ export interface WarningsRowInput {
 	view: Pick<TeamView, "members" | "warnings" | "failedMoves" | "unknownMoves" | "unknownAbilities"> | null;
 	// The evolution lines that failed, by row id (TeamLoadState).
 	failedChainIds: Iterable<number>;
-	// The browse load is still streaming rows in: a member with no row yet is
-	// loading, not failed.
-	loading: boolean;
 	// The team's game as the game dropdown names it ("Red/Blue").
 	gameLabel: string;
 }
@@ -51,7 +44,7 @@ export interface WarningsRowInput {
 // then moves, abilities and held items, each kind's unknown lines (with a
 // "Did you mean" fix when one is close) just before its can't-have lines;
 // couldn't-load lines last, just before Retry.
-export function warningsRow({ note, view, failedChainIds, loading, gameLabel }: WarningsRowInput): WarningsRow {
+export function warningsRow({ note, view, failedChainIds, gameLabel }: WarningsRowInput): WarningsRow {
 	const roster = view?.members ?? [];
 	const lines: WarningLine[] = [];
 	const add = (text: string, fix: WarningFix | null = null) => lines.push({ text, fix });
@@ -96,9 +89,8 @@ export function warningsRow({ note, view, failedChainIds, loading, gameLabel }: 
 		failedLines++;
 		add(`${memberText(member)}'s evolution line couldn't load`);
 	}
-	const failedMembers = loading ? 0 : roster.filter((m) => m.uncounted === "not-loaded").length;
 	const failedMoveNames = new Set(failedMoves.map((f) => f.move)).size;
-	return { lines, retryCount: failedMembers + failedMoveNames + failedLines, retriesBrowse: failedMembers > 0 };
+	return { lines, retryCount: failedMoveNames + failedLines };
 }
 
 // The member's name as text no CSS capitalizes (a warning, a title).

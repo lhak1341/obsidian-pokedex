@@ -74,9 +74,7 @@
 	// deep-proxies plain objects/arrays, not class instances, so mutations
 	// to its fields wouldn't be visible to the template. entryLoad is the
 	// reactive boundary instead, reassigned wholesale from loadState.snapshot()
-	// on every onUpdate callback. PokedexLoadState (the browse table's
-	// equivalent, see PokedexApp.svelte) uses the same shape: its onUpdate
-	// callback carries a snapshot() that PokedexApp assigns into one $state.
+	// on every onUpdate callback.
 	// $derived (not a plain const) so Svelte doesn't warn about capturing the
 	// `repository` prop outside a reactive scope — it never actually changes
 	// across this component's lifetime (see PokedexApp's template, which

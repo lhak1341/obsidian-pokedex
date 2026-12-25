@@ -14,8 +14,8 @@ export interface StripStage {
 	// (Sprite.svelte), so a stage with no row still has a picture.
 	id: number;
 	// The stage's browse row's PokeAPI name, the one spelling a slot is
-	// rewritten to; null when no row is loaded for it (its generation turned
-	// off, or the table still loading), so it is drawn but can't be chosen.
+	// rewritten to; null when it has no row (its generation turned
+	// off), so it is drawn but can't be chosen.
 	pokemonName: string | null;
 	// Its name and form label, as a browse row has them, for
 	// formatPokemonDisplayName / pokemonNameText.

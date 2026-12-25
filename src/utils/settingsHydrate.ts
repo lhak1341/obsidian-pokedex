@@ -45,8 +45,7 @@ function stringArray(value: unknown): string[] | undefined {
 // Turns whatever data.json held into a valid PluginSettings. data.json is a
 // tracked, synced file and can be hand-edited, so loadSettings cannot assume
 // its shape: a shallow merge let an empty or all-unknown enabledGenerations
-// reach resolveGenerationScope (Math.min() of nothing = Infinity, so the table
-// silently loaded zero ids).
+// through, which once left the table with no rows.
 //
 // Builds the result from the known fields only (unknown keys are dropped on the
 // next save), and gives it its own arrays so nothing aliases `defaults`.

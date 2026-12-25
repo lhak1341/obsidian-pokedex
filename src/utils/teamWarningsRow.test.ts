@@ -28,7 +28,7 @@ function view(members: TeamMemberState[], extra: Partial<Pick<TeamView, "warning
 }
 
 function row(v: View | null, extra: Partial<WarningsRowInput> = {}) {
-	return warningsRow({ note: { warnings: [], generation: 4 }, view: v, failedChainIds: [], loading: false, gameLabel: "Diamond/Pearl", ...extra });
+	return warningsRow({ note: { warnings: [], generation: 4 }, view: v, failedChainIds: [], gameLabel: "Diamond/Pearl", ...extra });
 }
 
 const texts = (v: View | null, extra: Partial<WarningsRowInput> = {}) => row(v, extra).lines.map((l) => l.text);
@@ -88,30 +88,23 @@ describe("warningsRow", () => {
 
 	it("drops a line whose slot or line has no member on the roster", () => {
 		const v = view([member(0, "pikachu", 25)], { unknownMoves: [{ slot: 4, move: "x", label: "X", suggestion: null }] });
-		expect(row(v, { failedChainIds: [99] })).toEqual({ lines: [], retryCount: 0, retriesBrowse: false });
+		expect(row(v, { failedChainIds: [99] })).toEqual({ lines: [], retryCount: 0 });
 	});
 
-	it("counts for Retry each member not loaded, each failed move once, and each failed line", () => {
-		const notLoaded = { ...member(2, "eevee", 0), row: null, uncounted: "not-loaded" as const };
-		const v = view([member(0, "pikachu", 25), member(1, "raichu", 26), notLoaded], {
+	it("counts for Retry each failed move once and each failed line", () => {
+		const v = view([member(0, "pikachu", 25), member(1, "raichu", 26)], {
 			failedMoves: [
 				{ slot: 0, move: "thunder", label: "Thunder" },
 				{ slot: 1, move: "thunder", label: "Thunder" },
 			],
 		});
 		const result = row(v, { failedChainIds: [25] });
-		// Two move lines and one line for the chain; the member has no line.
+		// Two move lines and one line for the chain.
 		expect(result.lines.length).toBe(3);
-		expect(result.retryCount).toBe(3);
-		expect(result.retriesBrowse).toBe(true);
-	});
-
-	it("counts no member as failed while the browse load streams", () => {
-		const notLoaded = { ...member(0, "eevee", 0), row: null, uncounted: "not-loaded" as const };
-		expect(row(view([notLoaded]), { loading: true })).toEqual({ lines: [], retryCount: 0, retriesBrowse: false });
+		expect(result.retryCount).toBe(2);
 	});
 
 	it("is empty with no team open", () => {
-		expect(row(null)).toEqual({ lines: [], retryCount: 0, retriesBrowse: false });
+		expect(row(null)).toEqual({ lines: [], retryCount: 0 });
 	});
 });

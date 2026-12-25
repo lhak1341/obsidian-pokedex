@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { Notice, Platform } from "obsidian";
-	import { onDestroy, onMount, setContext, tick, untrack } from "svelte";
+	import { onMount, setContext, tick, untrack } from "svelte";
 	import type { PokedexRepository } from "../data/PokedexRepository";
 	import type { LocalPreferenceValues, PokedexTableRow, ViewSettings } from "../data/types";
 	import type { BrowseLayout } from "../utils/browseLayout";
 	import type { CardSize } from "../utils/cardView";
 	import { paneWidth } from "../utils/paneWidth";
 	import type { LocalPreferences } from "../utils/localPreferences";
-	import { resolveGenerationScope } from "../utils/generationScope";
-	import { describePartialLoadOutcome, describeRetryOutcome } from "../utils/loadNotices";
+	import { matchesGenerations } from "../utils/filterPokemon";
 	import { type DetailNavigationState, type NavRecord, type NavScreen, type ScrollInstruction, TEAMS_RECORD } from "./DetailNavigationState";
 	import type { TeamSource } from "./VaultTeams";
 	import { appendTeamMember, labelTeams, teamNameFromPath } from "../utils/teamNote";
@@ -17,7 +16,6 @@
 	import TeamScreen from "./components/TeamScreen.svelte";
 	import { LEAF_COMMANDS_CONTEXT, type LeafCommandRegistry } from "./LeafCommandRegistry";
 	import DetailScreen from "./components/DetailScreen.svelte";
-	import { emptyLoadSnapshot, type LoadOutcome, type LoadSnapshot, PokedexLoadState } from "./PokedexLoadState";
 	import BrowseScreen from "./components/BrowseScreen.svelte";
 	import { SCROLLER_CONTEXT, type ScrollerGetter } from "./viewportWatch";
 	import { provideSpriteSource } from "./spriteSource";
@@ -50,8 +48,7 @@
 	// by PokedexView.refresh: nothing remounts, so filters, sort, scroll and the
 	// open screen survive it. Each call is a fresh copy, since the settings tab
 	// changes the plugin's settings object in place and handing over the same
-	// object again would change nothing here. Only the generation scope reloads
-	// rows (the scope effect below); every other setting is a prop.
+	// object again would change nothing here.
 	let settings = $state.raw<ViewSettings>(untrack(() => initialSettings));
 
 	export function applySettings(next: ViewSettings): void {
@@ -108,67 +105,21 @@
 	// View history is the tab's own Obsidian navigation history (CONTEXT.md).
 	// PokedexView owns navState and the leaf: a new screen goes out through
 	// onNavigate, and every entry (new, back/forward, restart) comes back in
-	// through show() below. navState is a plain, non-reactive class (same
-	// reason as PokedexLoadState below), so screen/selectedId are the reactive
-	// mirror, re-assigned after every call. Seeded from it, so an app that
-	// mounts again on the same leaf (onOpen firing twice) keeps the screen.
+	// through show() below. navState is a plain, non-reactive class (Svelte 5's
+	// $state proxies plain objects, not class instances), so screen/selectedId
+	// are the reactive mirror, re-assigned after every call. Seeded from it, so
+	// an app that mounts again on the same leaf (onOpen firing twice) keeps the
+	// screen.
 	let screen = $state<NavScreen>(untrack(() => navState.screen));
 	let selectedId = $state<number | null>(untrack(() => navState.selectedId));
 	let teamPath = $state<string | null>(untrack(() => navState.teamPath));
 
-	// PokedexLoadState is a plain, non-reactive class (tested with plain
-	// vitest, see PokedexLoadState.test.ts) — Svelte 5's $state only
-	// deep-proxies plain objects/arrays, not class instances, so mutations
-	// to its fields wouldn't be visible to the template. `view` is the reactive
-	// boundary instead, reassigned wholesale from the snapshot the class hands
-	// its onUpdate callback after every change (same shape as DetailScreen's
-	// entryLoad). The class owns the rows, failed ids and outcome counts; this
-	// component only renders them and shows the Notices. `$state.raw`: nothing
-	// here changes a snapshot in place, and a deep `$state` would wrap each
-	// update anew (Svelte's proxy() keeps no per-object cache), handing
-	// BrowseScreen a new `rows` even when the class shared its array.
-	let view = $state.raw<LoadSnapshot>(emptyLoadSnapshot());
-
-	const loadState = new PokedexLoadState(
-		untrack(() => repository),
-		resolveGenerationScope(untrack(() => settings.enabledGenerations)),
-		(snapshot) => (view = snapshot),
-	);
-
-	function noticePartialLoad(outcome: LoadOutcome | null) {
-		if (outcome) new Notice(describePartialLoadOutcome(outcome.loaded, outcome.failed));
-	}
-
-	// The app unmounts when its leaf closes, or when Obsidian calls onOpen
-	// again for the same leaf (PokedexView.mountApp). Without cancelling here, a
-	// load still in flight keeps running in the background, and if a new app
-	// mounts, every id the old one hadn't reached yet gets fetched twice. A
-	// cancelled load also stops calling onUpdate and returns a null outcome,
-	// so nothing below needs its own cancelled check.
-	onDestroy(() => loadState.cancel());
-
-	// Render the table as soon as the first row lands instead of blocking on
-	// the whole batch — the rest streams in behind a slim progress indicator
-	// (see the template) rather than a full-screen loader.
-	onMount(() => {
-		void loadState.load().then(noticePartialLoad);
-	});
-
-	// Every applySettings re-runs this, and setScope ignores a scope with the
-	// same key, so only enabling or disabling a generation reloads (in place,
-	// keeping the table mounted: see setScope).
-	$effect(() => {
-		const scope = resolveGenerationScope(settings.enabledGenerations);
-		untrack(() => void loadState.setScope(scope).then(noticePartialLoad));
-	});
-
-	function retryFailed() {
-		void loadState.retry().then((outcome) => {
-			if (outcome) {
-				new Notice(describeRetryOutcome(outcome.attempted, outcome.recovered, outcome.stillFailing));
-			}
-		});
-	}
+	// The browse rows: every Pokémon in the Data pack whose own generation is on.
+	// Through a derived of its own, since applySettings hands over a new settings
+	// object on every save and BrowseScreen's deriveds re-run on a new array: the
+	// enabled list is a new array only when a generation was toggled.
+	const enabledGenerations = $derived(settings.enabledGenerations);
+	const rows = $derived(repository.getTableRows().filter((row) => matchesGenerations(row, enabledGenerations)));
 
 	// This root div is the actual scroll container (Obsidian's own contentEl
 	// wrapping it fits exactly to the leaf and never overflows — verified via
@@ -264,7 +215,7 @@
 	// (an evolution card's, or the open one's, whose generation is off), and it
 	// joins a team all the same (CONTEXT.md "Team member").
 	type MenuPokemon = Pick<PokedexTableRow, "id" | "name" | "formLabel" | "pokemonName">;
-	const rowsById = $derived(new Map(view.rows.map((row) => [row.id, row])));
+	const rowsById = $derived(new Map(rows.map((row) => [row.id, row])));
 	const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 	// Browse's menu, by id: every Pokémon it lists has a row.
@@ -306,142 +257,97 @@
 </script>
 
 <div class="pokedex-view" bind:this={rootEl} onscroll={mobile ? onScroll : undefined}>
-	{#if view.loading}
-		<div class="loading-panel">
-			<p>Loading Pokedex&hellip; {view.progress.loaded}/{view.progress.total || "?"}</p>
-			<div class="loading-track">
-				<div
-					class="loading-fill"
-					style:width="{view.progress.total ? (view.progress.loaded / view.progress.total) * 100 : 0}%"
-				></div>
-			</div>
+	<!-- BrowseScreen stays mounted under both screens (display:none rather
+	than an {#if}/{:else if} swap) so its local filter/sort/column-visibility
+	state survives a round trip through the detail view instead of resetting
+	every time. -->
+	<div class:hidden-screen={screen !== "table"}>
+		<BrowseScreen
+			{rows}
+			density={settings.gridDensity}
+			defaultSortColumn={settings.defaultSortColumn}
+			visibleFields={prefs.visibleFields}
+			cardFields={prefs.cardFields}
+			useTypeIcons={settings.useTypeIcons}
+			{repository}
+			activeGen={settings.activeGen}
+			{enabledGenerations}
+			{favoriteIds}
+			{layout}
+			narrow={pane.widthClass === "narrow"}
+			onLayoutChange={setLayout}
+			{cardSize}
+			onCardSizeChange={setCardSize}
+			onToggleField={(key) => preferences.toggleField(key)}
+			onToggleCardField={(key) => preferences.toggleCardField(key)}
+			onToggleFavorite={toggleFavorite}
+			onSelect={openDetail}
+			onOpenTeams={openTeams}
+			moreMenuItems={browseTeamItems}
+		/>
+	</div>
+	{#if screen === "detail" && selectedId !== null}
+		<DetailScreen
+			{repository}
+			id={selectedId}
+			{rows}
+			spriteStyle={settings.spriteStyle}
+			useTypeIcons={settings.useTypeIcons}
+			useCategoryIcons={settings.useCategoryIcons}
+			activeGen={settings.activeGen}
+			band={pane.band}
+			isFavorite={favoriteIds.has(selectedId)}
+			onToggleFavorite={toggleFavorite}
+			onTeamMenu={openTeamMenu}
+			onBack={backToTable}
+			onSelect={openDetail}
+		/>
+	{/if}
+	{#if screen === "teams" || screen === "team"}
+		<!-- The phone band, not the Narrow pane: list and team side by side
+		need the room the detail screen's rail gets. -->
+		<TeamScreen
+			{teams}
+			{rows}
+			loadEvolutionChain={(id) => repository.getScopedEvolutionChain(id)}
+			loadLearnset={(id) => repository.getLearnset(id)}
+			loadMoveDetail={(name) => repository.getMoveDetails(name)}
+			loadAbilityDescription={(name) => repository.getAbilityDescription(name)}
+			loadItemImage={(name) => repository.getItemImage(name)}
+			loadMoveDetails={(names, onResult) => repository.getMoveDetailsForMoves(names, onResult)}
+			{enabledGenerations}
+			onOpenSettings={openSettings}
+			useTypeIcons={settings.useTypeIcons}
+			useCategoryIcons={settings.useCategoryIcons}
+			phone={pane.band === "phone"}
+			openPath={screen === "team" ? teamPath : null}
+			onOpenTeam={openTeam}
+			onCreateTeam={createTeam}
+			onBackToTeams={backToTeams}
+			onBackToTable={backToTable}
+		/>
+	{/if}
+	{#if mobile && screen === "table"}
+		<!-- Sticky at the scroller's bottom padding edge, which already clears
+		Obsidian's floating phone nav bar (--view-bottom-spacing). A zero-height
+		anchor, so it adds nothing to the list's height. -->
+		<div class="scroll-top-anchor">
+			<button
+				type="button"
+				class="lk-button lk-button--icon-only scroll-top"
+				class:shown={scrolledFar}
+				aria-label="Scroll to top"
+				aria-hidden={!scrolledFar}
+				tabindex={scrolledFar ? 0 : -1}
+				onclick={scrollToTop}
+			>
+				<Icon name="arrow-up" size={20} strokeWidth={2.25} />
+			</button>
 		</div>
-	{:else}
-		<!-- BrowseScreen stays mounted under both screens (display:none rather
-		than an {#if}/{:else if} swap) so its local filter/sort/column-visibility
-		state survives a round trip through the detail view instead of resetting
-		every time. -->
-		<div class:hidden-screen={screen !== "table"}>
-			{#if view.progress.loaded < view.progress.total}
-				<div class="loading-more-banner">
-					Loading more Pokemon&hellip; {view.progress.loaded}/{view.progress.total}
-				</div>
-			{/if}
-			{#if view.missing > 0}
-				<div class="fetch-failure-banner">
-					<span>{view.missing} Pokemon couldn't be fetched.</span>
-					<button onclick={retryFailed} disabled={view.retrying}>
-						{view.retrying ? "Retrying..." : `Retry ${view.missing}`}
-					</button>
-				</div>
-			{/if}
-			<BrowseScreen
-				rows={view.rows}
-				density={settings.gridDensity}
-				defaultSortColumn={settings.defaultSortColumn}
-				visibleFields={prefs.visibleFields}
-				cardFields={prefs.cardFields}
-				useTypeIcons={settings.useTypeIcons}
-				{repository}
-				activeGen={settings.activeGen}
-				enabledGenerations={settings.enabledGenerations}
-				{favoriteIds}
-				{layout}
-				narrow={pane.widthClass === "narrow"}
-				onLayoutChange={setLayout}
-				{cardSize}
-				onCardSizeChange={setCardSize}
-				onToggleField={(key) => preferences.toggleField(key)}
-				onToggleCardField={(key) => preferences.toggleCardField(key)}
-				onToggleFavorite={toggleFavorite}
-				onSelect={openDetail}
-				onOpenTeams={openTeams}
-				moreMenuItems={browseTeamItems}
-			/>
-		</div>
-		{#if screen === "detail" && selectedId !== null}
-			<DetailScreen
-				{repository}
-				id={selectedId}
-				rows={view.rows}
-				spriteStyle={settings.spriteStyle}
-				useTypeIcons={settings.useTypeIcons}
-				useCategoryIcons={settings.useCategoryIcons}
-				activeGen={settings.activeGen}
-				band={pane.band}
-				isFavorite={favoriteIds.has(selectedId)}
-				onToggleFavorite={toggleFavorite}
-				onTeamMenu={openTeamMenu}
-				onBack={backToTable}
-				onSelect={openDetail}
-			/>
-		{/if}
-		{#if screen === "teams" || screen === "team"}
-			<!-- The phone band, not the Narrow pane: list and team side by side
-			need the room the detail screen's rail gets. -->
-			<TeamScreen
-				{teams}
-				rows={view.rows}
-				loadEvolutionChain={(id) => repository.getScopedEvolutionChain(id)}
-				loadLearnset={(id) => repository.getLearnset(id)}
-				loadMoveDetail={(name) => repository.getMoveDetails(name)}
-				loadAbilityDescription={(name) => repository.getAbilityDescription(name)}
-				loadItemImage={(name) => repository.getItemImage(name)}
-				loadMoveDetails={(names, onResult) => repository.getMoveDetailsForMoves(names, onResult)}
-				enabledGenerations={settings.enabledGenerations}
-				loading={view.progress.loaded < view.progress.total}
-				retrying={view.retrying}
-				onRetry={retryFailed}
-				onOpenSettings={openSettings}
-				useTypeIcons={settings.useTypeIcons}
-				useCategoryIcons={settings.useCategoryIcons}
-				phone={pane.band === "phone"}
-				openPath={screen === "team" ? teamPath : null}
-				onOpenTeam={openTeam}
-				onCreateTeam={createTeam}
-				onBackToTeams={backToTeams}
-				onBackToTable={backToTable}
-			/>
-		{/if}
-		{#if mobile && screen === "table"}
-			<!-- Sticky at the scroller's bottom padding edge, which already clears
-			Obsidian's floating phone nav bar (--view-bottom-spacing). A zero-height
-			anchor, so it adds nothing to the list's height. -->
-			<div class="scroll-top-anchor">
-				<button
-					type="button"
-					class="lk-button lk-button--icon-only scroll-top"
-					class:shown={scrolledFar}
-					aria-label="Scroll to top"
-					aria-hidden={!scrolledFar}
-					tabindex={scrolledFar ? 0 : -1}
-					onclick={scrollToTop}
-				>
-					<Icon name="arrow-up" size={20} strokeWidth={2.25} />
-				</button>
-			</div>
-		{/if}
 	{/if}
 </div>
 
 <style>
-	.loading-panel {
-		max-width: 360px;
-		margin: 15vh auto 0;
-		text-align: center;
-		color: var(--lk-text-muted);
-	}
-	.loading-track {
-		height: 6px;
-		border-radius: 3px;
-		background: var(--lk-border);
-		overflow: hidden;
-	}
-	.loading-fill {
-		height: 100%;
-		background: var(--lk-accent);
-		transition: width var(--lk-duration-fast) ease-out;
-	}
 	.hidden-screen {
 		display: none;
 	}
@@ -477,22 +383,5 @@
 		opacity: 1;
 		visibility: visible;
 		transform: none;
-	}
-	.loading-more-banner {
-		padding: 4px 10px;
-		margin-bottom: var(--lk-space-3);
-		color: var(--lk-text-muted);
-		font-size: 0.85em;
-	}
-	.fetch-failure-banner {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		padding: 6px 10px;
-		margin-bottom: var(--lk-space-3);
-		background: var(--lk-danger-soft);
-		border: 1px solid var(--lk-border);
-		border-radius: 4px;
-		font-size: 0.85em;
 	}
 </style>

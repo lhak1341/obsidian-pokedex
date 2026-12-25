@@ -112,23 +112,17 @@ The two checkbox groups in FilterBar. Each option is one entry in `src/utils/qui
 
 The versioned, prebuilt Pokémon data the plugin ships: everything it shows that comes from PokeAPI, except images. It holds finished data, ready to show, with values that changed kept for every generation. Tables kept by hand (move roles, defence abilities) are not part of it. It travels inside the plugin and has no version of its own: the plugin version is the pack version, and a new pack means a new plugin release. Its label is the date of the PokeAPI data it was built from. Once it ships, "cache" means only images stored on a device: no setting downloads them ahead of time, and they are cleared all together, not by generation.
 
-Half built (spec #93): `bun run build:pack` writes all ten parts (`PackParts`, `src/data/packParts.ts`) to `src/data/pack/`, but the plugin doesn't read them yet. Until it does, data is fetched from PokeAPI and cached per device, as Entry load describes.
+`bun run build:pack` writes its ten parts (`PackParts`, `src/data/packParts.ts`) to `src/data/pack/`, the build compresses them into `main.js`, and `DataPack` (`src/data/DataPack.ts`) unpacks a part the first time something asks for it.
+
+Half read (spec #93): browse rows and capture places come from it. A detail screen's and a Team's other data is still fetched from PokeAPI and cached per device, as Entry load describes.
 
 ## Entry load
 
 What opening one Pokemon's detail screen loads, in order: the core (pokemon, species, a regional form's own text), then the move pool and the extras side by side (large images in the chosen render, the evolution chain with its variety ids), then the chain members' types. No image can keep the screen from opening. No sprite is part of it: the portrait and each evolution card ask for theirs by id (`getSprite`), as a table row does. Defined once, as `PokedexRepository.loadEntry` (its comment holds the rules), and stored as it loads, so a Pokémon opened once opens again with no network. Mega and Gigantamax forms are not part of it (Variety toggle), and nor are ability and held-item descriptions, which load on hover. A Sprite style switch re-runs only the extras stage, `loadEntryExtras`.
 
-## Missing entry
-
-An entry the browse table's load meant to show and doesn't: a Pokémon whose fetch failed outright, or a Dropped form, each counted only when its own generation is enabled. The failure banner, its Retry and the load Notices count missing entries, one each, never rows. A Pokémon asked for again only for its dropped form never becomes missing itself, since its row is still shown (`PokedexRepository.retryMissing`).
-
 ## Regional form
 
-A regional variety of a species shown as a row of its own beside its base Pokémon: Alolan Rattata beside Rattata. It has its own generation, the one that introduced it, which can lie outside its base Pokémon's dex range (Alolan Rattata is #19, in Gen 1's range, and generation 7). The generation filter and a Missing entry's count go by its own generation, though the table load reaches it through its base Pokémon. Mega and Gigantamax forms are not regional forms: they have no row (Variety toggle).
-
-## Dropped form
-
-A Regional form whose own record failed to load while its base Pokémon's row loaded: Alolan Rattata missing beside a loaded Rattata. It is a Missing entry under its own generation (Alolan Rattata counts under Gen 7, not under Rattata's Gen 1). Retrying it asks for its base Pokémon again, which brings the form back with it.
+A regional variety of a species shown as a row of its own beside its base Pokémon: Alolan Rattata beside Rattata. It has its own generation, the one that introduced it, which can lie outside its base Pokémon's dex range (Alolan Rattata is #19, in Gen 1's range, and generation 7). The generation filter goes by its own generation alone, so its row shows whether or not its base Pokémon's does. Mega and Gigantamax forms are not regional forms: they have no row (Variety toggle).
 
 ## Chain member
 
@@ -138,7 +132,7 @@ One record per id in the evolution chain a detail screen shows: that Pokemon's t
 
 The up-to-four images a Pokemon (or a Mega/Gigantamax variety) can own: `sprite`, `artwork`, `shiny`, `shiny-artwork`. `IMAGE_SET` in `src/data/imageSet.ts` is their single table.
 
-`PokedexRepository` hands images out as blob URLs (`ImageMemory`) and stores each one's bytes as it is viewed; nothing downloads them ahead of time. Each image fails on its own, to `null`. No row or detail screen needs an image: the table load fetches none, and a Pokemon's own sprite is asked for by id when something draws it (`getSprite`: memory, the store, then the network), where a failure leaves an empty box and the next draw asks again. `ImageBundle` is the fetched shape; `PortraitImageSource` (`types.ts`) is the entry-side `*DataUri` shape and is intentionally separate.
+`PokedexRepository` hands images out as blob URLs (`ImageMemory`) and stores each one's bytes as it is viewed; nothing downloads them ahead of time. Each image fails on its own, to `null`. No row or detail screen needs an image: browse rows carry none, and a Pokemon's own sprite is asked for by id when something draws it (`getSprite`: memory, the store, then the network), where a failure leaves an empty box and the next draw asks again. `ImageBundle` is the fetched shape; `PortraitImageSource` (`types.ts`) is the entry-side `*DataUri` shape and is intentionally separate.
 
 ## Browse screen
 
@@ -208,7 +202,7 @@ A named group of up to six Team members, kept as a note in the vault, one note p
 
 One place on a Team: a browse-screen row, so a Regional form (Alolan Rattata) is a member in its own right and a Mega or Gigantamax form is not. The same Pokémon can fill more than one place. In the note, a member is written as its PokeAPI name (`rattata-alola`), so the note can be read and edited by hand. A member from a later generation than its Team's (Lucario on a Gen 1 team) stays on the team and is flagged, not removed.
 
-A member the plugin can't show is told apart offline, by the generated Pokémon names table (`src/data/pokemonNames.json`), as one of three: an **unknown** name (misspelt, or a Pokémon newer than the table); one whose **generation is off** in settings; or one **not loaded** (offline and not cached), retried together from one Retry. None is removed unless the user takes it off: a member's card has a Remove, which offers Undo and puts the entry back as it was written.
+A member the plugin can't show is told apart offline, by the generated Pokémon names table (`src/data/pokemonNames.json`), as one of three: an **unknown** name (misspelt, or a Pokémon newer than the table); one whose **generation is off** in settings; or one **not loaded**, which has no browse row (none while the names table and the Data pack agree). None is removed unless the user takes it off: a member's card has a Remove, which offers Undo and puts the entry back as it was written.
 
 A member may also carry an ability, a held item and up to four moves, each optional. How a written one is treated:
 
@@ -229,7 +223,7 @@ One change the user makes inside a team's note from the Team screen: its generat
 
 ## Warnings row
 
-The chips above an open Team's member cards that name what's wrong with it, in a fixed order: the note's own problems (a skipped entry, a generation that isn't one), how many members are counted, then for moves, abilities and held items in turn the **unknown** ones (Team member), each with its "Did you mean" fix when one is close, before the ones a member can't have; what couldn't load comes last, then one Retry. Retry's count is what it asks for again, not the number of lines: each member not loaded (named on its card, not in the row), each move whose details failed once however many members have it, and each evolution line that failed. Built by `warningsRow` (`src/utils/teamWarningsRow.ts`); a chip's hover title shares its phrases but is shaped per chip.
+The chips above an open Team's member cards that name what's wrong with it, in a fixed order: the note's own problems (a skipped entry, a generation that isn't one), how many members are counted, then for moves, abilities and held items in turn the **unknown** ones (Team member), each with its "Did you mean" fix when one is close, before the ones a member can't have; what couldn't load comes last, then one Retry. Retry's count is what it asks for again, not the number of lines: each move whose details failed once however many members have it, and each evolution line that failed. Built by `warningsRow` (`src/utils/teamWarningsRow.ts`); a chip's hover title shares its phrases but is shaped per chip.
 
 ## Pre-evolution move
 

@@ -17,9 +17,7 @@ export type CardStatus =
 	// The closest real name, offered as a one-tap fix, or null.
 	| { kind: "unknown"; text: string; suggestion: string | null }
 	| { kind: "generation-off"; text: string }
-	// While the browse load streams, a member with no row is loading, not
-	// failed.
-	| { kind: "not-loaded"; text: string; loading: boolean };
+	| { kind: "not-loaded"; text: string };
 
 export interface SetCell {
 	text: string;
@@ -60,8 +58,6 @@ export interface MemberCardTeam {
 	generation: number | null;
 	// The team's game as the game dropdown names it ("Red/Blue").
 	gameLabel: string;
-	// The browse load is still streaming rows in.
-	loading: boolean;
 }
 
 export function memberCard(member: TeamMemberState, team: MemberCardTeam): MemberCard {
@@ -77,7 +73,7 @@ export function memberCard(member: TeamMemberState, team: MemberCardTeam): Membe
 	};
 }
 
-function cardStatus(member: TeamMemberState, { generation, loading }: MemberCardTeam): CardStatus | null {
+function cardStatus(member: TeamMemberState, { generation }: MemberCardTeam): CardStatus | null {
 	switch (member.uncounted) {
 		case null:
 			return null;
@@ -88,7 +84,7 @@ function cardStatus(member: TeamMemberState, { generation, loading }: MemberCard
 		case "generation-off":
 			return { kind: "generation-off", text: `Gen ${member.memberGeneration ?? ""} is off` };
 		case "not-loaded":
-			return { kind: "not-loaded", text: loading ? "Loading..." : "Couldn't load", loading };
+			return { kind: "not-loaded", text: "Couldn't load" };
 	}
 }
 

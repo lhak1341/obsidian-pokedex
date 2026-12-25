@@ -3,7 +3,7 @@ import type { DatedTypes, EvolutionNode, GigantamaxFormSummary, MegaFormDetail, 
 
 // The Data pack's parts (CONTEXT.md "Data pack"), as `bun run build:pack`
 // writes them to src/data/pack/: one file each, one JSON record per line.
-// The plugin doesn't read the pack yet.
+// DataPack.ts reads them back.
 
 // Every field of a table row but its capture places, which are the
 // encounters part.

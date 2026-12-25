@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import bulbasaurSpecies from "./__fixtures__/bulbasaur-species.json";
-import { bulbasaur, FakePokeApiClient, MemoryCacheStore, RecordingObjectUrls } from "./__fixtures__/fakes";
+import { bulbasaur, FakePokeApiClient, fixturePack, MemoryCacheStore, RecordingObjectUrls } from "./__fixtures__/fakes";
+import { makePackRow } from "./__fixtures__/rows";
 import type { PortraitRender } from "./imageSet";
 import { PokedexRepository, type EntryExtras } from "./PokedexRepository";
 import { MOVE_VERSION_GROUPS } from "./constants";
@@ -11,7 +12,7 @@ function makeRepository(imageBudgetBytes?: number) {
 	const client = new FakePokeApiClient();
 	const cache = new MemoryCacheStore();
 	const objectUrls = new RecordingObjectUrls();
-	return { client, cache, objectUrls, repository: new PokedexRepository(client, cache, { objectUrls, imageBudgetBytes }) };
+	return { client, cache, objectUrls, repository: new PokedexRepository(client, cache, fixturePack(), { objectUrls, imageBudgetBytes }) };
 }
 
 // The extras the Entry load's extras stage hands its caller (the large
@@ -70,24 +71,76 @@ async function blobBytes(blob: Blob | undefined): Promise<Uint8Array | null> {
 	return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
 }
 
+// Browse rows come from the Data pack, whole and at once (#102).
+describe("table rows", () => {
+	const pack = () =>
+		fixturePack({
+			rows: [
+				makePackRow({ id: 19, name: "rattata", pokemonName: "rattata" }),
+				makePackRow({ id: 10091, dexNumber: 19, name: "rattata", pokemonName: "rattata-alola", formLabel: "Alolan", generationId: 7 }),
+				makePackRow({ id: 124, name: "jynx", pokemonName: "jynx" }),
+			],
+			encounters: [
+				["rattata", 3, "kanto", ["kanto-route-1-area", ["pallet-town-area", "gift"]]],
+				["jynx", 3, "kanto", [["cerulean-city-area", "trade", "poliwhirl"]]],
+				["rattata", 4, null, ["great-marsh-area"]],
+			],
+		});
+
+	it("are the pack's, in its order, with no request and nothing stored", () => {
+		const client = new FakePokeApiClient();
+		const cache = new MemoryCacheStore();
+		const requests = Object.values(client).filter((value) => vi.isMockFunction(value));
+		const writes = [vi.spyOn(cache, "writeJson"), vi.spyOn(cache, "writeBinary")];
+
+		const rows = new PokedexRepository(client, cache, pack()).getTableRows();
+
+		expect(rows.map((r) => [r.id, r.dexNumber, r.formLabel, r.generationId])).toEqual([[19, 19, null, 1], [10091, 19, "Alolan", 7], [124, 124, null, 1]]);
+		expect(requests.length).toBeGreaterThan(5);
+		for (const call of [...requests, ...writes]) expect(call).not.toHaveBeenCalled();
+	});
+
+	it("carry their own capture places, by generation and region", () => {
+		const [rattata, alolan, jynx] = new PokedexRepository(new FakePokeApiClient(), new MemoryCacheStore(), pack()).getTableRows();
+
+		expect(rattata.encounterLocationsAllGens).toEqual([
+			{ name: "kanto-route-1-area", generationId: 3, region: "kanto", method: null, tradeFor: null },
+			{ name: "pallet-town-area", generationId: 3, region: "kanto", method: "gift", tradeFor: null },
+			{ name: "great-marsh-area", generationId: 4, region: null, method: null, tradeFor: null },
+		]);
+		expect(alolan.encounterLocationsAllGens).toEqual([]);
+		expect(jynx.encounterLocationsAllGens).toEqual([{ name: "cerulean-city-area", generationId: 3, region: "kanto", method: "trade", tradeFor: "poliwhirl" }]);
+	});
+
+	it("decode only the rows and encounters, and are the same objects on every ask", () => {
+		const source = pack();
+		const asked = vi.spyOn(source, "records");
+		const repository = new PokedexRepository(new FakePokeApiClient(), new MemoryCacheStore(), source);
+
+		expect(repository.getTableRows()).toBe(repository.getTableRows());
+		expect([...new Set(asked.mock.calls.map(([part]) => part))].sort()).toEqual(["encounters", "rows"]);
+	});
+
+	it("share their capture places with the Pokémon's detail entry", async () => {
+		const jynx = { ...bulbasaur, id: 124, name: "jynx" };
+		const client = new FakePokeApiClient();
+		client.pokemonById.set(124, jynx);
+
+		const core = await coreOf(new PokedexRepository(client, new MemoryCacheStore(), pack()), 124);
+
+		expect(core.encounterLocationsAllGens.map((place) => place.name)).toEqual(["cerulean-city-area"]);
+	});
+});
+
 describe("PokedexRepository", () => {
 	it("fetches each entity once, then serves cache on repeat calls", async () => {
 		const { client, repository } = makeRepository();
 
-		await repository.getTableRows({ start: 1, end: 1 });
-		await repository.getTableRows({ start: 1, end: 1 });
+		await coreOf(repository, 1);
+		await coreOf(repository, 1);
 
 		expect(client.fetchPokemon).toHaveBeenCalledTimes(1);
 		expect(client.fetchSpecies).toHaveBeenCalledTimes(1);
-	});
-
-	it("a table load downloads no image", async () => {
-		const { client, cache, repository } = makeRepository();
-
-		await repository.getTableRows({ start: 1, end: 3 });
-
-		expect(client.fetchImageBinary).not.toHaveBeenCalled();
-		expect(await cache.listFilesIn("images")).toEqual([]);
 	});
 
 	it("serves a cached image's stored bytes as a blob URL, and writes a fetched image's bytes", async () => {
@@ -108,10 +161,10 @@ describe("PokedexRepository", () => {
 
 	it("serves a repeat call from the in-memory layer without touching disk", async () => {
 		const { cache, repository } = makeRepository();
-		await repository.getTableRows({ start: 1, end: 1 });
+		await coreOf(repository, 1);
 
 		const readJsonSpy = vi.spyOn(cache, "readJson");
-		await repository.getTableRows({ start: 1, end: 1 });
+		await coreOf(repository, 1);
 
 		expect(readJsonSpy).not.toHaveBeenCalled();
 	});
@@ -119,7 +172,7 @@ describe("PokedexRepository", () => {
 	it("writes a fetched pokemon in the stored move shape, marked with the version groups it kept", async () => {
 		const { cache, repository } = makeRepository();
 
-		await repository.getTableRows({ start: 1, end: 1 });
+		await coreOf(repository, 1);
 
 		const written = await cache.readJson<StoredPokemon>("pokemon/1.json");
 		expect(written?.moves.length).toBeGreaterThan(0);
@@ -131,7 +184,7 @@ describe("PokedexRepository", () => {
 		const { client, cache, repository } = makeRepository();
 		await cache.writeJson("pokemon/1.json", toStoredPokemon(bulbasaur));
 
-		await repository.getTableRows({ start: 1, end: 1 });
+		await coreOf(repository, 1);
 
 		expect(client.fetchPokemon).not.toHaveBeenCalled();
 	});
@@ -147,7 +200,7 @@ describe("PokedexRepository", () => {
 			const { client, cache, repository } = makeRepository();
 			await cache.writeJson("pokemon/1.json", old);
 
-			await repository.getTableRows({ start: 1, end: 1 });
+			await coreOf(repository, 1);
 
 			expect(client.fetchPokemon).toHaveBeenCalledTimes(1);
 			const rewritten = await cache.readJson<StoredPokemon>("pokemon/1.json");
@@ -160,10 +213,10 @@ describe("PokedexRepository", () => {
 		const { held_items: _heldItems, ...withoutHeldItems } = toStoredPokemon(bulbasaur);
 		await cache.writeJson("pokemon/1.json", withoutHeldItems);
 
-		const result = await repository.getTableRows({ start: 1, end: 1 });
+		const core = await coreOf(repository, 1);
 
 		expect(client.fetchPokemon).toHaveBeenCalledTimes(1);
-		expect(result.rows[0].heldItemsAllGens).toEqual([]);
+		expect(core.heldItemsAllGens).toEqual([]);
 	});
 
 	// Stats, typing and abilities by generation read these three lists. One
@@ -176,8 +229,8 @@ describe("PokedexRepository", () => {
 			const { [field]: _missing, ...older } = toStoredPokemon(bulbasaur);
 			await cache.writeJson("pokemon/1.json", older);
 
-			await repository.getTableRows({ start: 1, end: 1 });
-			await new PokedexRepository(client, cache).getTableRows({ start: 1, end: 1 });
+			await coreOf(repository, 1);
+			await coreOf(new PokedexRepository(client, cache, fixturePack()), 1);
 
 			expect(client.fetchPokemon, field).toHaveBeenCalledTimes(1);
 			expect(await cache.readJson<StoredPokemon>("pokemon/1.json"), field).toMatchObject({
@@ -190,161 +243,12 @@ describe("PokedexRepository", () => {
 		const { client, cache, repository } = makeRepository();
 		await cache.writeJson("pokemon/1.json", toStoredPokemon({ ...bulbasaur, past_stats: [], past_types: [], past_abilities: [] }));
 
-		await repository.getTableRows({ start: 1, end: 1 });
+		await coreOf(repository, 1);
 
 		expect(client.fetchPokemon).not.toHaveBeenCalled();
 	});
 
-	it("reports a pokemon whose past-list refetch fails, and recovers it on retry", async () => {
-		const { client, cache, repository } = makeRepository();
-		const { past_stats: _missing, ...older } = toStoredPokemon({ ...bulbasaur, id: 2 });
-		await cache.writeJson("pokemon/2.json", older);
-		client.failIds.add(2);
-
-		const first = await repository.getTableRows({ start: 1, end: 2 });
-		expect(first.rows.map((r) => r.id)).toEqual([1]);
-		expect(first.failedIds).toEqual([2]);
-
-		client.failIds.delete(2);
-		const retried = await repository.retryMissing({ failedIds: first.failedIds, droppedForms: [] });
-		expect(retried.failedIds).toEqual([]);
-		expect(retried.rows.map((r) => r.id)).toEqual([2]);
-	});
-
-	it("tracks per-id failures without aborting the rest of the batch", async () => {
-		const { client, repository } = makeRepository();
-		client.failIds.add(2);
-
-		const result = await repository.getTableRows({ start: 1, end: 3 });
-
-		expect(result.failedIds).toEqual([2]);
-		expect(result.rows.map((r) => r.id)).toEqual([1, 3]);
-		expect(result.servedFromCache).toBe(false);
-	});
-
-	it("retryMissing bypasses cache for a previously-failed id and can recover it", async () => {
-		const { client, repository } = makeRepository();
-		client.failIds.add(2);
-		const first = await repository.getTableRows({ start: 1, end: 3 });
-		expect(first.failedIds).toEqual([2]);
-
-		client.failIds.delete(2);
-		const retried = await repository.retryMissing({ failedIds: first.failedIds, droppedForms: [] });
-
-		expect(retried.failedIds).toEqual([]);
-		expect(retried.rows.map((r) => r.id)).toEqual([2]);
-		// Never cached on the failed attempt, so the retry had to fetch fresh.
-		expect(client.fetchPokemon).toHaveBeenCalledWith(2);
-	});
-
-	it("serves a fresh repository instance (e.g. plugin reload) from disk without refetching", async () => {
-		const { client, cache } = makeRepository();
-		const repoA = new PokedexRepository(client, cache);
-		await repoA.getTableRows({ start: 1, end: 3 });
-
-		// New instance = empty mem cache, same disk — exercises the disk-hit
-		// partition path rather than the mem-cache short-circuit.
-		const repoB = new PokedexRepository(client, cache);
-		const result = await repoB.getTableRows({ start: 1, end: 3 });
-
-		expect(client.fetchPokemon).toHaveBeenCalledTimes(3);
-		expect(result.rows.map((r) => r.id)).toEqual([1, 2, 3]);
-	});
-
-	it("splits a table load between cached and uncached ids, fetching only the uncached ones", async () => {
-		const { client, cache } = makeRepository();
-		const repoA = new PokedexRepository(client, cache);
-		await repoA.getTableRows({ start: 1, end: 2 });
-		client.fetchPokemon.mockClear();
-		client.fetchSpecies.mockClear();
-
-		const repoB = new PokedexRepository(client, cache);
-		const result = await repoB.getTableRows({ start: 1, end: 3 });
-
-		expect(client.fetchPokemon).toHaveBeenCalledTimes(1);
-		expect(client.fetchPokemon).toHaveBeenCalledWith(3);
-		expect(result.rows.map((r) => r.id).sort((a, b) => a - b)).toEqual([1, 2, 3]);
-	});
-
-	it("produces one row per regional-form variety alongside the base row, sharing dexNumber", async () => {
-		const { client, cache, repository } = makeRepository();
-		// Bypasses the fake client's numeric/name fetch branches directly via
-		// disk cache (same technique as the untrimmed-cache-migration test
-		// above) — sets up dex #19 as "rattata" with an Alolan variety, since
-		// the default bulbasaur fixture's species is obviously not one.
-		const rattataSpecies: RawSpecies = {
-			...bulbasaurSpecies,
-			id: 19,
-			name: "rattata",
-			varieties: [
-				{ is_default: true, pokemon: { name: "rattata", url: "" } },
-				{ is_default: false, pokemon: { name: "rattata-alola", url: "https://pokeapi.co/api/v2/pokemon/10091/" } },
-			],
-		};
-		await cache.writeJson("species/19.json", rattataSpecies);
-		await cache.writeJson("pokemon/19.json", toStoredPokemon({
-			...bulbasaur,
-			id: 19,
-			name: "rattata",
-			species: { name: "rattata", url: "" },
-		}));
-		client.pokemonById.set(10091, {
-			...bulbasaur,
-			id: 10091,
-			name: "rattata-alola",
-			species: { name: "rattata", url: "" },
-			types: [{ slot: 1, type: { name: "dark", url: "" } }],
-		});
-
-		const result = await repository.getTableRows({ start: 19, end: 19 });
-
-		expect(
-			result.rows.map((r) => ({ id: r.id, dexNumber: r.dexNumber, formLabel: r.formLabel, name: r.name })),
-		).toEqual([
-			{ id: 19, dexNumber: 19, formLabel: null, name: "rattata" },
-			{ id: 10091, dexNumber: 19, formLabel: "Alolan", name: "rattata" },
-		]);
-		expect(result.rows[1].typesAllGens.current).toEqual(["dark"]);
-	});
-
-	it("skips a failed regional-form variant without dropping the base row", async () => {
-		const { client, cache, repository } = makeRepository();
-		const rattataSpecies: RawSpecies = {
-			...bulbasaurSpecies,
-			id: 19,
-			name: "rattata",
-			varieties: [
-				{ is_default: true, pokemon: { name: "rattata", url: "" } },
-				{ is_default: false, pokemon: { name: "rattata-alola", url: "https://pokeapi.co/api/v2/pokemon/10091/" } },
-			],
-		};
-		await cache.writeJson("species/19.json", rattataSpecies);
-		await cache.writeJson("pokemon/19.json", toStoredPokemon({
-			...bulbasaur,
-			id: 19,
-			name: "rattata",
-			species: { name: "rattata", url: "" },
-		}));
-		client.pokemonById.set(10091, { ...bulbasaur, id: 10091, name: "rattata-alola", species: { name: "rattata", url: "" } });
-		client.failIds.add(10091);
-
-		const result = await repository.getTableRows({ start: 19, end: 19 });
-
-		expect(result.rows.map((r) => r.id)).toEqual([19]);
-		// ADR-0001: the form is reported on its own list, never in failedIds.
-		expect(result.failedIds).toEqual([]);
-		expect(result.droppedForms).toEqual([{ key: "rattata-alola", id: 10091, baseId: 19, generationId: 7 }]);
-
-		// Retrying the form re-asks for its base id, which rebuilds the form beside it.
-		client.failIds.delete(10091);
-		const retried = await repository.retryMissing({ failedIds: [], droppedForms: result.droppedForms });
-		expect(retried.failedIds).toEqual([]);
-		expect(retried.rows.map((r) => r.id)).toEqual([19, 10091]);
-		expect(retried.droppedForms).toEqual([]);
-	});
-
-	// Shared by the regional-form tests below — same dex #19
-	// rattata/rattata-alola setup as the two tests above.
+	// Dex #19 as Rattata, with Alolan Rattata (10091) among its varieties.
 	function setUpRattataWithAlolanForm(
 		client: FakePokeApiClient,
 		cache: MemoryCacheStore,
@@ -374,43 +278,6 @@ describe("PokedexRepository", () => {
 			})),
 		]).then(() => undefined);
 	}
-
-	it("retryMissing keeps a failed base id failed when it fails again", async () => {
-		const { client, repository } = makeRepository();
-		client.failIds.add(2);
-
-		const retried = await repository.retryMissing({ failedIds: [2], droppedForms: [] });
-
-		expect(retried.failedIds).toEqual([2]);
-		expect(retried.droppedForms).toEqual([]);
-	});
-
-	it("retryMissing keeps a form dropped, and its base id out of failedIds, when the base id asked for only that form fails", async () => {
-		const { client, cache, repository } = makeRepository();
-		await setUpRattataWithAlolanForm(client, cache);
-		const dropped = { key: "rattata-alola", id: 10091, baseId: 19, generationId: 7 };
-		// Forget the stored base records, so re-asking for 19 reaches the client.
-		await repository.clearAll();
-		client.failIds.add(19);
-
-		const retried = await repository.retryMissing({ failedIds: [], droppedForms: [dropped] });
-
-		expect(retried.rows).toEqual([]);
-		expect(retried.failedIds).toEqual([]);
-		expect(retried.droppedForms).toEqual([dropped]);
-	});
-
-	it("retryMissing reports a form that drops under a failed base id that came back", async () => {
-		const { client, cache, repository } = makeRepository();
-		await setUpRattataWithAlolanForm(client, cache);
-		client.failIds.add(10091);
-
-		const retried = await repository.retryMissing({ failedIds: [19], droppedForms: [] });
-
-		expect(retried.rows.map((r) => r.id)).toEqual([19]);
-		expect(retried.failedIds).toEqual([]);
-		expect(retried.droppedForms).toEqual([{ key: "rattata-alola", id: 10091, baseId: 19, generationId: 7 }]);
-	});
 
 	// Alolan Rattata as the detail screen reaches it: by numeric id, its
 	// species linked by URL (speciesIdFromPokemon).
@@ -454,49 +321,6 @@ describe("PokedexRepository", () => {
 		expect(alolan.flavorTexts).toEqual((await coreOf(repository, 19)).flavorTexts);
 	});
 
-	it("opens a regional row's detail core from what the table load stored, with no request", async () => {
-		const { client, cache } = makeRepository();
-		await setUpRattataWithAlolanForm(client, cache);
-		await new PokedexRepository(client, cache, { objectUrls: new RecordingObjectUrls() }).getTableRows({ start: 19, end: 19 });
-		client.fetchPokemon.mockClear();
-		client.fetchSpecies.mockClear();
-		client.fetchImageBinary.mockClear();
-
-		// A second repository has no memory layer: only the store can answer.
-		const fresh = new PokedexRepository(client, cache, { objectUrls: new RecordingObjectUrls() });
-		const alolan = await coreOf(fresh, 10091);
-
-		expect(alolan.id).toBe(10091);
-		expect(client.fetchPokemon).not.toHaveBeenCalled();
-		expect(client.fetchSpecies).not.toHaveBeenCalled();
-		expect(client.fetchImageBinary).not.toHaveBeenCalled();
-	});
-
-	it("getTableRows' onRow callback fires once per successful row as it settles", async () => {
-		const { repository } = makeRepository();
-		const seen: number[] = [];
-
-		const result = await repository.getTableRows(
-			{ start: 1, end: 3 },
-			undefined,
-			undefined,
-			(row) => seen.push(row.id),
-		);
-
-		expect(seen.sort((a, b) => a - b)).toEqual([1, 2, 3]);
-		expect(seen.length).toBe(result.rows.length);
-	});
-
-	it("getTableRows' onRow callback is skipped for a failed id", async () => {
-		const { client, repository } = makeRepository();
-		client.failIds.add(2);
-		const seen: number[] = [];
-
-		await repository.getTableRows({ start: 1, end: 3 }, undefined, undefined, (row) => seen.push(row.id));
-
-		expect(seen.sort((a, b) => a - b)).toEqual([1, 3]);
-	});
-
 	it("the extras stage swallows a failed evolution-chain fetch instead of rejecting", async () => {
 		const { client, repository } = makeRepository();
 		client.failEvolutionChain = true;
@@ -519,12 +343,6 @@ describe("PokedexRepository", () => {
 
 	it("the Entry load's core resolves the fast fields without touching evolution chain or artwork/shiny", async () => {
 		const { client, repository } = makeRepository();
-		// Table load already cached pokemon/species for this id — the
-		// same state the detail view finds them in when a row is clicked.
-		await repository.getTableRows({ start: 1, end: 1 });
-		client.fetchEvolutionChain.mockClear();
-		client.fetchImageBinary.mockClear();
-
 		const core = await coreOf(repository, 1);
 
 		expect(core.name).toBe("bulbasaur");
@@ -645,7 +463,7 @@ describe("PokedexRepository", () => {
 		});
 
 		const refetched = await repository.getMoveDetails("tackle");
-		const reopened = await new PokedexRepository(client, cache).getMoveDetails("tackle");
+		const reopened = await new PokedexRepository(client, cache, fixturePack()).getMoveDetails("tackle");
 
 		expect([refetched.category, refetched.pastValues]).toEqual(["physical", []]);
 		expect(reopened).toEqual(refetched);
@@ -737,8 +555,8 @@ describe("PokedexRepository", () => {
 			await cache.writeJson("mega-forms/venusaur-mega.json", older);
 			client.fetchPokemon.mockClear();
 
-			await new PokedexRepository(client, cache, { objectUrls: new RecordingObjectUrls() }).getMegaForm("venusaur-mega", "official-artwork");
-			await new PokedexRepository(client, cache, { objectUrls: new RecordingObjectUrls() }).getMegaForm("venusaur-mega", "official-artwork");
+			await new PokedexRepository(client, cache, fixturePack(), { objectUrls: new RecordingObjectUrls() }).getMegaForm("venusaur-mega", "official-artwork");
+			await new PokedexRepository(client, cache, fixturePack(), { objectUrls: new RecordingObjectUrls() }).getMegaForm("venusaur-mega", "official-artwork");
 
 			expect(client.fetchPokemon, field).toHaveBeenCalledTimes(1);
 			expect(await cache.readJson("mega-forms/venusaur-mega.json"), field).toMatchObject({
@@ -990,11 +808,11 @@ describe("PokedexRepository image memory", () => {
 	it("serves a Mega form cached in an earlier session under this session's URLs, without refetching it", async () => {
 		const { client, cache } = makeRepository();
 		client.variantPokemon.set("venusaur-mega", { ...bulbasaur, name: "venusaur-mega" });
-		await new PokedexRepository(client, cache, { objectUrls: new RecordingObjectUrls() }).getMegaForm("venusaur-mega", "official-artwork");
+		await new PokedexRepository(client, cache, fixturePack(), { objectUrls: new RecordingObjectUrls() }).getMegaForm("venusaur-mega", "official-artwork");
 		client.fetchPokemon.mockClear();
 		const nextSession = new RecordingObjectUrls();
 
-		const detail = await new PokedexRepository(client, cache, { objectUrls: nextSession }).getMegaForm("venusaur-mega", "official-artwork");
+		const detail = await new PokedexRepository(client, cache, fixturePack(), { objectUrls: nextSession }).getMegaForm("venusaur-mega", "official-artwork");
 
 		expect(client.fetchPokemon).not.toHaveBeenCalled();
 		expect(detail.typesAllGens.current).toEqual(["grass", "poison"]);
@@ -1095,30 +913,27 @@ describe("PokedexRepository image memory", () => {
 // A sprite by Pokémon id (#94): what the shared sprite component asks for
 // when it is drawn, apart from the row.
 describe("sprites by id", () => {
-	const spriteUrl = bulbasaur.sprites.front_default;
-
-	it("fetches a sprite by its Pokémon's id and keeps it under that id's image key", async () => {
+	it("fetches a sprite by its Pokémon's id alone and keeps it under that id's image key", async () => {
 		const { cache, client, repository } = makeRepository();
 
 		const url = await repository.getSprite(10091);
 
-		expect(client.fetchPokemon).toHaveBeenCalledWith(10091);
-		expect(client.fetchImageBinary).toHaveBeenCalledWith(spriteUrl);
+		expect(client.fetchImageBinary).toHaveBeenCalledWith("https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/10091.png");
+		expect(client.fetchPokemon).not.toHaveBeenCalled();
 		expect(await cache.exists("images/10091-sprite.png")).toBe(true);
 		expect(repository.imagePathOf(url)).toBe("images/10091-sprite.png");
 	});
 
-	it("reads a stored sprite with no request, not even for the Pokémon's record", async () => {
+	it("reads a stored sprite with no request", async () => {
 		const { cache, client } = makeRepository();
 		await cache.writeBinary("images/25-sprite.png", new Uint8Array([7, 8]).buffer);
 		const objectUrls = new RecordingObjectUrls();
-		const fresh = new PokedexRepository(client, cache, { objectUrls });
+		const fresh = new PokedexRepository(client, cache, fixturePack(), { objectUrls });
 
 		const url = await fresh.getSprite(25);
 
 		expect(await blobBytes(objectUrls.live.get(url))).toEqual(new Uint8Array([7, 8]));
 		expect(client.fetchImageBinary).not.toHaveBeenCalled();
-		expect(client.fetchPokemon).not.toHaveBeenCalled();
 	});
 
 	it("hands over a sprite already in memory at once", async () => {
@@ -1150,13 +965,6 @@ describe("sprites by id", () => {
 		expect(repository.heldSprite(9)).toBe(url);
 	});
 
-	it("rejects for a Pokémon PokeAPI has no sprite of", async () => {
-		const { client, repository } = makeRepository();
-		client.pokemonById.set(10091, { ...bulbasaur, id: 10091, sprites: { ...bulbasaur.sprites, front_default: null } });
-
-		await expect(repository.getSprite(10091)).rejects.toThrow("no sprite");
-		expect(client.fetchImageBinary).not.toHaveBeenCalled();
-	});
 });
 
 // A held item's image (#68): one per item name, shared by every member and
@@ -1179,7 +987,7 @@ describe("item images", () => {
 		await repository.getItemImage("choice-scarf");
 		client.fetchImageBinary.mockClear();
 
-		const fresh = new PokedexRepository(client, cache, { objectUrls: new RecordingObjectUrls() });
+		const fresh = new PokedexRepository(client, cache, fixturePack(), { objectUrls: new RecordingObjectUrls() });
 		const url = await fresh.getItemImage("choice-scarf");
 
 		expect(client.fetchImageBinary).not.toHaveBeenCalled();

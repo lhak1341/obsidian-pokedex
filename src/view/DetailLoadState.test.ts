@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { bulbasaur, FakePokeApiClient, MemoryCacheStore } from "../data/__fixtures__/fakes";
+import { bulbasaur, FakePokeApiClient, fixturePack, MemoryCacheStore } from "../data/__fixtures__/fakes";
 import { collectChainIds } from "../data/normalize";
 import { PokedexRepository } from "../data/PokedexRepository";
 import type { RawEvolutionChain, RawEvolutionChainLink, RawPokemon } from "../data/types";
@@ -9,7 +9,7 @@ import { DetailLoadState } from "./DetailLoadState";
 function makeLoadState() {
 	const client = new FakePokeApiClient();
 	const cache = new MemoryCacheStore();
-	const repository = new PokedexRepository(client, cache);
+	const repository = new PokedexRepository(client, cache, fixturePack());
 	return { client, cache, repository, loadState: new DetailLoadState(repository) };
 }
 
@@ -223,7 +223,7 @@ describe("DetailLoadState", () => {
 				throw new Error("offline");
 			});
 		}
-		const loadState = new DetailLoadState(new PokedexRepository(offline, cache));
+		const loadState = new DetailLoadState(new PokedexRepository(offline, cache, fixturePack()));
 
 		await loadState.load(1, "official-artwork");
 

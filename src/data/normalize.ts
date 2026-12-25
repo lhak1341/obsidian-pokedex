@@ -1,5 +1,4 @@
 import {
-	ENCOUNTER_LOCATIONS,
 	EVOLUTION_STAGE_OVERRIDES,
 	EVOLUTION_STAGES,
 	FLAVOR_TEXT_TABS_BY_GEN,
@@ -1041,8 +1040,7 @@ export function withFormFlavorTexts(
 // PokeAPI's `flavor_text_entries` carries every language and every game the
 // species has ever appeared in — extractFlavorTexts only ever reads English
 // entries from FLAVOR_TEXT_VERSION_GROUPS. Trimming it down before a raw
-// species response is cached keeps a table load of ~400 rows from parsing a
-// field that's only read once the detail view opens.
+// species response is cached keeps the rest out of the store.
 export function trimFlavorTextEntries(
 	entries: RawSpecies["flavor_text_entries"],
 	versionGroups: readonly string[] = FLAVOR_TEXT_VERSION_GROUPS,
@@ -1210,9 +1208,9 @@ export function toTableRow(
 				.map((m) => m.name),
 		)],
 		heldItemsAllGens: normalizeHeldItemDetails(pokemon.held_items),
-		// Static lookup keyed by pokemon.name, not a fetch — see
-		// ENCOUNTER_LOCATIONS in constants.ts.
-		encounterLocationsAllGens: ENCOUNTER_LOCATIONS[pokemon.name] ?? [],
+		// Not in PokeAPI's pokemon record: the repository puts in the Data
+		// pack's (capturePlacesOf).
+		encounterLocationsAllGens: [],
 		height: pokemon.height,
 		weight: pokemon.weight,
 		catchRate: species.capture_rate,

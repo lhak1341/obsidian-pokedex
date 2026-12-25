@@ -20,8 +20,8 @@ export function isRetryableHttpError(error: unknown): boolean {
 }
 
 // Retries `fn` with exponential backoff (baseDelayMs, 2x, 4x, ...). Used for
-// PokeAPI calls so a single dropped connection during the initial cache
-// warm-up doesn't immediately count as a failed id.
+// PokeAPI calls so a single dropped connection doesn't immediately count
+// as a failure.
 export async function withRetry<T>(fn: () => Promise<T>, options: RetryOptions = {}): Promise<T> {
 	const { retries = 2, baseDelayMs = 300, shouldRetry = isRetryableHttpError } = options;
 	let lastError: unknown;

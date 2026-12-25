@@ -115,7 +115,7 @@ export function columnWidth(col: TableGeometry, narrow: boolean): string {
 export type RowTextWidths = (row: object, key: string, text: () => string) => number;
 
 // Each row's widths, cached by row object: the Active Gen scoping memo keeps a
-// row's object across streamed updates, sorts and filters, so a row is
+// row's object across generation toggles, sorts and filters, so a row is
 // measured once per column. `measure` is TableGrid's canvas measureText in
 // the table's font; a font change makes a new cache.
 export function createRowTextWidths(measure: (text: string) => number): RowTextWidths {

@@ -27,10 +27,8 @@ function toNavEntry(row: PokedexTableRow): DexNavEntry {
 	};
 }
 
-// rows is whatever generations are currently enabled/loaded (see
-// PokedexApp's resolveGenerationScope) — a disabled generation's dex numbers
-// are simply absent, so prev/next naturally skips over the gap instead of
-// landing on a row that was never fetched.
+// rows is the enabled generations' (PokedexApp): a disabled generation's dex
+// numbers are absent, so prev/next skips over the gap.
 export function getAdjacentDexEntries(
 	rows: PokedexTableRow[],
 	currentDexNumber: number,

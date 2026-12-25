@@ -316,9 +316,8 @@ export const GENERATIONS = [
 export const DEFAULT_ENABLED_GENERATIONS: number[] = GENERATIONS.map((g) => g.id);
 
 // Which GENERATIONS entry a dex number falls in — shared by toTableRow (to
-// precompute PokedexTableRow.generationId for a default/base row) and
-// filterPokemon's isIdInGenerations (which used to re-scan GENERATIONS on
-// every filter check; now just compares against this precomputed value).
+// precompute PokedexTableRow.generationId for a default/base row) and the
+// scripts.
 // -1 for a dex number outside every configured range, which can't happen for
 // data this app actually fetches but keeps the return type a plain number
 // rather than number | undefined for callers.

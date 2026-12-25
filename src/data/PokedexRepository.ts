@@ -1,5 +1,6 @@
 import { mapWithConcurrency } from "../utils/concurrency";
 import type { CacheStore } from "./CacheStore";
+import type { PackRecords } from "./DataPack";
 import { browserObjectUrls, IMAGE_MEMORY_BUDGET_BYTES, ImageMemory, type ObjectUrls } from "./ImageMemory";
 import {
 	gigantamaxFormPath,
@@ -15,6 +16,7 @@ import {
 	type ImageBundle,
 	type ImageSources,
 	imageRequests,
+	imageUrl,
 	itemImageUrl,
 	largeImageSuffixes,
 	type PortraitRender,
@@ -22,7 +24,6 @@ import {
 import {
 	canonicalizeEvolutionChain,
 	collectChainIds,
-	deriveRegionalForms,
 	englishShortEffect,
 	idFromUrl,
 	evolutionChainPredatesDefaults,
@@ -36,11 +37,11 @@ import {
 	toEntry,
 	toGigantamaxFormDetail,
 	toMegaFormDetail,
-	toTableRow,
 	toStoredPokemon,
 	trimFlavorTextEntries,
 	withFormFlavorTexts,
 } from "./normalize";
+import type { CapturePlace, PackEncounters } from "./packParts";
 import { PokeApiClient } from "./PokeApiClient";
 import type {
 	ChainMember,
@@ -55,7 +56,6 @@ import type {
 	RawPokemonForm,
 	RawPokemon,
 	RawSpecies,
-	RegionalForm,
 	StoredPokemon,
 } from "./types";
 
@@ -64,14 +64,6 @@ import type {
 // call site itself (see PokeApiClient's NETWORK_CONCURRENCY), this just bounds
 // how many callers pile up waiting on its queues at once.
 const FETCH_CONCURRENCY = 10;
-
-// Outer dispatch concurrency for getRowsForIds, run over every id regardless
-// of cache hit or miss — safe to fan out this wide even though some of those
-// ids will turn out to be cache misses, since a miss blocks on
-// PokeApiClient's own request queues rather than consuming this loop's
-// concurrency, and a hit resolves near-instantly (pure local file I/O) and
-// frees its slot immediately.
-const DISK_READ_CONCURRENCY = 50;
 
 export type EntryExtras = Pick<PokedexEntry, "artworkDataUri" | "shinyDataUri" | "shinyArtworkDataUri" | "evolutionChain">;
 
@@ -94,25 +86,6 @@ export interface EntryLoadOptions extends EntryExtrasOptions {
 	onMove?: (name: string, detail: MoveDetail) => void;
 }
 
-export interface TableLoadResult {
-	rows: PokedexTableRow[];
-	// Base dex ids only, never a regional form's (ADR-0001): a caller checks
-	// them against a dex range.
-	failedIds: number[];
-	// Each regional form whose own record failed while its base row loaded
-	// (CONTEXT.md "Dropped form"): its own list, so failedIds stays
-	// base-only. A caller scopes it by the form's own generationId and
-	// retries it by handing it back to retryMissing.
-	droppedForms: DroppedForm[];
-	servedFromCache: boolean;
-}
-
-// What a table load left missing (CONTEXT.md "Missing entry"), handed back
-// to retryMissing as the load reported it.
-export type MissingEntries = Pick<TableLoadResult, "failedIds" | "droppedForms">;
-
-export type DroppedForm = RegionalForm;
-
 // What mega-forms/ and gigantamax-forms/ store for a variety: the parts of its
 // /pokemon/{key} response a detail is built from, with the PokeAPI image
 // source URLs (stable) in place of the images (see fetchVarietyForm).
@@ -123,16 +96,26 @@ type VarietyFormSource = Pick<
 	sprites: ImageSources;
 };
 
-// Every dex id from start to end, inclusive.
-function idsInRange(range: { start: number; end: number }): number[] {
-	return Array.from({ length: range.end - range.start + 1 }, (_, i) => range.start + i);
-}
-
 // Whether a cached record has PokeAPI's three lists of older values, which one
 // refetch brings together. Presence, not content: most pokemon never changed,
 // and their lists are empty.
 function hasPastValues(record: object): boolean {
 	return "past_stats" in record && "past_types" in record && "past_abilities" in record;
+}
+
+// Every Pokémon's capture places, by its PokeAPI name, in the shape a row
+// holds them. A Pokémon with none (a regional form's row among them) is absent.
+function capturePlacesByName(encounters: readonly PackEncounters[]): Map<string, CapturePlace[]> {
+	const byName = new Map<string, CapturePlace[]>();
+	for (const [pokemonName, generationId, region, places] of encounters) {
+		const held = byName.get(pokemonName) ?? [];
+		byName.set(pokemonName, held);
+		for (const place of places) {
+			const [name, method = null, tradeFor = null] = typeof place === "string" ? [place] : place;
+			held.push({ name, generationId, region, method, tradeFor });
+		}
+	}
+	return byName;
 }
 
 function toVarietyFormSource(pokemon: RawPokemon): VarietyFormSource {
@@ -162,19 +145,16 @@ function isVarietyFormSource(value: unknown): value is VarietyFormSource {
 	return other !== undefined && "home" in other;
 }
 
-// Facade the UI talks to: "give me row/entry data for id X", never worrying
-// about whether that means a cache hit or a live PokeAPI call.
+// Facade the UI talks to: "give me row/entry data for id X". Browse rows come
+// from the Data pack; details and teams still read PokeAPI's records, from the
+// cache or live.
 export class PokedexRepository {
-	// Session-lifetime in-memory layer on top of the CacheStore. The table reload
-	// (tab close/reopen, a generation enabled or disabled in Settings) is
-	// common, and without this, each of those re-reads and
-	// re-parses the same ~400 files from disk even though
-	// nothing on disk changed since the last read a moment ago.
-	// Keyed by PokeAPI's numeric pokemon id, regional forms included (Alolan
-	// Rattata is 10091, read from its species' variety URL by
-	// deriveRegionalForms): one key per pokemon, so the table load and the
-	// Entry load read and write the same record, and a sprite asked for by that
-	// id has one file.
+	private tableRows: PokedexTableRow[] | null = null;
+	private capturePlaces: Map<string, CapturePlace[]> | null = null;
+	// Session-lifetime in-memory layer on top of the CacheStore, so a Pokémon
+	// opened again isn't read and parsed from disk again. Keyed by PokeAPI's
+	// numeric pokemon id, regional forms included (Alolan Rattata is 10091): one
+	// key per pokemon.
 	private pokemonMemCache = new Map<number, StoredPokemon>();
 	private speciesMemCache = new Map<number, RawSpecies>();
 	private evolutionChainMemCache = new Map<string, RawEvolutionChain>();
@@ -202,12 +182,12 @@ export class PokedexRepository {
 	// Same dedup, separate map: holdImage isn't built on getOrFetch (see
 	// getOrFetch's comment), so it needs its own in-flight tracking keyed by
 	// relPath instead of cachePath.
-	// `url` answers null until the store has missed and the download is asked for.
-	private imageInFlight = new Map<string, { load: Promise<string>; url: () => string | null }>();
+	private imageInFlight = new Map<string, Promise<string>>();
 
 	constructor(
 		private client: PokeApiClient,
 		private cache: CacheStore,
+		private pack: PackRecords,
 		options: { objectUrls?: ObjectUrls; imageBudgetBytes?: number } = {},
 	) {
 		this.imageMemCache = new ImageMemory(
@@ -379,21 +359,30 @@ export class PokedexRepository {
 		);
 	}
 
+	// Every browse row, in the table's order: by dex number, a regional form
+	// after its base Pokémon. All generations; the caller filters. The same
+	// array and row objects on every ask, so scopeToActiveGen's per-row memo
+	// serves every open leaf, and nothing may change them in place.
+	getTableRows(): readonly PokedexTableRow[] {
+		this.tableRows ??= this.pack.records("rows").map((row) => ({
+			...row,
+			encounterLocationsAllGens: this.capturePlacesOf(row.pokemonName),
+		}));
+		return this.tableRows;
+	}
+
+	private capturePlacesOf(pokemonName: string): CapturePlace[] {
+		this.capturePlaces ??= capturePlacesByName(this.pack.records("encounters"));
+		return this.capturePlaces.get(pokemonName) ?? [];
+	}
+
 	// A Pokémon's sprite by its PokeAPI id (a regional form's own included), for
 	// whatever draws it (Sprite.svelte, the detail portrait): no row or entry
-	// carries one. The Pokémon's record is read only when the store lacks the
-	// image. Rejects when the sprite can't load or PokeAPI has none; nothing
-	// remembers the failure, so the next ask tries again.
+	// carries one. The URL follows from the id: the pack's builder checks that
+	// for every row and chain member. Rejects when the sprite can't load;
+	// nothing remembers the failure, so the next ask tries again.
 	getSprite(id: number): Promise<string> {
-		return this.holdImage(
-			async () => {
-				const url = (await this.getOrFetchPokemon(id)).sprites.front_default;
-				if (!url) throw new Error(`PokeAPI has no sprite for pokemon ${id}`);
-				return url;
-			},
-			imagePath(id, "sprite"),
-			false,
-		);
+		return this.holdImage(imageUrl(id, "sprite"), imagePath(id, "sprite"), false);
 	}
 
 	// The sprite's URL when memory already holds it, else null: synchronous, so
@@ -409,40 +398,36 @@ export class PokedexRepository {
 	// (388 measured 2026-12-15). Rejects when it can't load (offline on a cold
 	// cache); nothing remembers the failure, so the next ask tries again.
 	getItemImage(name: string): Promise<string> {
-		return this.holdImage(() => itemImageUrl(name), itemImagePath(name), false);
+		return this.holdImage(itemImageUrl(name), itemImagePath(name), false);
 	}
 
 	// One held image: memory, then the store, then the network, written through
-	// to both. `url` is asked for only at the last step. A sprite or item image
-	// stays resident (see ImageMemory): Sprite.svelte and the detail portrait
+	// to both. A sprite or item image stays resident (see ImageMemory): Sprite.svelte and the detail portrait
 	// keep a sprite's URL for as long as they are drawn. A `budgeted` one is only
 	// held by the detail screen showing it, and goes in the byte-bounded LRU. A
 	// clear forgets a path without revoking its URL (ADR-0028), so a view still
 	// showing it keeps loading it.
-	private async holdImage(url: () => string | Promise<string>, relPath: string, budgeted: boolean): Promise<string> {
+	private async holdImage(url: string, relPath: string, budgeted: boolean): Promise<string> {
 		const mem = this.imageMemCache.get(relPath);
 		if (mem) return mem;
 		const pending = this.imageInFlight.get(relPath);
 		if (pending) {
 			// Asked for again (a row scrolled back to): ahead of what was asked
-			// for since.
-			const waiting = pending.url();
-			if (waiting) this.client.renewImageRequest(waiting);
-			return pending.load;
+			// for since. Does nothing while the store is still being read.
+			this.client.renewImageRequest(url);
+			return pending;
 		}
 
-		let source: string | null = null;
 		const load = (async (): Promise<string> => {
 			const cached = await this.cache.readBinary(relPath);
 			if (cached) return this.imageMemCache.put(relPath, cached, budgeted);
-			source = await url();
-			const buffer = await this.client.fetchImageBinary(source);
+			const buffer = await this.client.fetchImageBinary(url);
 			await this.cache.writeBinary(relPath, buffer);
 			// Made from the buffer in hand, not re-read from the store.
 			return this.imageMemCache.put(relPath, buffer, budgeted);
 		})();
 
-		this.imageInFlight.set(relPath, { load, url: () => source });
+		this.imageInFlight.set(relPath, load);
 		try {
 			return await load;
 		} finally {
@@ -617,7 +602,7 @@ export class PokedexRepository {
 		const bundle: ImageBundle = { sprite: null, artwork: null, shiny: null, shinyArtwork: null };
 		await Promise.all(
 			imageRequests(key, sprites, suffixes).map(async ({ field, url, suffix, relPath }) => {
-				if (url) bundle[field] = await this.holdImage(() => url, relPath, suffix !== "sprite").catch(() => null);
+				if (url) bundle[field] = await this.holdImage(url, relPath, suffix !== "sprite").catch(() => null);
 			}),
 		);
 		return bundle;
@@ -650,133 +635,6 @@ export class PokedexRepository {
 	// ones a clear forgot included (ADR-0028). No view is open by then.
 	dispose(): void {
 		this.imageMemCache.dispose();
-	}
-
-	// Fetches/caches table rows (pokemon + species, for catch rate/hatch
-	// counter columns) for an explicit list of ids. Bounded concurrency; per
-	// Q12, a single id failing doesn't abort the rest — it's reported in
-	// `failedIds` and the caller shows a Notice. Also the retry path
-	// (retryMissing): passing previously-failed ids re-attempts just those (a failed id was never
-	// cached, so `getOrFetchPokemon`/`getOrFetchSpecies` fetch fresh rather
-	// than returning a stale miss).
-	//
-	// `isCancelled` lets a caller whose view has since closed/remounted stop
-	// this from continuing to fetch ids nobody's waiting on anymore — see
-	// PokedexLoadState, which is the thing that actually goes stale.
-	//
-	// `onRow` fires as each row settles (not batched at the end) so a caller
-	// like PokedexApp can render rows as they arrive instead of blocking on
-	// the full batch.
-	//
-	// No sprite is fetched here, so none can hold a row back or drop it: what
-	// draws a row asks for its sprite by id (getSprite).
-	//
-	// A regional form dropped below goes in `droppedForms`, which failedIds
-	// never holds (ADR-0001).
-	private async getRowsForIds(
-		ids: number[],
-		onProgress?: (loaded: number, total: number) => void,
-		isCancelled?: () => boolean,
-		onRow?: (row: PokedexTableRow) => void,
-	): Promise<TableLoadResult> {
-		const rows: PokedexTableRow[] = [];
-		const failedIds: number[] = [];
-		const droppedForms: DroppedForm[] = [];
-		let loaded = 0;
-		const total = ids.length;
-
-		// One base id can now produce multiple rows: the species' own default
-		// row plus one per regional-form variety it has (e.g. id 19 -> Rattata
-		// AND Alolan Rattata) — see deriveRegionalForms. A dropped fetch for
-		// one variant is swallowed rather than failing the whole id: the base
-		// row (already built above it) still renders, and the form is reported
-		// in droppedForms so the caller can count and retry it — same "a partial miss shouldn't take
-		// down what did succeed" reasoning as entryExtras' per-image
-		// .catch(() => null) below.
-		const fetchRow = async (id: number): Promise<PokedexTableRow[]> => {
-			const pokemon = await this.getOrFetchPokemon(id);
-			const species = await this.getOrFetchSpecies(this.speciesIdFromPokemon(pokemon));
-			const builtRows = [toTableRow(pokemon, species)];
-
-			for (const form of deriveRegionalForms(species)) {
-				try {
-					const formPokemon = await this.getOrFetchPokemon(form.id);
-					builtRows.push(toTableRow(formPokemon, species));
-				} catch {
-					// skip this one regional variant; the base row above is unaffected
-					droppedForms.push(form);
-				}
-			}
-			return builtRows;
-		};
-
-		const handleResult = (result: { index: number; value: PokedexTableRow[] } | { index: number; error: unknown }) => {
-			loaded++;
-			onProgress?.(loaded, total);
-			if ("value" in result) {
-				for (const row of result.value) {
-					rows.push(row);
-					onRow?.(row);
-				}
-			} else {
-				failedIds.push(ids[result.index]);
-			}
-		};
-
-		// A single pass at DISK_READ_CONCURRENCY over every id, cache hit or
-		// miss — no upfront partitioning scan first. That used to mean checking
-		// every single id's on-disk existence (two adapter.exists() calls each)
-		// before a single row could render, which on the default all-generations
-		// scope (~1010 ids) blocked the very first row behind ~2000 filesystem
-		// checks. Safe to fan out this wide even for cache-miss ids now that
-		// PokeApiClient enforces the real PokeAPI-friendly concurrency cap at
-		// the actual HTTP call site (see NETWORK_CONCURRENCY) — a cache hit
-		// resolves near-instantly and frees its slot, a cache miss blocks on
-		// the client's own queues rather than this loop's concurrency.
-		await mapWithConcurrency(ids, DISK_READ_CONCURRENCY, fetchRow, handleResult, isCancelled);
-
-		// dexNumber first (so a regional-form row sits next to its base
-		// species), id as the tiebreaker within a shared dexNumber — a
-		// default variety's own numeric id (1-1025ish) always sorts before
-		// its regional siblings' variety pseudo-ids (10001+).
-		rows.sort((a, b) => a.dexNumber - b.dexNumber || a.id - b.id);
-		return { rows, failedIds, droppedForms, servedFromCache: failedIds.length === 0 };
-	}
-
-	async getTableRows(
-		range: { start: number; end: number },
-		onProgress?: (loaded: number, total: number) => void,
-		isCancelled?: () => boolean,
-		onRow?: (row: PokedexTableRow) => void,
-	): Promise<TableLoadResult> {
-		return this.getRowsForIds(idsInRange(range), onProgress, isCancelled, onRow);
-	}
-
-	// Retries a load's missing entries and answers with the rows that came
-	// back and, on the same two lists, what is still missing. A dropped form
-	// is retried by re-asking for its base id, which rebuilds the form beside
-	// the base row. A base id asked for only on behalf of its forms was never
-	// missing itself (its row is still shown), so if it fails now it stays out
-	// of failedIds and its forms stay dropped. A failed base id that fails
-	// again stays failed, and a form that drops this time, under a base id
-	// that just came back too, is in droppedForms. Scoping what comes back is
-	// the caller's (PokedexLoadState's guards).
-	async retryMissing(
-		missing: MissingEntries,
-		onProgress?: (loaded: number, total: number) => void,
-		isCancelled?: () => boolean,
-	): Promise<TableLoadResult> {
-		const result = await this.getRowsForIds(
-			[...new Set([...missing.failedIds, ...missing.droppedForms.map((form) => form.baseId)])],
-			onProgress,
-			isCancelled,
-		);
-		const failedNow = new Set(result.failedIds);
-		const failedIds = missing.failedIds.filter((id) => failedNow.has(id));
-		const stillDropped = missing.droppedForms.filter(
-			(form) => failedNow.has(form.baseId) && !missing.failedIds.includes(form.baseId),
-		);
-		return { ...result, failedIds, droppedForms: [...result.droppedForms, ...stillDropped] };
 	}
 
 	// The detail-open plan (CONTEXT.md, "Entry load"): everything opening one
@@ -832,19 +690,19 @@ export class PokedexRepository {
 		if (live()) options.onChainMembers?.(members);
 	}
 
-	// Everything the detail view needs that's already sitting in mem cache by
-	// the time a row is clickable — pokemon + species were fetched for every
-	// row during the table load (a regional form's under the same numeric id
-	// this reads). No image, so none can keep the screen from opening.
-	// Resolves near-instantly; see entryExtras for
-	// the actually-slow, never-cached-until-now parts (evolution chain,
-	// official artwork, shiny) that the detail view was previously blocking on
-	// before showing anything at all.
+	// What the detail screen needs to open: the pokemon and species records, a
+	// regional form's own text, and the capture places its browse row shows. No
+	// image, so none can keep the screen from opening. See entryExtras for the
+	// parts that land after it (evolution chain, official artwork, shiny).
 	private async entryCore(id: number): Promise<PokedexEntry> {
 		const pokemon = await this.getOrFetchPokemon(id);
 		const species = await this.getOrFetchSpecies(this.speciesIdFromPokemon(pokemon));
 		const entry = toEntry(pokemon, species, null, { artwork: null, shiny: null, shinyArtwork: null });
-		return { ...entry, flavorTexts: await this.flavorTextsFor(pokemon, species, entry.flavorTexts) };
+		return {
+			...entry,
+			encounterLocationsAllGens: this.capturePlacesOf(pokemon.name),
+			flavorTexts: await this.flavorTextsFor(pokemon, species, entry.flavorTexts),
+		};
 	}
 
 	private async entryExtras(id: number, render: PortraitRender): Promise<EntryExtras> {
@@ -862,9 +720,8 @@ export class PokedexRepository {
 
 	// A Pokémon's learnset in every game the cache keeps (MOVE_VERSION_GROUPS),
 	// as the detail screen's move table reads it: the Team screen checks a
-	// member's moves against its team's game with it. The pokemon record is
-	// usually in memory after a table load; null when it fails, so nothing is
-	// flagged.
+	// member's moves against its team's game with it. null when the pokemon
+	// record can't load, so nothing is flagged.
 	async getLearnset(id: number): Promise<MoveEntry[] | null> {
 		try {
 			return normalizeMoves((await this.getOrFetchPokemon(id)).moves);
@@ -876,9 +733,8 @@ export class PokedexRepository {
 	// A Pokémon's evolution chain scoped to its own variety (a regional form
 	// follows its own branch) with variety ids resolved: the chain the detail
 	// screen draws, without its images or members. The Team screen's
-	// evolution-line strip (utils/evolutionStrip.ts) reads it. Usually all
-	// cached after a table load; null when anything fails, so a card simply
-	// has no strip.
+	// evolution-line strip (utils/evolutionStrip.ts) reads it. null
+	// when anything fails, so a card simply has no strip.
 	async getScopedEvolutionChain(id: number): Promise<EvolutionNode | null> {
 		try {
 			const pokemon = await this.getOrFetchPokemon(id);
@@ -899,10 +755,9 @@ export class PokedexRepository {
 				pokemonName: pokemon.name,
 				speciesName: species.name,
 			}),
-			// From the species' own variety list (usually cached by table
-			// load), so a cosmetic form name ("vivillon-polar", no pokemon of
-			// its own) is a miss rather than a 404 fetch. A chain species
-			// outside the browsed range is a real fetch.
+			// From the species' own variety list, so a cosmetic form name
+			// ("vivillon-polar", no pokemon of its own) is a miss rather than a
+			// 404 fetch.
 			async (dexNumber) =>
 				(await this.getOrFetchSpecies(dexNumber)).varieties.flatMap((v) => {
 					const varietyId = idFromUrl(v.pokemon.url);
@@ -914,10 +769,7 @@ export class PokedexRepository {
 	// The types of the evolution-chain partners shown alongside the currently
 	// viewed entry (see EvolutionTree/EvolutionChain), without their sprites:
 	// each card asks for its own (getSprite), so none can hold up the badges.
-	// Every partner's record was already fetched for the table load that got
-	// the user here, so this usually resolves from mem cache; a chain spanning
-	// outside the currently-browsed generation range is the one case that's a
-	// real network fetch. Skips species entirely, unlike the Entry load's core
+	// Skips species entirely, unlike the Entry load's core
 	// (entryCore): the name already comes free from the evolution-chain response
 	// itself (see normalizeEvolutionChain). Each id resolves independently to
 	// empty types on failure rather than rejecting the whole set — a dropped

@@ -15,16 +15,14 @@
 	// panel says is worked out in utils/teamAnalysis.ts and teamInsights.ts; a
 	// $derived runs only while something reads it, so the two that scan every
 	// row cost nothing until their tab shows.
-	let { tab, members, result, generation, rows, loading, places, phone, useTypeIcons, labelOf, suggestFrom, onSuggestFrom, applying, onApply }: {
+	let { tab, members, result, generation, rows, places, phone, useTypeIcons, labelOf, suggestFrom, onSuggestFrom, applying, onApply }: {
 		tab: Exclude<TeamTab, "team">;
 		// By slot: every member, uncounted ones too.
 		members: readonly TeamMemberState[];
 		result: TeamAnalysis;
 		generation: number;
-		// The loaded browse rows, unscoped.
+		// The browse rows, unscoped.
 		rows: readonly PokedexTableRow[];
-		// Rows are still streaming in.
-		loading: boolean;
 		// How many a team holds.
 		places: number;
 		phone: boolean;
@@ -241,7 +239,7 @@ sprites. -->
 		{#if hard}
 			<p class="explain">
 				{hard.rows.length === 0 ? "Every" : `${hard.rows.length} of ${hard.checked}`} fully evolved Pokémon loaded for Gen {generation}
-				{hard.rows.length === 0 ? "takes" : "take"} {hard.rows.length === 0 ? "a" : "no"} super-effective hit from this team{loading ? ", so far" : ""}.
+				{hard.rows.length === 0 ? "takes" : "take"} {hard.rows.length === 0 ? "a" : "no"} super-effective hit from this team.
 			</p>
 			{#if hard.rows.length > 0}<ul class="pokemon-list">
 				{#each hard.rows.slice(0, HARD_SHOWN) as entry (entry.row.id)}
@@ -331,7 +329,7 @@ sprites. -->
 		{#if movesLoading}
 			<p class="explain">Loading moves...</p>
 		{:else if suggestions.length === 0}
-			<p class="explain">No Pokémon loaded{pool.narrowed ? " from the picked generations" : ""} would clearly close more gaps than it opens{loading ? ", so far" : ""}.</p>
+			<p class="explain">No Pokémon loaded{pool.narrowed ? " from the picked generations" : ""} would clearly close more gaps than it opens.</p>
 		{:else}
 			<ul class="suggestions">
 				{#each suggestions as suggestion (suggestion.row.id)}

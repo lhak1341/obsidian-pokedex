@@ -9,7 +9,7 @@ import { analyseTeam, formatMultiplier, TEAM_ANALYSIS_FOOTNOTE, type TeamData } 
 import type { TeamMember } from "./teamNote";
 import { indexRowsByPokemonName, teamRoster } from "./teamRoster";
 
-// Rows as the browse load stores them: every generation's typing, dated the
+// Rows as the Data pack holds them: every generation's typing, dated the
 // way PokeAPI dates it (past_types' generation is the last one it applied).
 const charizard = makeRow({ id: 6, name: "charizard", pokemonName: "charizard", types: ["fire", "flying"] });
 

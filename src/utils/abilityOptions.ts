@@ -3,7 +3,7 @@ import type { ActiveGenRow } from "./activeGenScope";
 // The Ability filter's list: every ability the rows have at the Active Gen,
 // sorted, plus each selected ability, so one that leaves the list (an Active
 // Gen switch, a generation disabled) keeps its chip, still selected, until
-// turned off. The rows are the enabled generations' (PokedexLoadState admits
+// turned off. The rows are the enabled generations' (PokedexApp keeps
 // only those), scoped by scopeToActiveGen.
 export function offeredAbilities(rows: readonly ActiveGenRow[], selected: readonly string[]): string[] {
 	return [...new Set([...rows.flatMap((row) => row.abilities.map((a) => a.name)), ...selected])].sort();

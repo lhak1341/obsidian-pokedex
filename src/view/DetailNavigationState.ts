@@ -4,7 +4,7 @@ import { teamNameFromPath } from "../utils/teamNote";
 // The back/forward record itself is Obsidian's: each NavRecord is one entry in
 // the tab's own navigation history (see CONTEXT.md's "View history" entry), so
 // PokedexView.getState/setState hand records in and out and Obsidian keeps the
-// stack. Plain, non-reactive class (same shape as PokedexLoadState) —
+// stack. Plain, non-reactive class (same shape as DetailLoadState) —
 // PokedexApp.svelte mirrors these fields into its own $state after every
 // call and is the only thing that touches rootEl/tick() directly, since this
 // class stays DOM-free on purpose (testable with plain vitest).

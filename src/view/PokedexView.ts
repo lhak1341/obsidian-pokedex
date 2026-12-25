@@ -175,10 +175,9 @@ export class PokedexView extends ItemView {
 	}
 
 	// Called after every saved setting (main.ts saveSettings). Nothing
-	// remounts: the app takes the new settings as props and reloads rows only
-	// when the generation scope changed (PokedexLoadState.setScope), so the
-	// table's filters, sort and scroll survive a settings change, and typing a
-	// custom font family (one save per keystroke) costs a few style writes.
+	// remounts: the app takes the new settings as props, so the table's
+	// filters, sort and scroll survive a settings change, and typing a custom
+	// font family (one save per keystroke) costs a few style writes.
 	// Fonts and Reduce motion live on contentEl (applyHostSettings). Two title
 	// surfaces need refreshing as well, and neither belongs to the Svelte
 	// content (which only touches `contentEl`, not the header bar that lives
@@ -211,9 +210,7 @@ export class PokedexView extends ItemView {
 	// Defensively unmounts any existing instance first — Obsidian can call
 	// onOpen() more than once for the same leaf (e.g. during workspace layout
 	// restoration), and without this guard that second call would leave the
-	// first instance's fetch loop running invisibly in the background while a
-	// second one starts from scratch, which looks like the load restarting
-	// partway through.
+	// first instance mounted, with its listeners and effects, behind the second.
 	private mountApp(): void {
 		if (this.appInstance) {
 			void unmount(this.appInstance);

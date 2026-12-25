@@ -383,8 +383,8 @@ describe("scopeToActiveGen: the scoped row", () => {
 		expect(Object.keys(scoped).filter((key) => key.endsWith("AllGens"))).toEqual([]);
 	});
 
-	// The table rescopes every row on each streamed update and draws every row
-	// (ADR-0014): a new object per row per update would re-render them all.
+	// The table rescopes every row when a generation is toggled: a new object per
+	// row would re-render every drawn one.
 	it("returns the identical object for the same row at the same Active Gen", () => {
 		const row = makeRow({ id: 25 });
 		const first = scopeToActiveGen(row, 3);

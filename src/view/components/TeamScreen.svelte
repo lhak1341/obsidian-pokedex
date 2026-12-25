@@ -42,12 +42,12 @@
 	// Nothing here reads Active Gen: a team's typing and type chart are its own
 	// generation's (utils/teamAnalysis.ts).
 	let {
-		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, loadAbilityDescription, loadItemImage, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons,
+		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, loadAbilityDescription, loadItemImage, enabledGenerations, onOpenSettings, useTypeIcons,
 		useCategoryIcons, phone, openPath,
 		onOpenTeam, onCreateTeam, onBackToTeams, onBackToTable,
 	}: {
 		teams: TeamSource;
-		// The loaded browse rows, unscoped: each member's row is found by its
+		// The browse rows, unscoped: each member's row is found by its
 		// PokeAPI name and scoped to the team's generation.
 		rows: PokedexTableRow[];
 		// A member's evolution chain, scoped to its variety, for its card's
@@ -69,12 +69,6 @@
 		// (the repository's getItemImage); rejects when it can't load.
 		loadItemImage: (name: string) => Promise<string>;
 		enabledGenerations: readonly number[];
-		// The browse load is still streaming rows in: a member with no row yet
-		// is loading, not failed.
-		loading: boolean;
-		// The browse load's Retry (PokedexApp's retryFailed), and whether it runs.
-		retrying: boolean;
-		onRetry: () => void;
 		// Opens the plugin's settings tab, where generations are turned on.
 		onOpenSettings: () => void;
 		useTypeIcons: boolean;
@@ -150,16 +144,11 @@
 	// The open team's game, as the warnings row and the card titles name it.
 	const openGameLabel = $derived(open ? gameLabel(open.team, teamView?.game ?? null) : "");
 	// The warnings row's lines and what its one Retry asks for again
-	// (utils/teamWarningsRow.ts): one Retry for every member, move and
-	// evolution line that failed, like browse's banner, not one per card.
+	// (utils/teamWarningsRow.ts): one Retry for every move and evolution
+	// line that failed, not one per card.
 	const warnings = $derived(
-		open ? warningsRow({ note: open.team, view: teamView, failedChainIds: loaded.failedChains, loading, gameLabel: openGameLabel }) : null,
+		open ? warningsRow({ note: open.team, view: teamView, failedChainIds: loaded.failedChains, gameLabel: openGameLabel }) : null,
 	);
-
-	function retry() {
-		if (warnings?.retriesBrowse) onRetry();
-		loads.retry();
-	}
 
 	// "New team": an empty team, opened with its name selected. Re-read at once:
 	// the list's own re-read is debounced, and the screen would be blank until it.
@@ -676,8 +665,8 @@
 				{/each}
 				{#if warnings.retryCount > 0}
 					<li>
-						<button type="button" class="lk-button retry-button" onclick={retry} disabled={retrying}>
-							{retrying ? "Retrying..." : `Retry ${warnings.retryCount}`}
+						<button type="button" class="lk-button retry-button" onclick={() => loads.retry()}>
+							Retry {warnings.retryCount}
 						</button>
 					</li>
 				{/if}
@@ -740,7 +729,6 @@
 			{result}
 			generation={team.generation}
 			{rows}
-			{loading}
 			places={TEAM_SIZE}
 			{phone}
 			{useTypeIcons}
@@ -757,7 +745,7 @@
 			<ol class="roster" bind:this={rosterEl}>
 				{#each roster as member (member.slot)}
 					{@const stats = member.stats}
-					{@const card = memberCard(member, { generation: team.generation, gameLabel: openGameLabel, loading })}
+					{@const card = memberCard(member, { generation: team.generation, gameLabel: openGameLabel })}
 					<li
 						class="member-card"
 						class:picking={pickingSlot === member.slot}
@@ -812,7 +800,7 @@
 								{card.status.text}
 							</button>
 						{:else if card.status?.kind === "not-loaded"}
-							<span class="lk-chip" class:lk-chip--warning={!card.status.loading}>{card.status.text}</span>
+							<span class="lk-chip lk-chip--warning">{card.status.text}</span>
 						{/if}
 						<div class="member-set-box">
 						<div class="member-set">

@@ -5,9 +5,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FLAVOR_TEXT_TABS_BY_GEN, GENERATIONS, HELD_ITEMS_FROM_GEN, MOVE_VERSION_GROUPS, REGIONAL_FORMS, TYPE_INTRODUCED_GEN, TYPE_NAMES } from "../src/data/constants";
+import { type CompressedPack, DataPack } from "../src/data/DataPack";
 import { SHARED_ABILITY_KEYS } from "../src/data/nameKeys";
 import { PACK_PARTS, type PackChainNode, type PackInfo, type PackMove, type PackParts, type PackRow } from "../src/data/packParts";
+import { POKEMON_NAMES } from "../src/data/pokemonNames";
 import { TYPE_CHART_ERAS } from "../src/data/typeChart";
+import { compressPart } from "./compress-pack";
 import { sharedKeys } from "./named-records";
 import { parsePart } from "./pack-builder";
 import { packFingerprint, packSources } from "./pack-fingerprint";
@@ -53,6 +56,22 @@ describe("the committed Data pack", () => {
 		const sources = await packSources();
 		const expected = ["scripts/build-pack.ts", "scripts/pack-builder.ts", "scripts/pack-source.ts", "scripts/held-items.ts", "src/data/constants.ts", "src/data/normalize.ts"];
 		expect(expected.filter((path) => !sources.includes(path))).toEqual([]);
+	});
+
+	it("reads the same, in every part, once compressed into main.js", () => {
+		const compressed = Object.fromEntries(PACK_PARTS.map((part) => [part, compressPart(packFile(`${part}.jsonl`))])) as CompressedPack;
+		const pack = new DataPack(compressed);
+		for (const part of PACK_PARTS) expect(pack.records(part)).toEqual(parsePart(packFile(`${part}.jsonl`)));
+	});
+
+	it("lists its rows by dex number, a regional form after its base Pokémon", () => {
+		const inOrder = [...rows].sort((a, b) => a.dexNumber - b.dexNumber || a.id - b.id);
+		expect(rowNames).toEqual(inOrder.map((r) => r.pokemonName));
+	});
+
+	it("has a row for exactly the Pokémon a Team member can be, by the same id and generation", () => {
+		const members = Object.fromEntries(rows.map((r) => [r.pokemonName, [r.id, r.generationId]]));
+		expect(members).toEqual(POKEMON_NAMES);
 	});
 
 	it("has a row for every dex number and all 57 regional forms, each name and id once", () => {

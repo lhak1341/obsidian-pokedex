@@ -30,11 +30,10 @@ const teaches = (...names: string[]): MoveEntry[] =>
 interface Setup extends Partial<TeamMember> {
 	generation?: number | null;
 	enabled?: readonly number[];
-	loading?: boolean;
 	learnset?: MoveEntry[];
 }
 
-function card(name: string, { generation = 4, enabled = GENERATIONS.map((g) => g.id), loading = false, learnset, ...set }: Setup = {}): MemberCard {
+function card(name: string, { generation = 4, enabled = GENERATIONS.map((g) => g.id), learnset, ...set }: Setup = {}): MemberCard {
 	const note = { members: [{ name, ability: null, item: null, moves: [], ...set }], generation, game: null };
 	const view = analyseTeam(note, teamRoster(note, ROWS), {
 		enabledGenerations: enabled,
@@ -44,7 +43,7 @@ function card(name: string, { generation = 4, enabled = GENERATIONS.map((g) => g
 	});
 	const member = view.members[0];
 	if (!member) throw new Error("no member");
-	return memberCard(member, { generation, gameLabel: "D/P", loading });
+	return memberCard(member, { generation, gameLabel: "D/P" });
 }
 
 describe("memberCard: status", () => {
@@ -65,9 +64,8 @@ describe("memberCard: status", () => {
 		expect(card("gengar", { enabled: [4] }).status).toEqual({ kind: "generation-off", text: "Gen 1 is off" });
 	});
 
-	it("reads a member with no row as loading while rows stream in, then as failed", () => {
-		expect(card("gengar", { loading: true }).status).toEqual({ kind: "not-loaded", text: "Loading...", loading: true });
-		expect(card("gengar").status).toEqual({ kind: "not-loaded", text: "Couldn't load", loading: false });
+	it("reads a member with no row as failed", () => {
+		expect(card("gengar").status).toEqual({ kind: "not-loaded", text: "Couldn't load" });
 	});
 });
 

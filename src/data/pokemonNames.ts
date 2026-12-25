@@ -3,11 +3,11 @@ import namesData from "./pokemonNames.json";
 // Every Pokémon a Team member can be (a browse row: each species' default
 // variety and each Regional form), by its PokeAPI `pokemon.name`, from
 // scripts/generate-pokemon-names.ts. Committed rather than fetched, so the
-// Team screen tells a misspelt member from a turned-off generation or a
-// failed load with nothing loaded at all. generationTables.test.ts checks it
-// against GENERATIONS and REGIONAL_FORMS.
+// Team screen tells a misspelt member from a turned-off generation with nothing
+// loaded at all. generationTables.test.ts checks it against GENERATIONS and
+// REGIONAL_FORMS, committed-pack.test.ts against the Data pack's rows.
 
-// name -> [PokeAPI pokemon id, the generation the browse load scopes it by]:
+// name -> [PokeAPI pokemon id, the generation its browse row has]:
 // the dex range's for a species, the form's own for a Regional form.
 export type PokemonNameTable = Record<string, [id: number, generation: number]>;
 

@@ -296,7 +296,7 @@ describe("TeamLoadState: load through to the warnings row", () => {
 				learnsets: lines.own,
 				preEvolutionLearnsets: lines.earlier,
 			});
-			const row = warningsRow({ note: { warnings: [], generation: 3 }, view, failedChainIds: loaded.failedChains, loading: false, gameLabel: "Emerald" });
+			const row = warningsRow({ note: { warnings: [], generation: 3 }, view, failedChainIds: loaded.failedChains, gameLabel: "Emerald" });
 			return { texts: row.lines.map((l) => l.text), retryCount: row.retryCount };
 		};
 		loads.setRoster(roster);

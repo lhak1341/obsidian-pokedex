@@ -1,8 +1,8 @@
 // Regenerates src/data/pokemonNames.json: every Pokémon a Team member can be,
 // by its PokeAPI `pokemon.name` (what a team note stores), with its id and the
-// generation the browse load scopes it by. So the Team screen can tell apart,
-// offline, a misspelt name (not in the table), a member whose generation is
-// turned off, and one that simply hasn't loaded (CONTEXT.md "Team member").
+// generation its browse row has. So the Team screen can tell a
+// misspelt name (not in the table) from a member whose generation is turned
+// off (CONTEXT.md "Team member").
 // Committed rather than fetched at runtime, like typeChart.json: it is stable
 // until the next generation. A Pokémon PokeAPI adds later reads as unknown
 // until this is run again (accepted, #63).
@@ -13,7 +13,7 @@
 //   Its generation is the GENERATIONS range its id falls in.
 // - Each Regional form, found by the real deriveRegionalForms over the species
 //   of every /pokemon variety whose name starts with a species name, so a
-//   form is listed exactly when the browse load would build a row for it. Its
+//   form is listed exactly when the Data pack builds a row for it. Its
 //   generation is the form's own (Alolan Rattata is Gen 7).
 // Mega, Gigantamax, Totem and other varieties are not rows, so not members.
 //

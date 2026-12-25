@@ -151,7 +151,7 @@
 
 	// The canvas half of widest's text widths: measureText in the table's font
 	// (readFont). The cache per row object (createRowTextWidths) keeps a row's
-	// widths across streamed updates, sorts, filters and layout switches
+	// widths across generation toggles, sorts, filters and layout switches
 	// (memory), and a font change starts a new one with its own canvas.
 	let measureFont = $state(untrack(() => memory.font));
 	const rowTextWidths = $derived.by(() => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { bulbasaur, FakePokeApiClient, MemoryCacheStore, RecordingObjectUrls } from "../data/__fixtures__/fakes";
+import { bulbasaur, FakePokeApiClient, fixturePack, MemoryCacheStore, RecordingObjectUrls } from "../data/__fixtures__/fakes";
 import { PokedexRepository } from "../data/PokedexRepository";
 import { VarietyToggleState } from "./VarietyToggleState";
 
@@ -7,7 +7,7 @@ function makeState(imageBudgetBytes?: number) {
 	const client = new FakePokeApiClient();
 	const cache = new MemoryCacheStore();
 	const objectUrls = new RecordingObjectUrls();
-	const repository = new PokedexRepository(client, cache, { objectUrls, imageBudgetBytes });
+	const repository = new PokedexRepository(client, cache, fixturePack(), { objectUrls, imageBudgetBytes });
 	return { client, objectUrls, repository, toggle: new VarietyToggleState(repository) };
 }
 

@@ -65,7 +65,7 @@ export interface RawPokemon {
 // reads from each of PokeAPI's version_group_details, as a tuple, already
 // filtered to MOVE_VERSION_GROUPS. PokeAPI's own shape (a NamedApiResource,
 // url included, per field, plus `order` and `enhancement_level`) made moves
-// 124 of the 145 MB a table load held for 1,025 pokemon; this is 17.
+// 124 of the 145 MB that 1,025 cached pokemon took; this is 17.
 export interface StoredMove {
 	name: string;
 	details: [versionGroup: string, learnMethod: string, levelLearnedAt: number][];
@@ -480,8 +480,8 @@ export interface PokedexTableRow {
 	// always one per item (a drop % rarely differs across a generation's own
 	// games), a list for the rare case it does; see normalizeHeldItemDetails.
 	heldItemsAllGens: { name: string; rarities: { value: number; generationId: number }[] }[];
-	// Wild-encounter location areas, from the static ENCOUNTER_LOCATIONS table
-	// (constants.ts) — not a per-row fetch, see scripts/generate-encounters.ts.
+	// Wild-encounter location areas, from the Data pack's encounters part
+	// (scripts/packed-encounters.ts), put in by the repository.
 	// `region` is PokeAPI's own Location.region field (null only for the
 	// handful of PokeAPI locations that carry no region at all), NOT guessed
 	// from the location name's own "kanto-"/"hoenn-" prefix — PokeAPI only
@@ -490,7 +490,7 @@ export interface PokedexTableRow {
 	// and would silently fall out of a prefix-guessing grouping. Empty for a
 	// Pokemon never found in the wild (starter, evolve-only, legendary/
 	// mythical, gift) AND for any regional-form row (v1 scope gap, documented
-	// in the generator script). Kept unfiltered by Active Gen here, same
+	// in scripts/generate-encounters.ts). Kept unfiltered by Active Gen here, same
 	// reasoning/shape as heldItemsAllGens above — scoped by
 	// utils/activeGenScope.ts's scopeToActiveGen at display time.
 	// `method` is non-null when this "location" isn't a wild encounter at all

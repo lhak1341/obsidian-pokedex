@@ -1,4 +1,3 @@
-import { GENERATIONS } from "../data/constants";
 import type { PokedexTableRow, StatBlock } from "../data/types";
 import { formatPokemonDisplayName } from "./pokemonDisplay";
 import type { ActiveGenRow } from "./activeGenScope";
@@ -155,28 +154,9 @@ function matchesTypes(row: ActiveGenRow, types: string[]): boolean {
 	return types.every((type) => row.types.includes(type));
 }
 
-// Pure dex-*number* range membership for a bare id with no row behind it —
-// generationScope.ts exposes it as `includesFailedId` for fetches that failed
-// before a row existed. Deliberately NOT used for row-visibility filtering
-// (see matchesGenerations below, and ADR-0001): a
-// regional-form row's own generation membership isn't derivable from a dex
-// range at all (see PokedexTableRow.generationId's own doc comment).
-export function isIdInGenerations(id: number, generations: number[]): boolean {
-	if (generations.length === 0) return true;
-	return generations.some((genId) => {
-		const gen = GENERATIONS.find((g) => g.id === genId);
-		return gen ? id >= gen.start && id <= gen.end : false;
-	});
-}
-
-// A regional-form row is always fetched alongside its base species (see
-// PokedexRepository.getRowsForIds) regardless of whether the form's own
-// generation is enabled — cheap since only ~18 species currently have one —
-// so this is the actual gate that hides it from view when e.g. Gen 7 is
-// disabled even though Gen 1 (its base dex number's generation) isn't.
-// Narrowed to just the one field it reads (rather than the full row) so
-// PokedexLoadState can also check a bare failed id's generation membership
-// without needing to fabricate a whole fake row — see generationScope.ts.
+// Whether a row's own generation is on. A regional form goes by its own
+// (Alolan Rattata is Gen 7), never its dex number's: this alone decides which
+// rows browse shows.
 export function matchesGenerations(row: Pick<PokedexTableRow, "generationId">, generations: number[]): boolean {
 	if (generations.length === 0) return true;
 	return generations.includes(row.generationId);

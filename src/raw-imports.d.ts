@@ -5,3 +5,10 @@ declare module "*?raw" {
 	const content: string;
 	export default content;
 }
+
+// A Data pack part, compressed by scripts/compress-pack.ts as esbuild bundles
+// it. vitest can't resolve one.
+declare module "*.jsonl" {
+	const compressed: string;
+	export default compressed;
+}

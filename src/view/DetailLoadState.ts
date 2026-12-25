@@ -6,8 +6,8 @@ import type { ChainMember, MoveDetail, PokedexEntry } from "../data/types";
 // pokemon/species core, move details, evolution-chain members, and
 // error state. Presentation concerns (e.g. showing a Notice) are the
 // caller's job — this class only tracks state and talks to
-// PokedexRepository (see PokedexLoadState, the same pattern for the browse
-// table).
+// PokedexRepository (see TeamLoadState, the same pattern for the Team
+// screen).
 //
 // One instance is reused across id changes — clicking a row, or an
 // evolution-chain partner, doesn't remount DetailScreen, it just changes
@@ -15,7 +15,7 @@ import type { ChainMember, MoveDetail, PokedexEntry } from "../data/types";
 // `load(id)` supersedes whatever load is still in flight via an internal
 // generation counter, so a stale response from a superseded load can never
 // clobber newer state. A retry is just calling `load(id)` again — there's
-// no separate retry() method like PokedexLoadState's, since a failed
+// no separate retry() method like TeamLoadState's, since a failed
 // detail load has no partial-success set to narrow a retry down to.
 //
 // The large render (artwork or HOME) is part of what a load asks for, and a
@@ -81,8 +81,7 @@ export class DetailLoadState {
 		}
 	}
 
-	// Wholesale-refresh shape (unlike PokedexLoadState, which is
-	// payload-carrying/row-streaming instead) — a Svelte caller re-assigns
+	// Wholesale-refresh shape: a Svelte caller re-assigns
 	// its own $state object from this after every onUpdate, since $state
 	// only deep-proxies plain objects/arrays, not class instances.
 	snapshot(): DetailEntrySnapshot {
@@ -121,10 +120,7 @@ export class DetailLoadState {
 		let extrasStale = stale;
 		try {
 			// The order lives in the repository's detail-open plan (loadEntry).
-			// Pokemon/species are already mem-cached from the table load that
-			// got the user to this row (a regional form's under the same numeric
-			// id), so the core resolves almost instantly and renders before the
-			// genuinely slow parts.
+			// The core lands and renders before the slower parts.
 			await this.repository.loadEntry(id, {
 				render: () => this.render,
 				isCancelled: stale,

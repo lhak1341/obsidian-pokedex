@@ -8,8 +8,8 @@ import { preEvolutions } from "../utils/evolutionStrip";
 // picker's batch of details. It decides what is asked for, asks for each once
 // while the screen is open, keeps what failed, and says what Retry and an
 // opened picker ask for again. Presentation (the warnings row, Retry's count,
-// Notices) is the caller's (see DetailLoadState and PokedexLoadState, the same
-// pattern for the detail screen and browse).
+// Notices) is the caller's (see DetailLoadState, the same pattern for
+// the detail screen).
 //
 // One instance per mounted Team screen, kept across a switch between teams, so
 // moves and learnsets loaded for one are there for the next. Every map and set

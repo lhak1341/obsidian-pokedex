@@ -1,6 +1,6 @@
 // Where a Pokémon is caught, from PokeAPI's encounter and location records.
 // Shared by the Data pack's builder (pack-builder.ts) and the older
-// generate-encounters.ts, whose table the plugin still reads.
+// generate-encounters.ts, whose table the plugin no longer reads.
 
 import { VERSION_TO_GENERATION } from "../src/data/constants";
 import type { CapturePlace } from "../src/data/packParts";

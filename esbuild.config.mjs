@@ -3,6 +3,7 @@ import esbuildSvelte from "esbuild-svelte";
 import sveltePreprocess from "svelte-preprocess";
 import process from "process";
 import { builtinModules as builtins } from "node:module";
+import { compressPackPlugin } from "./scripts/compress-pack.ts";
 import { stylesOptions } from "./scripts/styles.mjs";
 
 const prod = process.argv[2] === "production";
@@ -27,6 +28,7 @@ const context = await esbuild.context({
 		...builtins,
 	],
 	plugins: [
+		compressPackPlugin,
 		esbuildSvelte({
 			preprocess: sveltePreprocess(),
 			compilerOptions: { runes: true, css: "injected" },

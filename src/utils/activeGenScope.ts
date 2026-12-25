@@ -69,7 +69,7 @@ function scopeHeldItems(heldItemsAllGens: PokedexTableRow["heldItemsAllGens"], a
 
 // A location's own region/method/tradeFor never vary by generation, so dedup
 // by name alone is safe. Empty when the Pokemon isn't obtainable that way in
-// this generation (evolve-only, legendary, or absent from ENCOUNTER_LOCATIONS).
+// this generation (evolve-only, legendary, or never found in the wild).
 function scopeEncounterLocations(
 	encounterLocationsAllGens: PokedexTableRow["encounterLocationsAllGens"],
 	activeGen: number,
@@ -83,11 +83,11 @@ function scopeEncounterLocations(
 	return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// Memo per source row: the table rescopes every row on each streamed update
-// (PokedexLoadState hands a new `rows` array, mostly the same row objects), and
-// every row is drawn (ADR-0014), so a fresh object per row per update would
-// re-render all of them. An unchanged row at an unchanged Active Gen gets back
-// the identical scoped object; a new row object or a new Active Gen rescopes.
+// Memo per source row: the table rescopes every row when a generation is
+// toggled (PokedexApp hands a new `rows` array of the same row objects), so a
+// fresh object per row would re-render every drawn one. An unchanged row at an
+// unchanged Active Gen gets back the identical scoped object; a new row object
+// or a new Active Gen rescopes.
 const memo = new WeakMap<PokedexTableRow, { activeGen: number; scoped: ActiveGenRow }>();
 
 export function scopeToActiveGen<T extends PokedexTableRow>(row: T, activeGen: number): ActiveGen<T> {

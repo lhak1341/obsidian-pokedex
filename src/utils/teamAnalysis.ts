@@ -29,10 +29,10 @@ import { closestName } from "./typoMatch";
 // taken for a network problem:
 // - "unknown": not a name in the table (misspelt, or a Pokémon PokeAPI added
 //   after the table was generated);
-// - "generation-off": a real Pokémon whose generation is turned off, so the
-//   browse load never loads it;
-// - "not-loaded": a real Pokémon in an enabled generation with no row yet:
-//   still loading, or its fetch failed (offline and not cached).
+// - "generation-off": a real Pokémon whose generation is turned off, so it
+//   has no browse row;
+// - "not-loaded": a real Pokémon in an enabled generation with no row:
+//   none while the names table and the Data pack list the same Pokémon.
 export type Uncounted = "later-generation" | "unknown" | "generation-off" | "not-loaded";
 
 // One of a member's moves, as its slot on the card draws it.
@@ -137,7 +137,7 @@ export interface TeamMemberState extends RosterMember {
 	// For "unknown": the closest name in the table ("Did you mean pikachu?"),
 	// or null when none is close. null otherwise.
 	suggestion: string | null;
-	// The member's own generation as the browse load scopes it (a Regional
+	// The member's own generation as its browse row holds it (a Regional
 	// form's own, Alolan Rattata 7), from the names table, or null when the
 	// name isn't in it. "generation-off" names it.
 	memberGeneration: number | null;

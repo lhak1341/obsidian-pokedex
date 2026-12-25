@@ -1,7 +1,9 @@
 import type { DataAdapter } from "obsidian";
 import { vi } from "vitest";
 import type { CacheStore } from "../CacheStore";
+import type { PackRecords } from "../DataPack";
 import type { ObjectUrls } from "../ImageMemory";
+import { PACK_PARTS, type PackParts } from "../packParts";
 import { PokeApiClient } from "../PokeApiClient";
 import type { RawAbility, RawEvolutionChain, RawMove, RawPokemon, RawPokemonForm, RawSpecies } from "../types";
 import bulbasaurChain from "./bulbasaur-evolution-chain.json";
@@ -27,6 +29,13 @@ export const bulbasaur: RawPokemon = {
 		},
 	],
 };
+
+// A Data pack of the records a test states, every other part empty. Its rows are
+// makePackRow's (rows.ts).
+export function fixturePack(parts: Partial<PackParts> = {}): PackRecords {
+	const all = { ...(Object.fromEntries(PACK_PARTS.map((part) => [part, []])) as unknown as PackParts), ...parts };
+	return { records: (part) => all[part] };
+}
 
 // In-memory DataAdapter for code that touches vault files directly (today
 // only legacyDiskCache.ts's one-time delete of the old cache folder, whose
