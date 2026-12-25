@@ -16,8 +16,9 @@ const STORE = "entries";
 const DB_VERSION = 1;
 
 // Images are ArrayBuffer plus a MIME type, never Blob records: WebKit has
-// long-standing bugs storing Blobs in IndexedDB. JSON is stored as the parsed
-// value (structured clone), so a read never aliases what was written.
+// long-standing bugs storing Blobs in IndexedDB. The JSON entries are
+// Pokémon records older versions stored: nothing reads them, but they count in
+// getSizeBytes and go with clear.
 type Entry =
 	| { kind: "json"; value: unknown }
 	| { kind: "binary"; bytes: ArrayBuffer; mime: string };
@@ -111,8 +112,8 @@ export class IndexedDbCacheStore implements CacheStore {
 	}
 
 	// A write that fails (quota, or the database deleted mid-transaction) is a
-	// cache that didn't fill: the next read misses and refetches. Rejecting
-	// would fail the row the repository is loading, over a cache it can do
+	// cache that didn't fill: the next read misses and downloads again.
+	// Rejecting would fail an image that has just arrived, over a cache it can do
 	// without.
 	private async put(key: string, entry: Entry): Promise<void> {
 		try {
@@ -129,15 +130,6 @@ export class IndexedDbCacheStore implements CacheStore {
 		} catch {
 			return null;
 		}
-	}
-
-	async readJson<T>(key: string): Promise<T | null> {
-		const entry = await this.get(key);
-		return entry?.kind === "json" ? (entry.value as T) : null;
-	}
-
-	async writeJson(key: string, data: unknown): Promise<void> {
-		await this.put(key, { kind: "json", value: data });
 	}
 
 	async readBinary(key: string): Promise<ArrayBuffer | null> {

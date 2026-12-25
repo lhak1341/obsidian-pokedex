@@ -1,5 +1,7 @@
 # getMegaForm stays off the shared getOrFetch shell
 
+> **Superseded by [ADR-0031](0031-pokemon-data-ships-as-a-prebuilt-pack.md)** (#106): a Mega or Gigantamax form's data comes from the Data pack, so `getMegaForm`, `getOrFetch` and the staleness checks are gone.
+
 An architecture review flagged `getMegaForm`/`getOrFetchImage` (`src/data/PokedexRepository.ts`) as not built on `getOrFetch`'s shared mem/disk/network/isStale/migrate contract, risking a future cache-contract fix not propagating to them.
 
 Both exclusions are deliberate, pre-existing, and already commented in place: `getOrFetchImage` caches a binary asset (different shape — null-url short-circuit, read-after-write) and `getMegaForm` combines one JSON fetch with four image fetches (same category as `getEntryCore`/`getEntryExtras`, also not built on `getOrFetch`). Forcing either through the shared shell would cost clarity, not buy it — this part of the review was a misdiagnosis of intentional design.

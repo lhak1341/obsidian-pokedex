@@ -1,16 +1,14 @@
-// The persistence port PokedexRepository stores images through (the JSON
-// operations have no caller since records come from the Data pack), so swapping the store (the disk folder became IndexedDB
-// in ADR-0011) is not a repository change. Keys are the
-// relative cache paths cachePaths.ts builds (`images/1-sprite.png`); a store never interprets them beyond that.
+// The persistence port PokedexRepository stores images through, so swapping the
+// store (the disk folder became IndexedDB in ADR-0011) is not a repository
+// change. Keys are the relative cache paths cachePaths.ts builds
+// (`images/1-sprite.png`); a store never interprets them beyond that.
 //
 // IndexedDbCacheStore (production, ADR-0011) implements it; MemoryCacheStore
 // (src/data/__fixtures__/fakes.ts) is the test store.
 export interface CacheStore {
-	// null for a missing or unreadable entry — a miss, never a throw.
-	readJson<T>(key: string): Promise<T | null>;
-	writeJson(key: string, data: unknown): Promise<void>;
-	// Raw bytes; null for a miss. How an image is shown (a blob URL, made by
-	// the repository's ImageMemory) is the caller's business, not the store's.
+	// Raw bytes; null for a missing or unreadable entry: a miss, never a throw.
+	// How an image is shown (a blob URL, made by the repository's ImageMemory) is
+	// the caller's business, not the store's.
 	readBinary(key: string): Promise<ArrayBuffer | null>;
 	writeBinary(key: string, buffer: ArrayBuffer): Promise<void>;
 	// Every entry. PokedexRepository.clearAll() is the only caller that should

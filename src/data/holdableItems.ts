@@ -8,12 +8,6 @@ import { itemKey } from "./nameKeys";
 // picker, chip and Info popover work offline. generationTables.test.ts checks
 // them against GENERATIONS.
 
-// The shape of holdableItems.json, which scripts/generate-holdable-items.ts
-// writes and no plugin code reads; both go with #106.
-// name -> [the generation it first exists in, its English name, its PokeAPI
-// item category, a short effect text].
-export type HoldableItemTable = Record<string, [generation: number, label: string, category: string, effect: string]>;
-
 // Whether a team of `generation` has held items; false without one.
 export function hasHeldItems(generation: number | null): boolean {
 	return generation !== null && generation >= HELD_ITEMS_FROM_GEN;

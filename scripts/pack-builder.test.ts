@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import bulbasaurSpecies from "../src/data/__fixtures__/bulbasaur-species.json";
-import liveChains from "../src/data/__fixtures__/evolution-chains-2026-11.json";
-import { bulbasaur } from "../src/data/__fixtures__/fakes";
 import { TYPE_NAMES } from "../src/data/constants";
+import bulbasaurSpecies from "./__fixtures__/bulbasaur-species.json";
+import liveChains from "./__fixtures__/evolution-chains-2026-11.json";
 import { buildPack, type BuildResult, parsePart, serializePart } from "./pack-builder";
 import { type CurrentPack, formatSummary } from "./pack-summary";
+import { bulbasaur } from "./pokeapi-fixtures";
 
 const resource = (name: string, url = "") => ({ name, url });
 

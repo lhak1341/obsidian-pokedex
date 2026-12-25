@@ -13,7 +13,7 @@
 		useTypeIcons: boolean;
 		useCategoryIcons: boolean;
 		// Level(s) at which this entry itself next evolves — see
-		// nextEvolutionLevels in data/normalize.ts. Empty for a final-stage
+		// nextEvolutionLevels in utils/evolutionRequirement.ts. Empty for a final-stage
 		// member or an item/trade-driven evolution (no level to show).
 		evolvesAtLevels: number[];
 		activeGen: number;

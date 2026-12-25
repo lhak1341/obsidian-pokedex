@@ -158,7 +158,7 @@ describe("filterPokemon", () => {
 		).toEqual([]);
 	});
 
-	it("last-stage is per-species (not the whole-family bucket) and includes No Evolution too", () => {
+	it("last-stage is the row's own (not the whole-family bucket) and includes No Evolution too", () => {
 		const stageRows: PokedexTableRow[] = [
 			// Single-stage family — its own last (and only) stage.
 			makeRow({ id: 128, name: "tauros", evolutionStages: 0, isFinalStage: true }),

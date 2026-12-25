@@ -1,21 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { MOVE_VERSION_GROUPS } from "./constants";
-import overrides from "./evolutionStageOverrides.json";
+import { collectChainIds } from "../src/data/chainIds";
+import { MOVE_VERSION_GROUPS } from "../src/data/constants";
+import type { EvolutionNode } from "../src/data/types";
+import { scopeToActiveGen } from "../src/utils/activeGenScope";
+import { describeEvolutionRequirement } from "../src/utils/evolutionRequirement";
 import {
 	canonicalizeEvolutionChain,
-	collectChainIds,
 	normalizeDatedStats,
 	deriveGigantamaxForms,
 	deriveMegaForms,
 	deriveRegionalForms,
-	describeEvolutionRequirement,
 	evolutionFamilyDepth,
 	evolutionReachByForm,
 	extractFlavorTexts,
 	inferAncestorFormSuffix,
-	nextEvolutionLevels,
 	normalizeEvolutionChain,
-	evolutionChainPredatesDefaults,
 	normalizeEvolutionChainForViewed,
 	resolveEvolutionVarietyIds,
 	type SpeciesVariety,
@@ -24,21 +23,15 @@ import {
 	normalizeMoves,
 	resolveRegionalFormSuffix,
 	sortBySlot,
-	storedMovesAreStale,
 	withFormFlavorTexts,
-	toStoredPokemon,
-	toTableRow,
+	toPackRow,
 } from "./normalize";
-import type { EvolutionNode, RawEvolutionChain, RawEvolutionChainLink, RawMove, RawPokemon, RawSpecies, StoredPokemon } from "./types";
+import type { RawEvolutionChain, RawEvolutionChainLink, RawMove, RawPokemon, RawSpecies } from "./pokeapi-types";
 import bulbasaurChain from "./__fixtures__/bulbasaur-evolution-chain.json";
 import liveChains from "./__fixtures__/evolution-chains-2026-11.json";
 import bulbasaurSpecies from "./__fixtures__/bulbasaur-species.json";
-import { bulbasaur } from "./__fixtures__/fakes";
-import { scopeToActiveGen } from "../utils/activeGenScope";
+import { bulbasaur as pokemon } from "./pokeapi-fixtures";
 
-// PokeAPI's /pokemon shape, and the record the cache holds and normalize reads.
-const rawPokemon = bulbasaur;
-const pokemon = toStoredPokemon(rawPokemon);
 const species: RawSpecies = bulbasaurSpecies;
 const chain = bulbasaurChain as unknown as RawEvolutionChain;
 
@@ -144,56 +137,19 @@ describe("normalizeMoves", () => {
 	it("returns an empty list when no version group matches", () => {
 		expect(normalizeMoves(pokemon.moves, ["the-teal-mask"])).toEqual([]);
 	});
-});
 
-describe("toStoredPokemon", () => {
-	const groups = ["firered-leafgreen", "emerald"];
-	const moveKey = (name: string, method: string, level: number, group: string) => `${name}|${method}|${level}|${group}`;
-
-	it("keeps only details in the requested version groups", () => {
-		const stored = toStoredPokemon(rawPokemon, groups);
-		for (const entry of stored.moves) {
-			for (const [group] of entry.details) expect(groups).toContain(group);
-		}
-	});
-
-	it("drops a move entirely once it has no detail left", () => {
-		const stored = toStoredPokemon(rawPokemon, groups);
-		expect(stored.moves.some((m) => m.name === "solar-beam")).toBe(false); // black-white only
-	});
-
-	it("keeps every move detail normalizeMoves reads", () => {
+	it("keeps every detail of every game with a move tab", () => {
+		const moveKey = (name: string, method: string, level: number, group: string) => `${name}|${method}|${level}|${group}`;
 		const expected = new Set<string>();
-		for (const entry of rawPokemon.moves) {
+		for (const entry of pokemon.moves) {
 			for (const d of entry.version_group_details) {
 				if (!MOVE_VERSION_GROUPS.includes(d.version_group.name)) continue;
 				expected.add(moveKey(entry.move.name, d.move_learn_method.name, d.level_learned_at, d.version_group.name));
 			}
 		}
-		const actual = normalizeMoves(toStoredPokemon(rawPokemon).moves)
-			.map((m) => moveKey(m.name, m.learnMethod, m.levelLearnedAt, m.versionGroup));
+		const actual = normalizeMoves(pokemon.moves).map((m) => moveKey(m.name, m.learnMethod, m.levelLearnedAt, m.versionGroup));
 		expect(expected.size).toBeGreaterThan(0);
 		expect(actual.sort()).toEqual([...expected].sort());
-	});
-
-	it("leaves every field but moves as PokeAPI sent it", () => {
-		const { moves: _rawMoves, ...rawRest } = rawPokemon;
-		const { moves: _storedMoves, moveVersionGroups: _kept, ...storedRest } = toStoredPokemon(rawPokemon);
-		expect(storedRest).toEqual(rawRest);
-	});
-
-	it("records the version groups it kept, which storedMovesAreStale checks against", () => {
-		const stored = toStoredPokemon(rawPokemon, groups);
-		expect(stored.moveVersionGroups).toEqual(groups);
-		expect(storedMovesAreStale(stored, groups)).toBe(false);
-		expect(storedMovesAreStale(stored, [...groups, "legends-za"])).toBe(true);
-		expect(storedMovesAreStale(toStoredPokemon(rawPokemon))).toBe(false);
-	});
-
-	it("leaves a record without the marker stale (PokeAPI's move shape, or written before it)", () => {
-		const { moveVersionGroups: _kept, ...unmarked } = toStoredPokemon(rawPokemon);
-		expect(storedMovesAreStale(unmarked)).toBe(true);
-		expect(storedMovesAreStale(rawPokemon)).toBe(true);
 	});
 });
 
@@ -728,280 +684,9 @@ describe("normalizeEvolutionChain", () => {
 	});
 });
 
-describe("collectChainIds", () => {
-	it("flattens a linear chain into id order root-first", () => {
-		const node = normalizeEvolutionChain(chain.chain);
-		expect(collectChainIds(node)).toEqual([node.id, node.children[0].id, node.children[0].children[0].id]);
-	});
-
-	it("walks every branch of a forked chain (e.g. Eevee-shaped)", () => {
-		const forked = {
-			id: 1,
-			dexNumber: 1,
-			formLabel: null,
-			name: "root",
-			minLevel: null,
-			trigger: null,
-			item: null,
-			minHappiness: null,
-			timeOfDay: null,
-			heldItem: null,
-			minBeauty: null,
-			relativePhysicalStats: null,
-			location: null,
-			knownMove: null,
-			partySpecies: null,
-			gender: null,
-			tradeSpecies: null,
-			needsOverworldRain: false,
-			turnUpsideDown: false,
-			region: null,
-			minDamageTaken: null, usedMove: null, minMoveCount: null, minSteps: null, knownMoveType: null, minAffection: null, partyType: null, needsMultiplayer: false, allowedNatures: [], chancePercent: null,
-			children: [
-				{ id: 2, dexNumber: 2, formLabel: null, name: "branch-a", minLevel: null, trigger: null, item: null, minHappiness: null, timeOfDay: null, heldItem: null, minBeauty: null, relativePhysicalStats: null, location: null, knownMove: null, partySpecies: null, gender: null, tradeSpecies: null, needsOverworldRain: false, turnUpsideDown: false, region: null, minDamageTaken: null, usedMove: null, minMoveCount: null, minSteps: null, knownMoveType: null, minAffection: null, partyType: null, needsMultiplayer: false, allowedNatures: [], chancePercent: null, children: [] },
-				{ id: 3, dexNumber: 3, formLabel: null, name: "branch-b", minLevel: null, trigger: null, item: null, minHappiness: null, timeOfDay: null, heldItem: null, minBeauty: null, relativePhysicalStats: null, location: null, knownMove: null, partySpecies: null, gender: null, tradeSpecies: null, needsOverworldRain: false, turnUpsideDown: false, region: null, minDamageTaken: null, usedMove: null, minMoveCount: null, minSteps: null, knownMoveType: null, minAffection: null, partyType: null, needsMultiplayer: false, allowedNatures: [], chancePercent: null, children: [] },
-			],
-		};
-		expect(collectChainIds(forked)).toEqual([1, 2, 3]);
-	});
-});
-
-describe("nextEvolutionLevels", () => {
-	it("returns the level of the id's own next evolution, not the root's", () => {
-		const node = normalizeEvolutionChain(chain.chain);
-		// bulbasaur (root) -> ivysaur (Lv.16) -> venusaur (Lv.32)
-		expect(nextEvolutionLevels(node, node.id)).toEqual([16]);
-		expect(nextEvolutionLevels(node, node.children[0].id)).toEqual([32]);
-	});
-
-	it("returns empty for a final-stage member", () => {
-		const node = normalizeEvolutionChain(chain.chain);
-		expect(nextEvolutionLevels(node, node.children[0].children[0].id)).toEqual([]);
-	});
-
-	it("returns empty for an id not in the chain", () => {
-		const node = normalizeEvolutionChain(chain.chain);
-		expect(nextEvolutionLevels(node, 999)).toEqual([]);
-	});
-
-	it("returns empty when the next evolution has no level threshold (item/trade)", () => {
-		const itemEvolution = {
-			id: 1,
-			dexNumber: 1,
-			formLabel: null,
-			name: "root",
-			minLevel: null,
-			trigger: null,
-			item: null,
-			minHappiness: null,
-			timeOfDay: null,
-			heldItem: null,
-			minBeauty: null,
-			relativePhysicalStats: null,
-			location: null,
-			knownMove: null,
-			partySpecies: null,
-			gender: null,
-			tradeSpecies: null,
-			needsOverworldRain: false,
-			turnUpsideDown: false,
-			region: null,
-			minDamageTaken: null, usedMove: null, minMoveCount: null, minSteps: null, knownMoveType: null, minAffection: null, partyType: null, needsMultiplayer: false, allowedNatures: [], chancePercent: null,
-			children: [{ id: 2, dexNumber: 2, formLabel: null, name: "evolved", minLevel: null, trigger: "trade", item: null, minHappiness: null, timeOfDay: null, heldItem: null, minBeauty: null, relativePhysicalStats: null, location: null, knownMove: null, partySpecies: null, gender: null, tradeSpecies: null, needsOverworldRain: false, turnUpsideDown: false, region: null, minDamageTaken: null, usedMove: null, minMoveCount: null, minSteps: null, knownMoveType: null, minAffection: null, partyType: null, needsMultiplayer: false, allowedNatures: [], chancePercent: null, children: [] }],
-		};
-		expect(nextEvolutionLevels(itemEvolution, 1)).toEqual([]);
-	});
-
-	it("dedupes and sorts levels across multiple branches (e.g. Tyrogue-shaped)", () => {
-		const forked = {
-			id: 1,
-			dexNumber: 1,
-			formLabel: null,
-			name: "root",
-			minLevel: null,
-			trigger: null,
-			item: null,
-			minHappiness: null,
-			timeOfDay: null,
-			heldItem: null,
-			minBeauty: null,
-			relativePhysicalStats: null,
-			location: null,
-			knownMove: null,
-			partySpecies: null,
-			gender: null,
-			tradeSpecies: null,
-			needsOverworldRain: false,
-			turnUpsideDown: false,
-			region: null,
-			minDamageTaken: null, usedMove: null, minMoveCount: null, minSteps: null, knownMoveType: null, minAffection: null, partyType: null, needsMultiplayer: false, allowedNatures: [], chancePercent: null,
-			children: [
-				{ id: 2, dexNumber: 2, formLabel: null, name: "branch-a", minLevel: 20, trigger: "level-up", item: null, minHappiness: null, timeOfDay: null, heldItem: null, minBeauty: null, relativePhysicalStats: null, location: null, knownMove: null, partySpecies: null, gender: null, tradeSpecies: null, needsOverworldRain: false, turnUpsideDown: false, region: null, minDamageTaken: null, usedMove: null, minMoveCount: null, minSteps: null, knownMoveType: null, minAffection: null, partyType: null, needsMultiplayer: false, allowedNatures: [], chancePercent: null, children: [] },
-				{ id: 3, dexNumber: 3, formLabel: null, name: "branch-b", minLevel: 10, trigger: "level-up", item: null, minHappiness: null, timeOfDay: null, heldItem: null, minBeauty: null, relativePhysicalStats: null, location: null, knownMove: null, partySpecies: null, gender: null, tradeSpecies: null, needsOverworldRain: false, turnUpsideDown: false, region: null, minDamageTaken: null, usedMove: null, minMoveCount: null, minSteps: null, knownMoveType: null, minAffection: null, partyType: null, needsMultiplayer: false, allowedNatures: [], chancePercent: null, children: [] },
-				{ id: 4, dexNumber: 4, formLabel: null, name: "branch-c", minLevel: 20, trigger: "level-up", item: null, minHappiness: null, timeOfDay: null, heldItem: null, minBeauty: null, relativePhysicalStats: null, location: null, knownMove: null, partySpecies: null, gender: null, tradeSpecies: null, needsOverworldRain: false, turnUpsideDown: false, region: null, minDamageTaken: null, usedMove: null, minMoveCount: null, minSteps: null, knownMoveType: null, minAffection: null, partyType: null, needsMultiplayer: false, allowedNatures: [], chancePercent: null, children: [] },
-			],
-		};
-		expect(nextEvolutionLevels(forked, 1)).toEqual([10, 20]);
-	});
-});
-
-describe("describeEvolutionRequirement", () => {
-	function node(overrides: Partial<EvolutionNode>): EvolutionNode {
-		return {
-			id: 2,
-			dexNumber: 2,
-			formLabel: null,
-			name: "evolved",
-			minLevel: null,
-			trigger: null,
-			item: null,
-			minHappiness: null,
-			timeOfDay: null,
-			heldItem: null,
-			minBeauty: null,
-			relativePhysicalStats: null,
-			location: null,
-			knownMove: null,
-			partySpecies: null,
-			gender: null,
-			tradeSpecies: null,
-			needsOverworldRain: false,
-			turnUpsideDown: false,
-			region: null,
-			minDamageTaken: null, usedMove: null, minMoveCount: null, minSteps: null, knownMoveType: null, minAffection: null, partyType: null, needsMultiplayer: false, allowedNatures: [], chancePercent: null,
-			children: [],
-			...overrides,
-		};
-	}
-
-	it("labels a level-up evolution", () => {
-		expect(describeEvolutionRequirement(node({ minLevel: 16, trigger: "level-up" }))).toBe("Lv. 16");
-	});
-
-	it("labels an item evolution", () => {
-		expect(describeEvolutionRequirement(node({ item: "thunder-stone", trigger: "use-item" }))).toBe(
-			"thunder stone",
-		);
-	});
-
-	it("labels a friendship evolution", () => {
-		expect(describeEvolutionRequirement(node({ minHappiness: 220, trigger: "level-up" }))).toBe("Friendship");
-	});
-
-	it("labels a beauty evolution", () => {
-		expect(describeEvolutionRequirement(node({ minBeauty: 170, trigger: "level-up" }))).toBe("Beauty");
-	});
-
-	it("labels a known-move evolution", () => {
-		expect(describeEvolutionRequirement(node({ knownMove: "mimic", trigger: "level-up" }))).toBe("Knows mimic");
-	});
-
-	it("labels a party-species evolution", () => {
-		expect(describeEvolutionRequirement(node({ partySpecies: "remoraid", trigger: "level-up" }))).toBe(
-			"remoraid in party",
-		);
-	});
-
-	it("labels a location evolution", () => {
-		expect(describeEvolutionRequirement(node({ location: "mount-coronet", trigger: "level-up" }))).toBe(
-			"mount coronet",
-		);
-	});
-
-	it("labels a non-level-up trigger with no other requirement (e.g. shed)", () => {
-		expect(describeEvolutionRequirement(node({ trigger: "shed" }))).toBe("shed");
-	});
-
-	it("returns an empty string for a plain level-up with no threshold (root node)", () => {
-		expect(describeEvolutionRequirement(node({ trigger: "level-up" }))).toBe("");
-	});
-
-	it("appends a relative-physical-stats suffix to a base label", () => {
-		expect(
-			describeEvolutionRequirement(node({ minLevel: 20, trigger: "level-up", relativePhysicalStats: 1 })),
-		).toBe("Lv. 20 (Atk > Def)");
-		expect(
-			describeEvolutionRequirement(node({ minLevel: 20, trigger: "level-up", relativePhysicalStats: -1 })),
-		).toBe("Lv. 20 (Def > Atk)");
-		expect(
-			describeEvolutionRequirement(node({ minLevel: 20, trigger: "level-up", relativePhysicalStats: 0 })),
-		).toBe("Lv. 20 (Atk = Def)");
-	});
-
-	it("overrides an already-matched base label when trigger is trade with a held item", () => {
-		expect(
-			describeEvolutionRequirement(node({ minLevel: 1, trigger: "trade", heldItem: "metal-coat" })),
-		).toBe("Trade (metal coat)");
-	});
-
-	it("labels a trade-for-species evolution (e.g. Karrablast <-> Shelmet)", () => {
-		expect(
-			describeEvolutionRequirement(node({ trigger: "trade", tradeSpecies: "shelmet" })),
-		).toBe("Trade (for shelmet)");
-	});
-
-	it("appends a rain suffix to a base label (e.g. Sliggoo -> Goodra)", () => {
-		expect(
-			describeEvolutionRequirement(node({ minLevel: 50, trigger: "level-up", needsOverworldRain: true })),
-		).toBe("Lv. 50 (Rain)");
-	});
-
-	it("appends an upside-down suffix to a base label (e.g. Inkay -> Malamar)", () => {
-		expect(
-			describeEvolutionRequirement(node({ minLevel: 30, trigger: "level-up", turnUpsideDown: true })),
-		).toBe("Lv. 30 (Upside-down)");
-	});
-
-	it("appends a gender suffix to a base label", () => {
-		expect(describeEvolutionRequirement(node({ minLevel: 30, trigger: "level-up", gender: 1 }))).toBe(
-			"Lv. 30 (Female)",
-		);
-		expect(describeEvolutionRequirement(node({ minLevel: 30, trigger: "level-up", gender: 2 }))).toBe(
-			"Lv. 30 (Male)",
-		);
-	});
-
-	it("appends a time-of-day suffix to a base label, last in the chain", () => {
-		expect(
-			describeEvolutionRequirement(node({ minLevel: 30, trigger: "level-up", timeOfDay: "day" })),
-		).toBe("Lv. 30 (Day)");
-		expect(
-			describeEvolutionRequirement(node({ minLevel: 30, trigger: "level-up", timeOfDay: "night" })),
-		).toBe("Lv. 30 (Night)");
-	});
-
-	it("returns a bare time-of-day label when no base label matched", () => {
-		expect(describeEvolutionRequirement(node({ trigger: "level-up", timeOfDay: "day" }))).toBe("Day");
-	});
-
-	it("labels a take-damage evolution with its threshold (e.g. Runerigus)", () => {
-		expect(
-			describeEvolutionRequirement(node({ minDamageTaken: 49, usedMove: null, minMoveCount: null, trigger: "take-damage" })),
-		).toBe("Take 49+ dmg");
-	});
-
-	it("labels a use-move evolution with the move and count (e.g. Hisuian Qwilfish -> Overqwil)", () => {
-		expect(
-			describeEvolutionRequirement(
-				node({ usedMove: "barb-barrage", minMoveCount: 20, trigger: "strong-style-move" }),
-			),
-		).toBe("barb barrage x20");
-	});
-
-	it("appends a region suffix to a base label (e.g. Mime Jr. -> Galarian Mr. Mime)", () => {
-		expect(
-			describeEvolutionRequirement(node({ knownMove: "mimic", trigger: "level-up", region: "galar" })),
-		).toBe("Knows mimic (in Galar)");
-	});
-
-	it("returns a bare region label when no base label matched", () => {
-		expect(describeEvolutionRequirement(node({ trigger: "level-up", region: "galar" }))).toBe("In Galar");
-	});
-});
-
-describe("toTableRow", () => {
+describe("toPackRow", () => {
 	it("produces a lightweight row with abilities for filtering and species-level fields", () => {
-		const row = toTableRow(pokemon, species);
+		const row = toPackRow(pokemon, species, chain.chain);
 		expect(row.id).toBe(1);
 		expect(row.dexNumber).toBe(1);
 		expect(row.formLabel).toBeNull();
@@ -1026,13 +711,13 @@ describe("toTableRow", () => {
 	});
 
 	it("leaves evolutionChainId null when the species' chain URL has no id", () => {
-		const row = toTableRow(pokemon, { ...species, evolution_chain: { url: "" } });
+		const row = toPackRow(pokemon, { ...species, evolution_chain: { url: "" } }, chain.chain);
 		expect(row.evolutionChainId).toBeNull();
 	});
 
 	it("reads isBaby straight off species.is_baby", () => {
 		const babySpecies: RawSpecies = { ...species, is_baby: true };
-		expect(toTableRow(pokemon, babySpecies).isBaby).toBe(true);
+		expect(toPackRow(pokemon, babySpecies, chain.chain).isBaby).toBe(true);
 	});
 
 	it("derives canMegaEvolve/canGigantamax from species.varieties", () => {
@@ -1047,14 +732,14 @@ describe("toTableRow", () => {
 				{ is_default: false, pokemon: { name: "venusaur-gmax", url: "" } },
 			],
 		};
-		const megaGmaxPokemon: StoredPokemon = { ...pokemon, name: "venusaur" };
-		const row = toTableRow(megaGmaxPokemon, megaGmaxSpecies);
+		const megaGmaxPokemon: RawPokemon = { ...pokemon, name: "venusaur" };
+		const row = toPackRow(megaGmaxPokemon, megaGmaxSpecies, chain.chain);
 		expect(row.canMegaEvolve).toBe(true);
 		expect(row.canGigantamax).toBe(true);
 	});
 
 	it("dedupes level-up move names across version groups", () => {
-		const row = toTableRow(pokemon, species);
+		const row = toPackRow(pokemon, species, chain.chain);
 		expect(row.levelUpMoveNames).toEqual(["tackle", "vine-whip"]);
 	});
 
@@ -1071,7 +756,7 @@ describe("toTableRow", () => {
 			],
 		} as unknown as RawSpecies;
 		const alolanRattataPokemon = { ...pokemon, id: 10091, name: "rattata-alola" };
-		const row = toTableRow(alolanRattataPokemon, alolanRattataSpecies);
+		const row = toPackRow(alolanRattataPokemon, alolanRattataSpecies, link("rattata"));
 		expect(row.id).toBe(10091);
 		expect(row.dexNumber).toBe(19);
 		expect(row.formLabel).toBe("Alolan");
@@ -1080,27 +765,26 @@ describe("toTableRow", () => {
 	});
 });
 
-describe("toTableRow: evolution stage and EV yield", () => {
-	it("takes a species' evolution stage from the generated table, and whether it is its last", () => {
-		// EVOLUTION_STAGES, by species id (1 = bulbasaur). Bulbasaur is the FIRST
-		// of its 3 stages: evolutionStages is a whole-family value, isFinalStage
-		// a per-species one.
-		const row = toTableRow(pokemon, species);
+describe("toPackRow: evolution stage and EV yield", () => {
+	it("takes a species' evolution stage from its whole chain, and whether it is its last from its own link", () => {
+		// Bulbasaur is the FIRST of its 3 stages: evolutionStages is a
+		// whole-family value, isFinalStage a per-species one.
+		const row = toPackRow(pokemon, species, chain.chain);
 		expect([row.evolutionStages, row.isFinalStage]).toEqual([2, false]);
 	});
 
 	it("carries a single-stat EV yield (Bulbasaur: 1 Sp. Atk)", () => {
-		expect(scopeToActiveGen(toTableRow(pokemon, species), 9).evYield).toEqual([{ stat: "specialAttack", amount: 1 }]);
+		expect(scopeToActiveGen({ ...toPackRow(pokemon, species, chain.chain), encounterLocationsAllGens: [] }, 9).evYield).toEqual([{ stat: "specialAttack", amount: 1 }]);
 	});
 
 	it("carries a three-stat EV yield in stat order (Infernape: 1 Atk, 1 Sp. Atk, 1 Speed)", () => {
 		// Infernape's real effort values, on the Bulbasaur fixture's stat list.
 		const effort: Record<string, number> = { attack: 1, "special-attack": 1, speed: 1 };
-		const infernape: StoredPokemon = {
+		const infernape: RawPokemon = {
 			...pokemon,
 			stats: pokemon.stats.map((s) => ({ ...s, effort: effort[s.stat.name] ?? 0 })),
 		};
-		expect(scopeToActiveGen(toTableRow(infernape, species), 9).evYield).toEqual([
+		expect(scopeToActiveGen({ ...toPackRow(infernape, species, chain.chain), encounterLocationsAllGens: [] }, 9).evYield).toEqual([
 			{ stat: "attack", amount: 1 },
 			{ stat: "specialAttack", amount: 1 },
 			{ stat: "speed", amount: 1 },
@@ -1579,28 +1263,26 @@ describe("evolutionReachByForm", () => {
 	});
 });
 
-describe("EVOLUTION_STAGE_OVERRIDES wiring", () => {
-	it("pins the known regional-gating cases in the committed override table", () => {
-		for (const name of ["farfetchd", "mr-mime", "qwilfish", "corsola", "linoone"]) {
-			expect(overrides).toHaveProperty([name, "isFinalStage"], true);
-		}
-		expect(overrides).toHaveProperty(["zigzagoon", "evolutionStages"], 1);
+describe("toPackRow: a row's own form's evolution stage", () => {
+	// Only Galarian Farfetch'd evolves, so its species' chain says both do.
+	const stageOf = (name: string, speciesName = "farfetchd") => {
+		const farfetchd = link("farfetchd", [], [link("sirfetchd", [{ gate: "farfetchd-galar" }])]);
+		const row = toPackRow({ ...pokemon, name }, { ...species, name: speciesName }, farfetchd);
+		return [row.evolutionStages, row.isFinalStage];
+	};
+
+	it("is its own where the chain tells the species' forms apart", () => {
+		expect(stageOf("farfetchd")).toEqual([0, true]);
+		expect(stageOf("farfetchd-galar")).toEqual([1, false]);
 	});
 
-	it("makes toTableRow read the override ahead of the species-wide table", () => {
-		// Farfetch'd is dex #83; the species-wide table says it evolves (the
-		// family includes Sirfetch'd), the override says THIS row cannot.
-		const farfetchd = { ...pokemon, id: 83, name: "farfetchd" };
-		const row = toTableRow(farfetchd, { ...species, id: 83, name: "farfetchd" });
-		expect(row.isFinalStage).toBe(true);
-		expect(row.evolutionStages).toBe(0);
+	it("is its species' for a form the chain doesn't name", () => {
+		expect(stageOf("farfetchd-gmax")).toEqual([1, false]);
+		expect(stageOf("sirfetchd-gmax", "sirfetchd")).toEqual([1, true]);
 	});
 
-	it("still reads the species-wide table for a form with no override", () => {
-		const galar = { ...pokemon, id: 10163, name: "farfetchd-galar" };
-		const row = toTableRow(galar, { ...species, id: 83, name: "farfetchd" });
-		expect(row.isFinalStage).toBe(false);
-		expect(row.evolutionStages).toBe(1);
+	it("fails for a species its chain doesn't have", () => {
+		expect(() => toPackRow(pokemon, species, link("tauros"))).toThrow("bulbasaur is not in its own evolution chain");
 	});
 });
 
@@ -1677,7 +1359,7 @@ describe("sortBySlot", () => {
 describe("live evolution chains (2026-11)", () => {
 	const raw = liveChains as unknown as Record<string, RawEvolutionChain>;
 	const chainOf = (root: string) => canonicalizeEvolutionChain(raw[root]).chain;
-	// Stub for the repository's species-varieties lookup (live 2026-11-21,
+	// Stub for the builder's species-varieties lookup (live 2026-11-21,
 	// Megas and Gigantamax left out): only species with more than one
 	// pokemon; a cosmetic form ("vivillon-polar") is in no list.
 	const speciesVarieties: Record<number, [string, number][]> = {
@@ -1835,10 +1517,4 @@ describe("live evolution chains (2026-11)", () => {
 			}
 		}
 	});
-
-	it("flags a chain cached before is_default existed, and not a current one", () => {
-		expect(evolutionChainPredatesDefaults(chain)).toBe(true);
-		expect(evolutionChainPredatesDefaults(raw.eevee)).toBe(false);
-	});
 });
-

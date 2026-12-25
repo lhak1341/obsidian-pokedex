@@ -1,8 +1,6 @@
 // The moves and abilities a hand-written Team value can name, each with its
-// English name and, for a move, any old name a past game printed. Shared by
-// the Data pack's builder (pack-builder.ts) and the older
-// generate-move-ability-names.ts, whose tables go with #106. Spec
-// #69, "Tables and generator".
+// English name and, for a move, any old name a past game printed, for the Data
+// pack's builder (pack-builder.ts). Spec #69, "Tables and generator".
 //
 // Which moves (#73, probed 2026-12-16: 884 of 938): every PokeAPI move but
 // - the 36 Z-move copies PokeAPI names `<z-move>--physical`/`--special`: no
@@ -28,9 +26,8 @@
 // SHARED_ABILITY_KEYS.
 
 import { itemKey } from "../src/data/nameKeys";
-import type { NameTable } from "../src/data/nameTable";
-import { idFromUrl } from "../src/data/normalize";
-import type { NamedApiResource } from "../src/data/types";
+import { idFromUrl } from "./normalize";
+import type { NamedApiResource } from "./pokeapi-types";
 
 export interface RawName {
 	name: string;
@@ -42,7 +39,7 @@ export interface RawAbilityName extends RawName {
 }
 
 // A record's PokeAPI name, then its English name and old names.
-export type NamedRow = [name: string, written: NameTable[string]];
+export type NamedRow = [name: string, written: [label: string, ...oldNames: string[]]];
 
 // An old name as a game printed it -> the PokeAPI name of the move it became.
 // Vise Grip needs none: it is `vice-grip`'s English name.

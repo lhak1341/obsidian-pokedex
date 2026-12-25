@@ -1,7 +1,6 @@
 // Every item a Team member can be given to hold, from PokeAPI's item records,
-// with the generation it first exists in and a short effect text. Shared by
-// the Data pack's builder (pack-builder.ts) and the older
-// generate-holdable-items.ts, whose table goes with #106.
+// with the generation it first exists in and a short effect text, for the Data
+// pack's builder (pack-builder.ts).
 //
 // Which items (#55, re-probed 2026-12-15):
 // - By PokeAPI item category, from an allow-list. PokeAPI's `holdable`
@@ -32,10 +31,10 @@
 // (Gen IX and Z-A items have no effect entries).
 
 import { GENERATIONS, HELD_ITEMS_FROM_GEN, VERSION_GROUP_RELEASE_ORDER } from "../src/data/constants";
-import type { HoldableItemTable } from "../src/data/holdableItems";
-import { englishShortEffect } from "../src/data/normalize";
-import type { NamedApiResource, RawItem } from "../src/data/types";
-import { englishName, type RawName } from "./named-records";
+import type { PackItem } from "../src/data/packParts";
+import type { RawName } from "./named-records";
+import { englishShortEffect } from "./normalize";
+import type { NamedApiResource, RawItem } from "./pokeapi-types";
 
 export interface RawItemCategory {
 	name: string;
@@ -144,8 +143,8 @@ function effectText(item: RawHeldItem): string {
 	return oneLine(newest.text);
 }
 
-export function toHoldableItem(item: RawHeldItem): HoldableItemTable[string] {
+export function toHoldableItem(item: RawHeldItem): NonNullable<PackItem["holdable"]> {
 	const generation = firstGeneration(item);
 	if (generation > GENERATIONS[GENERATIONS.length - 1].id) throw new Error(`${item.name}: Gen ${generation} is past the last generation`);
-	return [generation, englishName(item), item.category.name, effectText(item)];
+	return { generation, category: item.category.name, effect: effectText(item) };
 }

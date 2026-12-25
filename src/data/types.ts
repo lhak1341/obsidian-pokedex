@@ -2,223 +2,6 @@ import type { FontRoleSettings } from "@lhak/style/obsidian-helpers/font-roles";
 import type { LayoutByWidthClass } from "../utils/browseLayout";
 import type { CardSizeByWidthClass } from "../utils/cardView";
 
-// --- Raw PokeAPI response shapes (subset of fields we actually use) ---
-
-export interface NamedApiResource {
-	name: string;
-	url: string;
-}
-
-export interface RawPokemon {
-	id: number;
-	name: string;
-	height: number;
-	weight: number;
-	types: { slot: number; type: NamedApiResource }[];
-	abilities: { ability: NamedApiResource; is_hidden: boolean; slot: number }[];
-	stats: { base_stat: number; effort: number; stat: NamedApiResource }[];
-	// The values from before a change, one entry per generation that was the
-	// last to have them. Stats and abilities list only what changed; types the
-	// whole typing. An empty list is a pokemon that never changed. past_stats
-	// also has a generation-i entry for Gen 1's single "special" stat, which
-	// this app does not show. A null ability is a slot that was empty then.
-	past_stats: { generation: NamedApiResource; stats: RawPokemon["stats"] }[];
-	past_types: { generation: NamedApiResource; types: RawPokemon["types"] }[];
-	past_abilities: {
-		generation: NamedApiResource;
-		abilities: { ability: NamedApiResource | null; is_hidden: boolean; slot: number }[];
-	}[];
-	sprites: {
-		front_default: string | null;
-		front_shiny: string | null;
-		back_default: string | null;
-		back_shiny: string | null;
-		other?: {
-			"official-artwork"?: { front_default: string | null; front_shiny: string | null };
-			// Pokémon HOME's 512px render, for every form, Mega and Gigantamax.
-			home?: { front_default: string | null; front_shiny: string | null } | null;
-		};
-	};
-	species: NamedApiResource;
-	moves: {
-		move: NamedApiResource;
-		version_group_details: {
-			level_learned_at: number;
-			move_learn_method: NamedApiResource;
-			version_group: NamedApiResource;
-		}[];
-	}[];
-	// Items a wild-encountered individual of this species may be holding —
-	// most species have none (empty array), not every entry has this field
-	// populated. Per-game rarity % lives in version_details, surfaced via
-	// normalizeHeldItemDetails, filtered to FLAVOR_TEXT_VERSION_GROUPS and
-	// tagged per-rarity with its generation via VERSION_TO_GENERATION — the
-	// Active Gen scoping itself happens later, at display time (see
-	// utils/activeGenScope.ts), not here.
-	held_items: {
-		item: NamedApiResource;
-		version_details: { rarity: number; version: NamedApiResource }[];
-	}[];
-}
-
-// One learnable move as the cache stores it: the three fields normalizeMoves
-// reads from each of PokeAPI's version_group_details, as a tuple, already
-// filtered to MOVE_VERSION_GROUPS. PokeAPI's own shape (a NamedApiResource,
-// url included, per field, plus `order` and `enhancement_level`) made moves
-// 124 of the 145 MB that 1,025 cached pokemon took; this is 17.
-export interface StoredMove {
-	name: string;
-	details: [versionGroup: string, learnMethod: string, levelLearnedAt: number][];
-}
-
-// A /pokemon response cut to what normalize reads (toStoredPokemon in
-// normalize.ts builds it): everything but moves stays PokeAPI's shape. Every
-// normalize function that reads a pokemon takes this, not RawPokemon, which is
-// only what PokeAPI returns. `moveVersionGroups` is the set `moves` was cut to.
-export type StoredPokemon = Omit<RawPokemon, "moves"> & { moves: StoredMove[]; moveVersionGroups: string[] };
-
-export interface RawSpecies {
-	id: number;
-	name: string;
-	gender_rate: number;
-	hatch_counter: number;
-	capture_rate: number;
-	is_legendary: boolean;
-	is_mythical: boolean;
-	is_baby: boolean;
-	egg_groups: NamedApiResource[];
-	// Alternate forms of this species — most species have only the default
-	// entry (is_default: true, pokemon.name === species.name); a Mega/Gigantamax
-	// variety shows up here as an extra non-default entry with its own
-	// `pokemon` resource (e.g. "charizard-mega-x"), never its own dex number
-	// or species record (see deriveMegaForms in normalize.ts).
-	varieties: { is_default: boolean; pokemon: NamedApiResource }[];
-	flavor_text_entries: {
-		flavor_text: string;
-		language: NamedApiResource;
-		version: NamedApiResource;
-	}[];
-	evolution_chain: { url: string };
-	generation: NamedApiResource;
-}
-
-export interface RawEvolutionChainLink {
-	species: NamedApiResource;
-	evolution_details: {
-		min_level: number | null;
-		trigger: NamedApiResource | null;
-		item: NamedApiResource | null;
-		min_happiness: number | null;
-		time_of_day: string;
-		held_item: NamedApiResource | null;
-		min_beauty: number | null;
-		relative_physical_stats: number | null;
-		location: NamedApiResource | null;
-		known_move: NamedApiResource | null;
-		party_species: NamedApiResource | null;
-		gender: number | null;
-		trade_species: NamedApiResource | null;
-		needs_overworld_rain: boolean;
-		turn_upside_down: boolean;
-		// Present only on a form-divergent evolution (e.g. Meowth -> Persian has
-		// two evolution_details entries: one for the regular line, one with
-		// base_form: "meowth-alola" / evolved_form: "persian-alola" for the
-		// Alolan line, which also happens to use a different trigger —
-		// friendship instead of level). null on every entry for a species with
-		// no regional-form-specific divergence (the common case — most Alolan
-		// species share their evolution requirement with the base form, just
-		// re-recorded per version_group). See normalizeEvolutionChain's
-		// currentFormSuffix parameter for how these are selected per-row.
-		base_form: NamedApiResource | null;
-		evolved_form: NamedApiResource | null;
-		// PokeAPI renamed base_form -> required_pokemon_form and evolved_form ->
-		// evolved_pokemon_form (verified live, 2026-10: a fresh /evolution-chain
-		// response carries ONLY these two; a cache written earlier carries only
-		// the old pair). Everything in this repo reads base_form/evolved_form;
-		// canonicalizeEvolutionChain (normalize.ts) copies the new names onto the
-		// old ones at the repository seam so no reader has to know about either.
-		required_pokemon_form?: NamedApiResource | null;
-		evolved_pokemon_form?: NamedApiResource | null;
-		// Gen 8+: the region an evolution must occur in, when that's the only
-		// thing distinguishing two otherwise-identical entries (e.g. Mime Jr. ->
-		// Mr. Mime vs. -> Galarian Mr. Mime, both requiring the known move
-		// Mimic — neither parent nor child has its own base_form/evolved_form
-		// variety here, since Mime Jr. itself has no Galarian variety; only this
-		// field says which). Distinct from base_form: base_form names a
-		// PokeAPI *variety* the parent must already be, region names a place
-		// the evolution happens regardless of the parent's variety.
-		region: NamedApiResource | null;
-		// Gen 8+: Runerigus's take-damage trigger — must take at least this
-		// much damage in a single hit without fainting (Galarian Yamask #562).
-		min_damage_taken: number | null;
-		// Hisuian forms (tagged generation-viii, legends-arceus): Hisuian
-		// Qwilfish -> Overqwil requires using a specific move a number of times
-		// (Barb Barrage x20 as a Strong Style move) rather than any
-		// level/item/happiness condition already modeled — verified live
-		// against /evolution-chain/106.
-		used_move: NamedApiResource | null;
-		min_move_count: number | null;
-		// Gen 9: Pawmot/Rabsca/Brambleghast all require walking 1000 steps
-		// (level-up trigger, no other condition) — verified live against
-		// /evolution-chain responses for each.
-		min_steps: number | null;
-		// Gen 9: Palafin (Finizen -> Palafin) requires being in a multiplayer
-		// battle, layered alongside its own min_level 38 the same way
-		// needs_overworld_rain layers onto Sliggoo's min_level.
-		needs_multiplayer: boolean;
-		// Since mid-2026 PokeAPI records an evolution once per game that
-		// changed it (Leafeon: a Moss Rock location in seven games, a Leaf
-		// Stone from Sword/Shield on), tagged with the game that introduced it,
-		// and marks the method current games use is_default (PokeAPI #1558).
-		// Optional: fixtures and caches from before that lack both.
-		// normalize.ts prefers the is_default entry among those describing one
-		// outcome.
-		is_default?: boolean;
-		version_group?: NamedApiResource | null;
-		// Sylveon: a move of this type known (with friendship, or affection in
-		// Gen 6-7). Pancham: a Pokemon of this type in the party.
-		known_move_type?: NamedApiResource | null;
-		min_affection?: number | null;
-		party_type?: NamedApiResource | null;
-		// Toxtricity: the natures that give this outcome (Amped or Low Key).
-		allowed_natures?: NamedApiResource[];
-		// A hidden-value roll, as an expression over the pokemon's personality
-		// or encryption constant: Wurmple's Silcoon/Cascoon split (50%),
-		// Tandemaus/Dunsparce's rare form (1%), Alcremie's spins (no chance).
-		// Only `percentage_chance` is read.
-		condition_expression?: { expression: string; percentage_chance: number | null } | null;
-	}[];
-	evolves_to: RawEvolutionChainLink[];
-}
-
-// A /pokemon-form/{name} response, only the part read: a form's own Pokédex
-// text, which PokeAPI has for Gen 7 forms (Alolan Rattata: Sun/Moon, USUM,
-// Let's Go) and none of the later regional ones yet (2026-11).
-export interface RawPokemonForm {
-	flavor_text_entries: RawSpecies["flavor_text_entries"];
-}
-
-export interface RawEvolutionChain {
-	id: number;
-	chain: RawEvolutionChainLink;
-}
-
-export interface RawAbility {
-	name: string;
-	effect_entries: { effect: string; short_effect: string; language: NamedApiResource }[];
-}
-
-// Same effect_entries.short_effect shape as RawAbility (verified live against
-// /item/{name}) — kept as its own type rather than reusing RawAbility since
-// the two are semantically distinct raw responses that happen to share a
-// field shape today.
-export interface RawItem {
-	name: string;
-	effect_entries: { effect: string; short_effect: string; language: NamedApiResource }[];
-}
-
-// --- Normalized shapes used by the UI layer ---
-
 export interface StatBlock {
 	hp: number;
 	attack: number;
@@ -268,8 +51,8 @@ export interface EvolutionNode {
 	// represents — the species' default-variety id for a regular node, or a
 	// variety's own id (e.g. 10104 for ninetales-alola) when the chain was
 	// normalized for a regional-form-aware traversal (see
-	// normalizeEvolutionChain's currentFormSuffix parameter). In the Data pack
-	// it is always the form's own: the builder has run
+	// normalizeEvolutionChain's context, scripts/normalize.ts). In the Data
+	// pack it is always the form's own: the builder has run
 	// resolveEvolutionVarietyIds over the chain.
 	id: number;
 	// Only on a chain straight out of normalizeEvolutionChain: the variety
@@ -278,8 +61,8 @@ export interface EvolutionNode {
 	varietyName?: string;
 	// Same split as PokedexTableRow: the National Dex number ("No. 038"),
 	// identical for every variety of a species — id above is what's actually
-	// fetched/clicked/keyed-by, dexNumber is what's displayed. See
-	// buildEvolutionNode in normalize.ts.
+	// clicked/keyed-by, dexNumber is what's displayed. See
+	// buildEvolutionNode in scripts/normalize.ts.
 	dexNumber: number;
 	name: string;
 	// Human label for a regional-form node ("Alolan"), or, once
@@ -310,7 +93,8 @@ export interface EvolutionNode {
 	needsOverworldRain: boolean;
 	turnUpsideDown: boolean;
 	// Gen 8+ independent suffixes, same layering treatment as the two above —
-	// see RawEvolutionChainLink.evolution_details for what each means.
+	// see RawEvolutionChainLink.evolution_details (scripts/pokeapi-types.ts)
+	// for what each means.
 	region: string | null;
 	minDamageTaken: number | null;
 	// Hisuian Qwilfish -> Overqwil's use-move condition — see
@@ -343,30 +127,6 @@ export interface MoveEntry {
 // CONTEXT.md "Move category".
 export type MoveCategory = "physical" | "special" | "status";
 
-export interface RawMove {
-	name: string;
-	power: number | null;
-	accuracy: number | null;
-	pp: number;
-	type: NamedApiResource;
-	// The move's current category; PokeAPI keeps no history of it (see
-	// CATEGORY_EXCEPTIONS).
-	damage_class: NamedApiResource & { name: MoveCategory };
-	// One entry per game a change took effect in (version_group), holding the
-	// values from before it. A field that game did not change is null.
-	past_values: {
-		type: NamedApiResource | null;
-		power: number | null;
-		accuracy: number | null;
-		pp: number | null;
-		version_group: NamedApiResource;
-	}[];
-	// Unlike species' flavor_text_entries (keyed by `version`, one entry per
-	// game), a move's is keyed by `version_group` (one entry per paired
-	// games, e.g. "firered-leafgreen" covers both) — see normalizeMoveDetail.
-	flavor_text_entries: { flavor_text: string; language: NamedApiResource; version_group: NamedApiResource }[];
-}
-
 // A move's values from before the game named by versionGroup changed them
 // (RawMove.past_values). null reads as "no older value known": the game left the
 // field alone, or it had no power or accuracy before (PokeAPI's 0, as in a
@@ -390,9 +150,9 @@ export interface MoveDetail {
 	accuracy: number | null;
 	pp: number;
 	pastValues: MovePastValues[];
-	// FRLG-specific description (see MOVE_DESCRIPTION_VERSION_GROUP) shown as
-	// a hover tooltip on the move name — null when this move has no English
-	// FRLG flavor text entry at all (rare; PokeAPI gap, not a fetch failure).
+	// The hover tooltip on the move name: the English text of the first game in
+	// MOVE_DESCRIPTION_VERSION_GROUPS that has one, null when none does (rare;
+	// a PokeAPI gap).
 	description: string | null;
 }
 
@@ -408,15 +168,13 @@ export interface EvYieldEntry {
 	amount: number;
 }
 
-// Lightweight row shown in the browse table; cheap to keep ~400 of in memory.
-// Carries ability names (not their descriptions) so the table's ability
-// filter doesn't require a separate fetch per Pokemon. Also carries a few
-// species-level fields (catchRate, hatchCounter) so those can be shown as
-// optional table columns without a per-row detail fetch.
 export type PokemonRarity = "normal" | "legendary" | "mythical";
 
+// One row of the browse table: what the table, search and filters read, whole
+// from the Data pack's rows part. Abilities are names only; their descriptions
+// are in a part of their own.
 export interface PokedexTableRow {
-	// PokeAPI's own numeric pokemon id — the fetch/cache key and the sort
+	// PokeAPI's own numeric pokemon id — the images' key and the sort
 	// tiebreaker within a shared dexNumber, NOT what's shown as "No. XXX" or
 	// what row-visibility/search-by-number/range filtering key off (see
 	// dexNumber below). A regional-form row's id is its own variety pseudo-id
@@ -457,23 +215,23 @@ export interface PokedexTableRow {
 	// `abilities` exists only on an Active Gen row.
 	abilitiesAllGens: DatedAbilities;
 	// Deduped move names learned via level-up (across MOVE_VERSION_GROUPS) —
-	// powers the Quirks filter's Thief/Trick/Covet toggles without a
-	// per-Pokemon detail fetch, since the underlying move data is already
-	// part of the same RawPokemon response abilities/stats come from.
+	// powers the Quirks filter's Thief/Trick/Covet toggles without reading a
+	// learnset per Pokemon.
 	levelUpMoveNames: string[];
-	// Wild-encounter held items (see RawPokemon.held_items) — empty for most
+	// Wild-encounter held items (see normalizeHeldItemDetails,
+	// scripts/normalize.ts) — empty for most
 	// species, which is a real fact (nothing to hold), not missing data. Kept
 	// unfiltered by Active Gen here (every supported game's rarity, tagged
 	// with its generation) — the raw form both PokedexTableRow and
 	// PokedexEntry (via inheritance, not redeclared there) need, since the
 	// UI-layer Active Gen scoping happens at display time via
-	// utils/activeGenScope.ts's scopeToActiveGen, not at normalize time.
+	// utils/activeGenScope.ts's scopeToActiveGen, not when the pack is built.
 	// Each distinct (rarity %, generation) pair is its own entry — almost
 	// always one per item (a drop % rarely differs across a generation's own
-	// games), a list for the rare case it does; see normalizeHeldItemDetails.
+	// games), a list for the rare case it does.
 	heldItemsAllGens: { name: string; rarities: { value: number; generationId: number }[] }[];
 	// Wild-encounter location areas, from the Data pack's encounters part
-	// (scripts/packed-encounters.ts), put in by the repository.
+	// (scripts/capture-places.ts), put in by the repository (capturePlacesOf).
 	// `region` is PokeAPI's own Location.region field (null only for the
 	// handful of PokeAPI locations that carry no region at all), NOT guessed
 	// from the location name's own "kanto-"/"hoenn-" prefix — PokeAPI only
@@ -481,8 +239,8 @@ export interface PokedexTableRow {
 	// unambiguous Hoenn place like "mirage-tower-area" has no prefix at all
 	// and would silently fall out of a prefix-guessing grouping. Empty for a
 	// Pokemon never found in the wild (starter, evolve-only, legendary/
-	// mythical, gift) AND for any regional-form row (v1 scope gap, documented
-	// in scripts/generate-encounters.ts). Kept unfiltered by Active Gen here, same
+	// mythical, gift) AND for any regional-form row (the builder reads base
+	// Pokémon's only). Kept unfiltered by Active Gen here, same
 	// reasoning/shape as heldItemsAllGens above — scoped by
 	// utils/activeGenScope.ts's scopeToActiveGen at display time.
 	// `method` is non-null when this "location" isn't a wild encounter at all
@@ -504,31 +262,24 @@ export interface PokedexTableRow {
 	catchRate: number;
 	hatchCounter: number;
 	rarity: PokemonRarity;
-	// Traits filter fields — cheap booleans derived from data already fetched
-	// at table-load time (species/pokemon), no extra fetch. Fossil and held-
+	// Traits filter fields — booleans the pack's builder derives. Fossil and held-
 	// item aren't duplicated here: fossil checks FOSSIL_IDS.has(dexNumber)
 	// directly (curated list, same as before), held-item checks the Active Gen
 	// row's `heldItems` — see QUIRKS/TRAITS in utils/quirksAndTraits.ts.
 	isBaby: boolean;
 	canMegaEvolve: boolean;
 	canGigantamax: boolean;
-	// Total evolution stages in this species' WHOLE family (same value for
-	// every member, including every regional-form sibling) — see TRAITS' (utils/quirksAndTraits.ts)
-	// no-evolution/one-evolution/two-plus-evolutions options,
-	// normalize.ts's evolutionFamilyDepth. 0 for a species with no evolution
-	// at all (Tauros) or when the family's evolution-chain fetch failed
-	// (non-fatal fallback, same as elsewhere in this repo).
+	// Total evolution stages in the WHOLE family, not those left, counting only
+	// the routes this row's own form can take (CONTEXT.md "Evolution stage"):
+	// Galarian Farfetch'd has 1, plain Farfetch'd 0. 0 for no evolution at all
+	// (Tauros). TRAITS' no-evolution/one-evolution/two-plus-evolutions options.
 	evolutionStages: number;
-	// Per-species (not whole-family, unlike evolutionStages above) — true iff
-	// nothing evolves FROM this species. See IS_FINAL_EVOLUTION_STAGE in
-	// constants.ts and TRAITS' "Last Stage" option (utils/quirksAndTraits.ts). false (not true) when the
-	// family's evolution-chain fetch failed, same non-fatal-fallback shape as
-	// evolutionStages' 0 — a failed fetch should never silently include a row
-	// in a filter result.
+	// The row's own (not whole-family, unlike evolutionStages above): true iff
+	// nothing evolves FROM it, for every member of a single-stage family (Tauros)
+	// and only the last of a deeper one (Charizard). TRAITS' "Last Stage" option.
 	isFinalStage: boolean;
 	// The id of this species' PokeAPI evolution chain (the number at the end of
-	// species.evolution_chain.url), read from the species response the row is
-	// built from, so no extra fetch. Every member of one evolution line shares
+	// species.evolution_chain.url). Every member of one evolution line shares
 	// it, regional forms included (Alolan Raichu has Pikachu's): Family search
 	// (CONTEXT.md) groups rows by it. Species-wide, so a form whose own line
 	// differs still carries its species' chain (plain Farfetch'd shares
@@ -581,19 +332,6 @@ export interface MegaForm extends MegaFormSummary {
 	statsAllGens: DatedStats;
 }
 
-// One regional form a species has (CONTEXT.md "Regional form"), as
-// deriveRegionalForms reads it from the species' varieties: `id` is its
-// numeric PokeAPI id, its row's too, `key` the
-// variety name (its pokemon-form text), `baseId` its base Pokémon's dex id,
-// and `generationId` its OWN generation (REGIONAL_FORMS), which can differ
-// from its base's dex range (Alolan Rattata: base 19, generation 7).
-export interface RegionalForm {
-	key: string;
-	id: number;
-	baseId: number;
-	generationId: number;
-}
-
 // Same shape as MegaFormSummary — key is the raw PokeAPI variety name (e.g.
 // "toxtricity-amped-gmax"), label is always "Gigantamax" (no split-form
 // case like Mega X/Y exists for Gigantamax).
@@ -638,7 +376,7 @@ export interface ViewSettings extends FontRoleSettings {
 	// useTypeIcons says.
 	useCategoryIcons: boolean;
 	// Which generation's data to show, independent of enabledGenerations (which
-	// only controls which dex rows are fetched/visible at all). What shows when
+	// only controls which rows are visible at all). What shows when
 	// that generation has nothing of its own depends on the data: CONTEXT.md
 	// "Active Gen scoping" (the Active Gen row's fields) and "Generation
 	// fallback" (move and flavor tabs).

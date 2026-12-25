@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { describeEvolutionRequirement } from "../../data/normalize";
+	import { describeEvolutionRequirement } from "../../utils/evolutionRequirement";
 	import type { EvolutionNode } from "../../data/types";
 	import type { ActiveGenChainMember } from "../../utils/activeGenScope";
 	import { canPairBranches } from "../../utils/evolutionLayout";

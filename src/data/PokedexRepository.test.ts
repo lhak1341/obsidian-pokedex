@@ -50,14 +50,12 @@ describe("table rows", () => {
 	it("are the pack's, in its order, with no request and nothing stored", () => {
 		const client = new FakePokeApiClient();
 		const cache = new MemoryCacheStore();
-		const requests = Object.values(client).filter((value) => vi.isMockFunction(value));
-		const writes = [vi.spyOn(cache, "writeJson"), vi.spyOn(cache, "writeBinary")];
+		const write = vi.spyOn(cache, "writeBinary");
 
 		const rows = new PokedexRepository(client, cache, pack()).getTableRows();
 
 		expect(rows.map((r) => [r.id, r.dexNumber, r.formLabel, r.generationId])).toEqual([[19, 19, null, 1], [10091, 19, "Alolan", 7], [124, 124, null, 1]]);
-		expect(requests.length).toBeGreaterThan(5);
-		for (const call of [...requests, ...writes]) expect(call).not.toHaveBeenCalled();
+		for (const call of [client.fetchImageBinary, write]) expect(call).not.toHaveBeenCalled();
 	});
 
 	it("carry their own capture places, by generation and region", () => {
@@ -126,8 +124,7 @@ describe("detail entries", () => {
 
 	it("are whole at once, with no request and nothing stored", () => {
 		const { cache, client, repository } = makeRepository(undefined, pack());
-		const requests = Object.values(client).filter((value) => vi.isMockFunction(value));
-		const writes = [vi.spyOn(cache, "writeJson"), vi.spyOn(cache, "writeBinary")];
+		const write = vi.spyOn(cache, "writeBinary");
 
 		const entry = repository.getEntry(19);
 
@@ -136,8 +133,7 @@ describe("detail entries", () => {
 			flavorTexts: { firered: "Kanto text." }, megaForms: [], gigantamaxForms: [],
 		});
 		expect(entry?.encounterLocationsAllGens.map((place) => place.name)).toEqual(["kanto-route-1-area"]);
-		expect(requests.length).toBeGreaterThan(5);
-		for (const call of [...requests, ...writes]) expect(call).not.toHaveBeenCalled();
+		for (const call of [client.fetchImageBinary, write]) expect(call).not.toHaveBeenCalled();
 	});
 
 	it("carry the learnset of every game, a move with no level at 0", () => {
@@ -483,7 +479,6 @@ describe("sprites by id", () => {
 		const url = await repository.getSprite(10091);
 
 		expect(client.fetchImageBinary).toHaveBeenCalledWith("https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/10091.png");
-		expect(client.fetchPokemon).not.toHaveBeenCalled();
 		expect(await cache.exists("images/10091-sprite.png")).toBe(true);
 		expect(repository.imagePathOf(url)).toBe("images/10091-sprite.png");
 	});

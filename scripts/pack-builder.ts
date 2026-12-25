@@ -4,32 +4,10 @@
 // held-items.ts and type-chart.ts.
 
 import { itemImagePath } from "../src/data/cachePaths";
+import { collectChainIds } from "../src/data/chainIds";
 import { GENERATIONS } from "../src/data/constants";
-import { ALL_IMAGE_SUFFIXES, imageRequests, type ImageSources, imageUrl, itemImageUrl } from "../src/data/imageSet";
+import { imageUrl, itemImageUrl } from "../src/data/imageSet";
 import { SHARED_ABILITY_KEYS } from "../src/data/nameKeys";
-import {
-	canonicalizeEvolutionChain,
-	collectChainIds,
-	deriveGigantamaxForms,
-	deriveMegaForms,
-	deriveRegionalForms,
-	englishShortEffect,
-	evolutionFamilyDepth,
-	evolutionReachByForm,
-	extractFlavorTexts,
-	idFromUrl,
-	normalizeDatedAbilities,
-	normalizeDatedStats,
-	normalizeDatedTypes,
-	normalizeEvolutionChainForViewed,
-	normalizeMoveDetail,
-	normalizeMoves,
-	resolveEvolutionVarietyIds,
-	resolveRegionalFormSuffix,
-	toStoredPokemon,
-	toTableRow,
-	withFormFlavorTexts,
-} from "../src/data/normalize";
 import type {
 	CapturePlace,
 	ImageExceptions,
@@ -45,9 +23,32 @@ import type {
 	PackPlace,
 	PackRow,
 } from "../src/data/packParts";
+import type { EvolutionNode, MoveEntry } from "../src/data/types";
+import { capturePlaces, regionsByArea, type RawEncounter, type RawLocation } from "./capture-places";
+import { HAND_KEPT_ITEMS, keptItems, oneItemPerName, type RawHeldItem, type RawItemCategory, toHoldableItem } from "./held-items";
+import { ALL_IMAGE_SUFFIXES, imageRequests, type ImageSources } from "./image-sources";
+import { byName, englishName, gameMoves, moveRows, type RawAbilityName, type RawName, sharedKeys } from "./named-records";
+import {
+	canonicalizeEvolutionChain,
+	deriveGigantamaxForms,
+	deriveMegaForms,
+	deriveRegionalForms,
+	englishShortEffect,
+	extractFlavorTexts,
+	idFromUrl,
+	normalizeDatedAbilities,
+	normalizeDatedStats,
+	normalizeDatedTypes,
+	normalizeEvolutionChainForViewed,
+	normalizeMoveDetail,
+	normalizeMoves,
+	resolveEvolutionVarietyIds,
+	resolveRegionalFormSuffix,
+	toPackRow,
+	withFormFlavorTexts,
+} from "./normalize";
+import { type CurrentPack, type PackContents, type PartSummary, summarizePack } from "./pack-summary";
 import type {
-	EvolutionNode,
-	MoveEntry,
 	NamedApiResource,
 	RawAbility,
 	RawEvolutionChain,
@@ -56,12 +57,7 @@ import type {
 	RawPokemon,
 	RawPokemonForm,
 	RawSpecies,
-	StoredPokemon,
-} from "../src/data/types";
-import { capturePlaces, regionsByArea, type RawEncounter, type RawLocation } from "./capture-places";
-import { HAND_KEPT_ITEMS, keptItems, oneItemPerName, type RawHeldItem, type RawItemCategory, toHoldableItem } from "./held-items";
-import { byName, englishName, gameMoves, moveRows, type RawAbilityName, type RawName, sharedKeys } from "./named-records";
-import { type CurrentPack, type PackContents, type PartSummary, summarizePack } from "./pack-summary";
+} from "./pokeapi-types";
 import { battleTypes, type RawType, typeChartEras } from "./type-chart";
 
 // A PokeAPI record by its path below /api/v2/ ("pokemon/1/encounters"), or
@@ -82,7 +78,7 @@ type RawPackItem = RawHeldItem & { sprites: { default: string | null } };
 // One detail screen's records: a browse row's (a species' default Pokémon or a
 // regional form), or those of a Chain member without one.
 interface Entry {
-	pokemon: StoredPokemon & Pick<FormPokemon, "forms">;
+	pokemon: FormPokemon;
 	species: RawSpecies;
 	chain: RawEvolutionChainLink;
 }
@@ -132,8 +128,7 @@ export async function buildPack(
 	for (const id of dexIds.sort((a, b) => a - b)) {
 		const species = need<RawSpecies>(`pokemon-species/${id}`);
 		const base = need<FormPokemon>(`pokemon/${id}`);
-		// Base Pokémon only, as the table it replaces: a regional form's row has
-		// no capture places.
+		// Base Pokémon only: a regional form's row has no capture places.
 		const places = need<RawEncounter[]>(`pokemon/${id}/encounters`);
 		if (base && places) encounters.push(...groupPlaces(base.name, capturePlaces(places, regions)));
 		if (!species) continue;
@@ -143,7 +138,7 @@ export async function buildPack(
 		for (const raw of [base, ...formIds.map((form) => need<FormPokemon>(`pokemon/${form}`))]) {
 			if (!raw || !chain) continue;
 			checkImages(raw.id, raw.id, raw.sprites);
-			entries.push({ pokemon: { ...toStoredPokemon(raw), forms: raw.forms }, species, chain });
+			entries.push({ pokemon: raw, species, chain });
 		}
 	}
 
@@ -160,14 +155,14 @@ export async function buildPack(
 			return [];
 		}
 		checkImages(id, id, raw.sprites);
-		return [{ pokemon: { ...toStoredPokemon(raw), forms: raw.forms }, species, chain }];
+		return [{ pokemon: raw, species, chain }];
 	});
 	const screens = [...entries, ...rowless];
 
-	const rows = entries.map(toPackRow);
+	const rows = entries.map(rowOf);
 	// Labelled as their evolution cards are, so a card and its screen agree.
 	const cardLabels = new Map(chainsShown.flatMap(formLabels));
-	const rowlessForms = rowless.map((entry): PackRow => ({ ...toPackRow(entry), formLabel: cardLabels.get(entry.pokemon.id) ?? null }));
+	const rowlessForms = rowless.map((entry): PackRow => ({ ...rowOf(entry), formLabel: cardLabels.get(entry.pokemon.id) ?? null }));
 	const learnsets = screens.flatMap(({ pokemon }) => groupMoves(pokemon.name, normalizeMoves(pokemon.moves)));
 
 	const flavorTexts = screens.map(({ pokemon, species }): PackParts["flavorTexts"][number] => {
@@ -262,35 +257,7 @@ function noLongerHoldable(before: readonly PackItem[] = [], after: readonly Pack
 	return before.filter((i) => i.holdable && wildOnly.has(i.name)).map((i) => `items: ${i.name}, as one a Team member can hold`);
 }
 
-// The evolution values come from the chain itself: toTableRow reads them, and
-// the capture places, from the tables the plugin still ships.
-function toPackRow({ pokemon, species, chain }: Entry): PackRow {
-	const { encounterLocationsAllGens: _fromTable, ...row } = toTableRow(pokemon, species);
-	return { ...row, ...evolutionStage(chain, species.name, pokemon.name) };
-}
-
-// CONTEXT.md "Evolution stage": the row's own form where the chain tells its
-// forms apart, else the species'.
-function evolutionStage(
-	chain: RawEvolutionChainLink,
-	speciesName: string,
-	pokemonName: string,
-): Pick<PackRow, "evolutionStages" | "isFinalStage"> {
-	const own = evolutionReachByForm(chain).find((reach) => reach.varietyName === pokemonName);
-	if (own) return { evolutionStages: own.evolutionStages, isFinalStage: own.isFinalStage };
-	const link = findSpecies(chain, speciesName);
-	if (!link) throw new Error(`${speciesName} is not in its own evolution chain`);
-	return { evolutionStages: evolutionFamilyDepth(chain), isFinalStage: link.evolves_to.length === 0 };
-}
-
-function findSpecies(link: RawEvolutionChainLink, name: string): RawEvolutionChainLink | undefined {
-	if (link.species.name === name) return link;
-	for (const child of link.evolves_to) {
-		const found = findSpecies(child, name);
-		if (found) return found;
-	}
-	return undefined;
-}
+const rowOf = ({ pokemon, species, chain }: Entry): PackRow => toPackRow(pokemon, species, chain);
 
 function toPackPlace({ name, method, tradeFor }: CapturePlace): PackPlace {
 	if (method === null) return name;
@@ -366,9 +333,7 @@ function toPackAbility(record: RawAbility & RawAbilityName): PackAbility {
 
 function toPackItem(record: RawPackItem, isHoldable: boolean): PackItem {
 	const item = { name: record.name, label: englishName(record), description: englishShortEffect(record) };
-	if (!isHoldable) return item;
-	const [generation, , category, effect] = toHoldableItem(record);
-	return { ...item, holdable: { generation, category, effect } };
+	return isHoldable ? { ...item, holdable: toHoldableItem(record) } : item;
 }
 
 export function serializePart(records: readonly unknown[]): string {

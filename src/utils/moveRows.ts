@@ -15,8 +15,8 @@ export type MoveRow =
 // move learned past each level in `evolvesAtLevels`, so the table reads as
 // "these moves came before the evolution, these after" without a second
 // pass over the rendered rows. Only meaningful on the Level-Up tab — the
-// only one ordered by level (see normalizeMoves, which sorts level-up moves
-// ascending by levelLearnedAt before anything else) — so `isLevelUpTab`
+// only one ordered by level (the Data pack holds level-up moves ascending by
+// levelLearnedAt) — so `isLevelUpTab`
 // short-circuits to a plain pass-through otherwise. A level past every
 // move's levelLearnedAt still gets its own trailing divider, appended after
 // the main pass. `shownOf` gives each move row its values.

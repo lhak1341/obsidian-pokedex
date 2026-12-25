@@ -1,5 +1,7 @@
 # No cached table rows; the pokemon record is compacted instead
 
+> **Superseded by [ADR-0031](0031-pokemon-data-ships-as-a-prebuilt-pack.md)** (#106): the decision is reversed. The Data pack holds finished rows, and its stale-pack check answers this ADR's objection: a changed rule or table fails a test until the pack is rebuilt.
+
 A store-served table load read 145 MB of `pokemon/N.json` over 1,025 pokemon (554–838 ms of IndexedDB reads, probed) and held all of it in `pokemonMemCache` for the session, to build rows of about 1.5 KB each. Moves were 124 MB of it. An architecture review (2026-11-20, performance, candidate 3) proposed caching each finished `PokedexTableRow` (`rows/N.json`) behind a row-shape version, so the table load would never read the full record.
 
 **Decision:** no row cache. The cache keeps the PokeAPI record, compacted by projection (`toStoredPokemon` in `normalize.ts`, the `StoredPokemon` type): moves filtered to `MOVE_VERSION_GROUPS` and cut to `[versionGroup, learnMethod, levelLearnedAt]` per detail. Probed size: moves 124 → 17 MB, the whole record 145 → ~38 MB. Every other field stays PokeAPI's.

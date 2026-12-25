@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
-import liveChains from "../data/__fixtures__/evolution-chains-2026-11.json";
+import liveChains from "../../scripts/__fixtures__/evolution-chains-2026-11.json";
 import { makeRegionalFormRow, makeRow } from "../data/__fixtures__/rows";
 import {
 	canonicalizeEvolutionChain,
 	normalizeEvolutionChainForViewed,
 	resolveEvolutionVarietyIds,
 	type SpeciesVariety,
-} from "../data/normalize";
-import type { PokedexTableRow, RawEvolutionChain, RawEvolutionChainLink } from "../data/types";
+} from "../../scripts/normalize";
+import type { RawEvolutionChain, RawEvolutionChainLink } from "../../scripts/pokeapi-types";
+import type { PokedexTableRow } from "../data/types";
 import { FakePokeApiClient, MemoryCacheStore } from "../data/__fixtures__/fakes";
 import { bundledPack } from "../data/bundledPack";
 import { PokedexRepository } from "../data/PokedexRepository";

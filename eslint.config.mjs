@@ -181,7 +181,7 @@ export default defineConfig([
 		rules: { "eslint-comments/no-restricted-disable": ["error", "*"] },
 	},
 	{
-		// Build-time generators and release checks, run by bun on a dev machine:
+		// The Data pack's builder and release checks, run by bun on a dev machine:
 		// typed linting applies, the plugin-runtime rules do not (console
 		// output, Node built-ins and fetch are what these scripts are for), and
 		// TypeScript already resolves their globals.

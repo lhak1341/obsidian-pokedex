@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapWithConcurrency } from "./concurrency";
+import { mapWithConcurrency } from "./map-with-concurrency";
 
 describe("mapWithConcurrency", () => {
 	it("never has more than `limit` tasks in flight", async () => {
@@ -8,7 +8,7 @@ describe("mapWithConcurrency", () => {
 		await mapWithConcurrency([1, 2, 3, 4, 5, 6], 2, async (item) => {
 			active++;
 			maxActive = Math.max(maxActive, active);
-			await new Promise((resolve) => setTimeout(resolve, 5));
+			await Promise.resolve();
 			active--;
 			return item * 2;
 		});

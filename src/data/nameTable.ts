@@ -4,10 +4,6 @@ import { itemKey } from "./nameKeys";
 // The lookup the Data pack's move and ability names share (moveNames.ts,
 // abilityNames.ts).
 
-// The rows scripts/named-records.ts lists for the pack's builder: PokeAPI name
-// -> [its English name, then any old names a past game printed].
-export type NameTable = Record<string, [label: string, ...oldNames: string[]]>;
-
 // A name as the PokeAPI slug it is written as: lower-cased, punctuation but
 // hyphens dropped, spaces as hyphens ("King's Shield" is kings-shield). How
 // a Team note reads a written move, ability or item (teamNote.ts), so a

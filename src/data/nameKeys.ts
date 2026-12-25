@@ -8,9 +8,9 @@ export const itemKey = (text: string): string => text.toLowerCase().replace(/[^a
 
 // The one key two abilities may share (#69): As One is one English name for
 // two abilities, one per rider. The shared key matches neither, so a bare "As
-// One" is never guessed at; each slug still matches its own. The generator and
-// the pack builder refuse any other shared key, and this one once it stops
-// being shared.
+// One" is never guessed at; each slug still matches its own. The
+// pack's builder refuses any other shared key, and this one once it stops being
+// shared.
 export const SHARED_ABILITY_KEYS: Readonly<Record<string, readonly string[]>> = {
 	asone: ["as-one-glastrier", "as-one-spectrier"],
 };

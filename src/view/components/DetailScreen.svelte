@@ -2,7 +2,7 @@
 	import { getContext, onDestroy, onMount, untrack } from "svelte";
 	import { TYPE_COLORS } from "../../data/constants";
 	import { getAdjacentDexEntries } from "../../utils/dexNav";
-	import { nextEvolutionLevels } from "../../data/normalize";
+	import { nextEvolutionLevels } from "../../utils/evolutionRequirement";
 	import type { LargeImages, PokedexRepository } from "../../data/PokedexRepository";
 	import type { PokedexTableRow, PortraitImageSource, ViewSettings } from "../../data/types";
 	import AbilitiesPanel from "./AbilitiesPanel.svelte";

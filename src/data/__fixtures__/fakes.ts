@@ -5,27 +5,6 @@ import type { NamedPart, PackRecords } from "../DataPack";
 import type { ObjectUrls } from "../ImageMemory";
 import { type ImageExceptions, PACK_PARTS, type PackParts } from "../packParts";
 import { PokeApiClient } from "../PokeApiClient";
-import type { RawAbility, RawEvolutionChain, RawItem, RawMove, RawPokemon, RawPokemonForm, RawSpecies } from "../types";
-import frozenBulbasaur from "./bulbasaur.json";
-
-// The bulbasaur fixture in the shape PokeAPI serves now. The frozen response
-// predates the past_* lists. Values as served 2026-12.
-export const bulbasaur: RawPokemon = {
-	...(frozenBulbasaur as unknown as Omit<RawPokemon, "past_stats" | "past_types" | "past_abilities">),
-	past_stats: [
-		{
-			generation: { name: "generation-i", url: "https://pokeapi.co/api/v2/generation/1/" },
-			stats: [{ base_stat: 65, effort: 0, stat: { name: "special", url: "https://pokeapi.co/api/v2/stat/9/" } }],
-		},
-	],
-	past_types: [],
-	past_abilities: [
-		{
-			generation: { name: "generation-iv", url: "https://pokeapi.co/api/v2/generation/4/" },
-			abilities: [{ ability: null, is_hidden: true, slot: 3 }],
-		},
-	],
-};
 
 // A Data pack of the records a test states, every other part empty. Its rows are
 // makePackRow's (rows.ts).
@@ -73,22 +52,10 @@ export function createFakeDataAdapter(): DataAdapter {
 // The test CacheStore: repository and load-state tests run against this,
 // since the production IndexedDbCacheStore has no IndexedDB under vitest.
 export class MemoryCacheStore implements CacheStore {
-	private entries = new Map<string, string | ArrayBuffer>();
-
-	async readJson<T>(key: string): Promise<T | null> {
-		const content = this.entries.get(key);
-		return typeof content === "string" ? (JSON.parse(content) as T) : null;
-	}
-
-	// Stored serialized (IndexedDB structured-clones), so a caller mutating
-	// what it wrote or read can never alias the stored entry.
-	async writeJson(key: string, data: unknown): Promise<void> {
-		this.entries.set(key, JSON.stringify(data));
-	}
+	private entries = new Map<string, ArrayBuffer>();
 
 	async readBinary(key: string): Promise<ArrayBuffer | null> {
-		const content = this.entries.get(key);
-		return content instanceof ArrayBuffer ? content : null;
+		return this.entries.get(key) ?? null;
 	}
 
 	async writeBinary(key: string, buffer: ArrayBuffer): Promise<void> {
@@ -117,17 +84,7 @@ export class MemoryCacheStore implements CacheStore {
 
 // Subclasses PokeApiClient (rather than a standalone object) so it satisfies
 // PokedexRepository's constructor type without any interface change there.
-// Images only: every other fetch fails, since Pokémon data comes from the Data
-// pack, and is a mock so a test can check nothing asked.
 export class FakePokeApiClient extends PokeApiClient {
-	fetchPokemon = notServed<RawPokemon>();
-	fetchSpecies = notServed<RawSpecies>();
-	fetchPokemonForm = notServed<RawPokemonForm>();
-	fetchEvolutionChain = notServed<RawEvolutionChain>();
-	fetchAbility = notServed<RawAbility>();
-	fetchItem = notServed<RawItem>();
-	fetchMove = notServed<RawMove>();
-
 	failImage = false;
 	// Bytes per fetched image; the image-memory budget tests raise it.
 	imageSize = 4;
@@ -136,10 +93,6 @@ export class FakePokeApiClient extends PokeApiClient {
 		if (this.failImage) throw new Error("fake failure fetching image");
 		return new ArrayBuffer(this.imageSize);
 	});
-}
-
-function notServed<T>() {
-	return vi.fn((key: string | number): Promise<T> => Promise.reject(new Error(`the fake serves no record: ${key}`)));
 }
 
 // Stands in for URL.createObjectURL/revokeObjectURL. `log` records each call

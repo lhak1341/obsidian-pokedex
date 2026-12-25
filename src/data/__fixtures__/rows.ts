@@ -1,6 +1,6 @@
 import { resolveGenerationId } from "../constants";
 import type { PackRow } from "../packParts";
-import type { DatedStats, EvYieldEntry, PokedexTableRow, StatBlock } from "../types";
+import type { DatedStats, EvolutionNode, EvYieldEntry, PokedexTableRow, StatBlock } from "../types";
 import { type ActiveGenRow, scopeToActiveGen } from "../../utils/activeGenScope";
 
 // What a test may state about a row: any of its fields, or `abilities` (the
@@ -86,4 +86,33 @@ export function makeRegionalFormRow(
 // The default, 9, is the latest and suits a test that ignores Active Gen.
 export function makeActiveGenRow(overrides: RowOverrides = {}, activeGen = 9): ActiveGenRow {
 	return scopeToActiveGen(makeRow(overrides), activeGen);
+}
+
+// One member of an evolution chain, reached by nothing in particular.
+export function makeEvolutionNode(overrides: Partial<EvolutionNode> = {}): EvolutionNode {
+	return {
+		id: 2,
+		dexNumber: 2,
+		formLabel: null,
+		name: "evolved",
+		minLevel: null,
+		trigger: null,
+		item: null,
+		minHappiness: null,
+		timeOfDay: null,
+		heldItem: null,
+		minBeauty: null,
+		relativePhysicalStats: null,
+		location: null,
+		knownMove: null,
+		partySpecies: null,
+		gender: null,
+		tradeSpecies: null,
+		needsOverworldRain: false,
+		turnUpsideDown: false,
+		region: null,
+		minDamageTaken: null, usedMove: null, minMoveCount: null, minSteps: null, knownMoveType: null, minAffection: null, partyType: null, needsMultiplayer: false, allowedNatures: [], chancePercent: null,
+		children: [],
+		...overrides,
+	};
 }

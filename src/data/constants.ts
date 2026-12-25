@@ -1,10 +1,4 @@
-import encounterLocationsData from "./encounterLocations.json";
-import evolutionStageOverridesData from "./evolutionStageOverrides.json";
-import evolutionStagesData from "./evolutionStages.json";
-import finalEvolutionStageData from "./finalEvolutionStage.json";
 import type { MoveCategory } from "./types";
-
-export const POKEAPI_BASE = "https://pokeapi.co/api/v2";
 
 // Movepool/learn-method version-group toggle tabs (MoveBrowser's per-game
 // switcher), one set per generation this plugin supports — mirrors
@@ -64,7 +58,8 @@ export const MOVE_VERSION_TABS_BY_GEN: Record<number, readonly { key: string; la
 	// "violet" regardless, same as any base-game species. Unlike Hisuian
 	// forms (whose moves only ever appear under "legends-arceus"), no DLC
 	// version group needs adding here — the DLC evolution-chain entries that
-	// do cite "the-teal-mask"/"the-indigo-disk" (see RawEvolutionChainLink)
+	// do cite "the-teal-mask"/"the-indigo-disk" (see RawEvolutionChainLink,
+	// scripts/pokeapi-types.ts)
 	// only date which game update introduced that evolution method, an
 	// unrelated concern.
 	//
@@ -82,8 +77,8 @@ export const MOVE_VERSION_TABS_BY_GEN: Record<number, readonly { key: string; la
 };
 
 // Every version group any tab above reads, across every supported
-// generation — the cached pokemon record (toStoredPokemon) keeps exactly
-// this set instead of the ~20+ games a move's version_group_details spans.
+// generation: the learnsets the Data pack holds, out of the ~20+ games a
+// move's version_group_details spans.
 export const MOVE_VERSION_GROUPS: string[] = Object.values(MOVE_VERSION_TABS_BY_GEN).flatMap((tabs) =>
 	tabs.map((t) => t.key),
 );
@@ -230,8 +225,8 @@ export const FLAVOR_TEXT_TABS_BY_GEN: Record<
 };
 
 // Every raw version name any tab above reads, across every supported
-// generation — trimming/caching keeps exactly this set instead of the ~20
-// games flavor_text_entries spans.
+// generation: the games whose Pokédex texts and held items the Data pack holds,
+// out of the ~20 flavor_text_entries spans.
 export const FLAVOR_TEXT_VERSION_GROUPS: string[] = Object.values(FLAVOR_TEXT_TABS_BY_GEN).flatMap((tabs) =>
 	tabs.flatMap((tab) => tab.versions),
 );
@@ -263,7 +258,7 @@ export type TypeName = (typeof TYPE_NAMES)[number];
 
 // The generation each type arrived in, for the types that came after Gen 1.
 // PokeAPI dates them too (`/type/{name}`'s generation); three never change, so
-// they are not fetched.
+// they are kept here, and the pack's builder fails if PokeAPI disagrees.
 export const TYPE_INTRODUCED_GEN: Partial<Record<TypeName, number>> = { dark: 2, steel: 2, fairy: 6 };
 
 export const RARITIES = [
@@ -315,11 +310,10 @@ export const GENERATIONS = [
 // All generations enabled by default (dex #1-1025, Gen 1 through Gen 9).
 export const DEFAULT_ENABLED_GENERATIONS: number[] = GENERATIONS.map((g) => g.id);
 
-// Which GENERATIONS entry a dex number falls in — shared by toTableRow (to
-// precompute PokedexTableRow.generationId for a default/base row) and the
-// scripts.
+// Which GENERATIONS entry a dex number falls in — read by the Data
+// pack's builder, for PokedexTableRow.generationId of a default/base row.
 // -1 for a dex number outside every configured range, which can't happen for
-// data this app actually fetches but keeps the return type a plain number
+// a Pokémon the pack holds but keeps the return type a plain number
 // rather than number | undefined for callers.
 export function resolveGenerationId(dexNumber: number): number {
 	return GENERATIONS.find((g) => dexNumber >= g.start && dexNumber <= g.end)?.id ?? -1;
@@ -332,7 +326,7 @@ export function resolveGenerationId(dexNumber: number): number {
 // its own human label ("Alolan") distinct from the plain suffix PokeAPI uses
 // in the variety name ("alola"). Keyed by that PokeAPI variety-name suffix
 // (e.g. "rattata-alola" -> suffix "alola") — see deriveRegionalForms in
-// normalize.ts. Curated the same way FOSSIL_IDS is: PokeAPI has neither a
+// scripts/normalize.ts. Curated the same way FOSSIL_IDS is: PokeAPI has neither a
 // "which generation introduced this form" nor a "display label" field.
 export const REGIONAL_FORMS: Record<string, { label: string; generationId: number }> = {
 	alola: { label: "Alolan", generationId: 7 },
@@ -373,79 +367,6 @@ export const REGIONAL_FORMS: Record<string, { label: string; generationId: numbe
 	paldea: { label: "Paldean", generationId: 9 },
 };
 
-// How many evolution stages the WHOLE family a given dex number belongs to
-// has (0/1/2+, same value for every member of a family — see QUIRKS' no-
-// evolution/one-evolution/two-plus-evolutions options and
-// PokedexTableRow.evolutionStages). Unlike FOSSIL_IDS/REGIONAL_FORMS
-// this isn't hand-curated — it's a generated array (index =
-// dex number, 1-1025; index 0 unused) computed once against every one of
-// PokeAPI's 541 evolution-chain resources, since the dex is fixed until Gen
-// 10 and this doesn't change without a new generation shipping. Deliberately
-// counts every `evolves_to` child unconditionally (ignoring
-// evolution_details' base_form/region branch-selection entirely) rather than
-// reusing normalizeEvolutionChain's default (no-context) view — that view
-// has to pick exactly ONE coherent path for a specific viewed form, which
-// silently drops a species whose ONLY evolution route is entirely
-// form-gated (e.g. plain Farfetch'd has no evolution of its own; only
-// Galarian Farfetch'd evolves into Sirfetch'd, with no unconditional sibling
-// entry — verified live against /evolution-chain for Farfetch'd) — see
-// evolutionFamilyDepth's own comment in normalize.ts for the full
-// reasoning, and the generation script that produced this array (fetch
-// every evolution-chain resource, walk `evolves_to` counting max depth,
-// assign that depth to every member species id) for how to regenerate this
-// after a future generation adds new evolution chains.
-export const EVOLUTION_STAGES: readonly number[] = evolutionStagesData;
-
-// Per-species (not whole-family, unlike EVOLUTION_STAGES above) — true iff
-// nothing evolves FROM this species (a leaf in its evolution chain). The
-// species-wide value only: EVOLUTION_STAGE_OVERRIDES below corrects the rows
-// whose own form differs. True
-// for every member of a single-stage family (Tauros) and only the final
-// member(s) of a deeper one (Charizard, not Charmander/Charmeleon) — see
-// TRAITS' "Last Stage" option (utils/quirksAndTraits.ts). Same
-// generated-array shape/reasoning as EVOLUTION_STAGES, produced by the same
-// script in the same fetch pass (scripts/generate-evolution-stages.ts).
-export const IS_FINAL_EVOLUTION_STAGE: readonly boolean[] = finalEvolutionStageData;
-
-// Per-FORM correction to the two species-wide tables above, keyed by
-// RawPokemon.name (like ENCOUNTER_LOCATIONS). Both tables are indexed by
-// species id, so every row of a species shares one value — wrong for a species
-// whose only evolution route is gated on a regional form: plain Kanto
-// Farfetch'd/Mr. Mime/Qwilfish never evolve, but their species-wide entry says
-// they do. Holds ONLY the rows whose real value differs from the table;
-// toTableRow reads this first and falls back to the tables. Generated by the
-// same pass as the tables (scripts/generate-evolution-stages.ts, via
-// evolutionReachByForm in normalize.ts). See CONTEXT.md "Evolution stage".
-export const EVOLUTION_STAGE_OVERRIDES: Readonly<
-	Record<string, { evolutionStages: number; isFinalStage: boolean }>
-> = evolutionStageOverridesData;
-
-// Wild-encounter location areas, keyed by RawPokemon.name (not dex number —
-// see PokedexTableRow.encounterLocationsAllGens for why: a regional-form row shares
-// its base species' dexNumber but needs its own key, even though this v1
-// table only ever populates the base species' key). Generated by
-// scripts/generate-encounters.ts; regenerate after a new generation ships
-// (new location areas/versions) the same way EVOLUTION_STAGES gets
-// regenerated after a new set of evolution chains.
-// TS infers a plain `string` for the JSON's `method` field (it sees several
-// different string values across the file, not one repeated literal), which
-// doesn't satisfy the narrower union below on its own — hence the cast.
-// Regenerating via scripts/generate-encounters.ts is the only thing that
-// writes this file, and it only ever writes one of these four values.
-export const ENCOUNTER_LOCATIONS: Readonly<
-	Record<string, {
-		name: string;
-		generationId: number;
-		region: string | null;
-		method: "trade" | "gift" | "egg" | null;
-		tradeFor: string | null;
-	}[]>
-> =
-	encounterLocationsData as Record<
-		string,
-		{ name: string; generationId: number; region: string | null; method: "trade" | "gift" | "egg" | null; tradeFor: string | null }[]
-	>;
-
 export const STAT_NAMES = [
 	"hp", "attack", "defense", "special-attack", "special-defense", "speed",
 ] as const;
@@ -468,17 +389,6 @@ export const STAT_COLORS: Record<string, string> = {
 	specialAttack: "var(--pkdx-stat-special-attack)", specialDefense: "var(--pkdx-stat-special-defense)",
 	speed: "var(--pkdx-stat-speed)",
 };
-
-// Pokemon whose past EV yields on PokeAPI are wrong (2026-12), by RawPokemon.name.
-// In the games their yield never changed, so today's applies to every
-// generation; the base stats in the same past_stats entries are right. Found
-// by comparing every species with the Gen 3 and Gen 4 game data (pret's
-// pokeemerald and pokeplatinum), which agreed on everything else, then these
-// six with Serebii's Gen 5-7 pages. Drop a name once PokeAPI corrects it: a past
-// entry's `effort` should match the current one.
-export const WRONG_PAST_EV_YIELDS: ReadonlySet<string> = new Set([
-	"raichu", "alakazam", "electrode", "delcatty", "stoutland", "beartic",
-]);
 
 // Type badge colors: canonical domain data declared in
 // src/styles/pokemon-colours.css (see STAT_COLORS), one variable per type name.

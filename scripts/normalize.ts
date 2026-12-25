@@ -1,27 +1,29 @@
+// What the Data pack's builder makes of PokeAPI's records: the app's own
+// shapes, with the corrections kept by hand for what PokeAPI has wrong. No I/O.
+
 import {
-	EVOLUTION_STAGE_OVERRIDES,
-	EVOLUTION_STAGES,
 	FLAVOR_TEXT_TABS_BY_GEN,
 	FLAVOR_TEXT_VERSION_GROUPS,
-	IS_FINAL_EVOLUTION_STAGE,
 	MOVE_DESCRIPTION_VERSION_GROUPS,
 	MOVE_VERSION_GROUPS,
 	REGIONAL_FORMS,
 	resolveGenerationId,
 	VERSION_TO_GENERATION,
-	WRONG_PAST_EV_YIELDS,
-} from "./constants";
+} from "../src/data/constants";
+import type { PackRow } from "../src/data/packParts";
 import type {
+	DatedAbilities,
 	DatedStats,
 	DatedTypes,
-	DatedAbilities,
 	EvolutionNode,
 	GigantamaxFormSummary,
 	MegaFormSummary,
 	MoveDetail,
 	MoveEntry,
+	StatBlock,
+} from "../src/data/types";
+import type {
 	NamedApiResource,
-	PokedexTableRow,
 	RawAbility,
 	RawEvolutionChain,
 	RawEvolutionChainLink,
@@ -29,11 +31,7 @@ import type {
 	RawMove,
 	RawPokemon,
 	RawSpecies,
-	RegionalForm,
-	StatBlock,
-	StoredMove,
-	StoredPokemon,
-} from "./types";
+} from "./pokeapi-types";
 
 const STAT_KEY_MAP: Record<string, keyof StatBlock> = {
 	hp: "hp",
@@ -104,7 +102,7 @@ export function normalizeDatedAbilities(pokemon: Pick<RawPokemon, "abilities" | 
 }
 
 export function normalizeMoves(
-	storedMoves: readonly StoredMove[],
+	rawMoves: RawPokemon["moves"],
 	versionGroups: readonly string[] = MOVE_VERSION_GROUPS,
 ): MoveEntry[] {
 	// Dedupe key includes versionGroup — FRLG and Emerald can teach the same
@@ -116,13 +114,16 @@ export function normalizeMoves(
 	// once for a move).
 	const seen = new Set<string>();
 	const moves: MoveEntry[] = [];
-	for (const entry of storedMoves) {
-		for (const [versionGroup, learnMethod, levelLearnedAt] of entry.details) {
+	for (const { move, version_group_details } of rawMoves) {
+		for (const detail of version_group_details) {
+			const versionGroup = detail.version_group.name;
 			if (!versionGroups.includes(versionGroup)) continue;
-			const dedupeKey = `${entry.name}|${learnMethod}|${levelLearnedAt}|${versionGroup}`;
+			const learnMethod = detail.move_learn_method.name;
+			const levelLearnedAt = detail.level_learned_at;
+			const dedupeKey = `${move.name}|${learnMethod}|${levelLearnedAt}|${versionGroup}`;
 			if (seen.has(dedupeKey)) continue;
 			seen.add(dedupeKey);
-			moves.push({ name: entry.name, levelLearnedAt, learnMethod, versionGroup });
+			moves.push({ name: move.name, levelLearnedAt, learnMethod, versionGroup });
 		}
 	}
 	// Level-up moves first in learn order, then everything else alphabetically.
@@ -135,40 +136,6 @@ export function normalizeMoves(
 		return a.name.localeCompare(b.name);
 	});
 	return moves;
-}
-
-// What normalize reads of a /pokemon response (StoredPokemon): moves
-// filtered to the version groups this plugin shows (MOVE_VERSION_GROUPS) and
-// reduced to the three fields normalizeMoves reads per version group, as a
-// tuple. A projection only: no dedupe, sort or other normalize rule is baked
-// into the cache, so changing one never strands old records. After the
-// multi-generation work the filter alone still left 14 version groups (~120 KB
-// of moves per pokemon, 124 MB over 1,025); the projection is ~17 MB.
-export function toStoredPokemon(raw: RawPokemon, versionGroups: readonly string[] = MOVE_VERSION_GROUPS): StoredPokemon {
-	const moves: StoredMove[] = [];
-	for (const entry of raw.moves) {
-		const details: StoredMove["details"] = [];
-		for (const d of entry.version_group_details) {
-			if (versionGroups.includes(d.version_group.name)) {
-				details.push([d.version_group.name, d.move_learn_method.name, d.level_learned_at]);
-			}
-		}
-		if (details.length > 0) moves.push({ name: entry.move.name, details });
-	}
-	return { ...raw, moves, moveVersionGroups: [...versionGroups] };
-}
-
-// Whether a cached record's moves were cut to a narrower set of version
-// groups than the tabs now read (a game added since it was written, as
-// legends-za and champions were), or predate the marker altogether (a record
-// still in PokeAPI's move shape, or toStoredPokemon's first version). Either
-// way the missing groups are not on disk, so only a refetch restores them.
-export function storedMovesAreStale(
-	cached: StoredPokemon | Omit<StoredPokemon, "moveVersionGroups"> | RawPokemon,
-	versionGroups: readonly string[] = MOVE_VERSION_GROUPS,
-): boolean {
-	const kept = "moveVersionGroups" in cached ? cached.moveVersionGroups : undefined;
-	return !kept || versionGroups.some((group) => !kept.includes(group));
 }
 
 export function normalizeMoveDetail(raw: RawMove): MoveDetail {
@@ -250,8 +217,8 @@ function extractFormSuffix(varietyName: string, speciesName: string): string | u
 
 // The inverse of deriveRegionalForms below: deriveRegionalForms lists every
 // regional variety a species *has*; this asks whether a specific
-// already-fetched `pokemon` *is* one of them, and if so which suffix — used
-// both by toTableRow (to compute dexNumber/formLabel/generationId) and by
+// given `pokemon` *is* one of them, and if so which suffix — used
+// both by toPackRow (to compute dexNumber/formLabel/generationId) and by
 // normalizeEvolutionChainForViewed when building the `context` passed into
 // normalizeEvolutionChain for a regional-form row's own chain.
 export function resolveRegionalFormSuffix(
@@ -550,7 +517,7 @@ export function normalizeEvolutionChain(
 	return buildEvolutionNode(link, idFromUrl(link.species.url), undefined, undefined, undefined, context);
 }
 
-// A species' varieties as the repository reads them from species.varieties:
+// A species' varieties as pack-builder.ts reads them from species.varieties:
 // each pokemon's name and id. The default variety's id is the species id.
 export interface SpeciesVariety {
 	name: string;
@@ -635,40 +602,6 @@ export function normalizeEvolutionChainForViewed(
 	);
 }
 
-// Flattens an evolution chain tree down to the ids of every member (the
-// currently-viewed Pokemon and every branch of its evolution family): its Chain
-// members (CONTEXT.md).
-export function collectChainIds(node: EvolutionNode, ids: number[] = []): number[] {
-	ids.push(node.id);
-	for (const child of node.children) collectChainIds(child, ids);
-	return ids;
-}
-
-function findEvolutionNode(node: EvolutionNode, id: number): EvolutionNode | null {
-	if (node.id === id) return node;
-	for (const child of node.children) {
-		const found = findEvolutionNode(child, id);
-		if (found) return found;
-	}
-	return null;
-}
-
-// Level(s) at which `id` next evolves, read off the matching node's own
-// children within the whole-family `root` tree — each child's minLevel
-// describes how IT was reached from its parent (see normalizeEvolutionChain),
-// not how `id` itself was reached. Empty for a final-stage member, or one
-// that only evolves via item/trade (no level threshold to show). Deduped and
-// sorted ascending since a branching evolution (e.g. Tyrogue) can have
-// several children sharing the same level.
-export function nextEvolutionLevels(root: EvolutionNode, id: number): number[] {
-	const node = findEvolutionNode(root, id);
-	if (!node) return [];
-	const levels = node.children
-		.map((child) => child.minLevel)
-		.filter((level): level is number => level != null);
-	return [...new Set(levels)].sort((a, b) => a - b);
-}
-
 // Max depth (number of evolution "levels" from the family's root to its
 // deepest branch, NOT the count of species in it) of the WHOLE family
 // tree — every member of a family reports the same value regardless of
@@ -724,16 +657,6 @@ export function evolutionFamilyDepth(link: RawEvolutionChainLink): number {
 //   other evolved_form stays, since it says which variety results
 //   (Lycanroc Midnight); resolveEvolutionVarietyIds sorts real varieties
 //   from cosmetic ones.
-// A chain cached before PokeAPI added is_default (#1558, 2026-06): its
-// entries can't say which method current games use, so the repository
-// refetches it once rather than labelling Leafeon with an old game's method.
-// A chain with no evolutions at all has nothing to judge and never is.
-export function evolutionChainPredatesDefaults(raw: RawEvolutionChain): boolean {
-	const lacks = (link: RawEvolutionChainLink): boolean =>
-		link.evolution_details.some((d) => d.is_default === undefined) || link.evolves_to.some(lacks);
-	return lacks(raw.chain);
-}
-
 export function canonicalizeEvolutionChain(raw: RawEvolutionChain): RawEvolutionChain {
 	let changed = false;
 	const isDefaultFormOf = (form: NamedApiResource, link: RawEvolutionChainLink): boolean => {
@@ -761,11 +684,9 @@ export function canonicalizeEvolutionChain(raw: RawEvolutionChain): RawEvolution
 	return changed ? { ...raw, chain } : raw;
 }
 
-// Per-form version of evolutionFamilyDepth + leaf-ness, for the generator
-// (scripts/generate-evolution-stages.ts) to find rows whose species-wide
-// EVOLUTION_STAGES / IS_FINAL_EVOLUTION_STAGE entry is wrong for their own
-// form. evolutionFamilyDepth deliberately counts every `evolves_to` child
-// (so Farfetch'd's family reads 1), which makes plain Kanto Farfetch'd — that
+// Per-form version of evolutionFamilyDepth + leaf-ness (evolutionStage), for
+// the rows whose species-wide value is wrong for their own form.
+// evolutionFamilyDepth deliberately counts every `evolves_to` child (so Farfetch'd's family reads 1), which makes plain Kanto Farfetch'd — that
 // can never evolve — look like it has an evolution. This walks the same raw
 // chain but only follows an `evolution_details` entry a given form can
 // actually take: no base_form (open to every form, same reading as
@@ -778,8 +699,8 @@ export function canonicalizeEvolutionChain(raw: RawEvolutionChain): RawEvolution
 // root -> viewed -> deepest descendant on any path through this state), so
 // Kanto Mr. Mime (Mime Jr. -> Mr. Mime) is 1 and Galarian Mr. Mime
 // (-> Mr. Rime) is 2. A variety this never names (an unmodeled form, or one
-// with no gating at all) isn't returned; the caller falls back to the
-// species-wide table, which is correct for every ungated row.
+// with no gating at all) isn't returned; evolutionStage falls back to the
+// species-wide value, which is correct for every ungated row.
 export interface FormEvolutionReach {
 	speciesName: string;
 	varietyName: string;
@@ -790,7 +711,7 @@ export interface FormEvolutionReach {
 // An entry gated on a form the app doesn't model as regional (Deerling's
 // seasons, Shellos' west/east sea, Basculin's white stripe) is treated as
 // open to every form — same REGIONAL_FORMS filter inferAncestorFormSuffix
-// uses, so those species keep their species-wide table value instead of
+// uses, so those species keep their species-wide value instead of
 // being split into rows that don't exist.
 function isRegionalFormGate(baseForm: { name: string }, parentSpeciesName: string): boolean {
 	const suffix = extractFormSuffix(baseForm.name, parentSpeciesName);
@@ -874,119 +795,6 @@ export function evolutionReachByForm(root: RawEvolutionChainLink): FormEvolution
 	});
 }
 
-// Human-readable label for what triggers `node`'s own evolution (e.g. "Lv.
-// 16", "Thunder Stone", "Trade (metal-coat)") — used as the method line on
-// EvolutionChain's card for this node. Priority-ordered: the base label
-// checks minLevel > item > minHappiness > minBeauty > knownMove >
-// partySpecies > location > trigger (excluding level-up, which needs no
-// label of its own), first match wins. relativePhysicalStats, gender, and
-// timeOfDay are independent suffixes layered on top of whichever base label
-// (if any) matched. trigger==="trade" && heldItem, and trigger==="trade" &&
-// tradeSpecies, are hard overrides — they replace the base label entirely
-// rather than layering, since "Trade (item)"/"Trade (for X)" is a more
-// complete description than whatever base branch also happened to match
-// (e.g. a trade evolution can carry a minHappiness value on some species
-// without happiness actually being the real requirement). heldItem and
-// tradeSpecies are mutually exclusive in practice (Gen 5's Karrablast/Shelmet
-// pair is trade_species-only, no held item).
-function capitalize(word: string): string {
-	return word.charAt(0).toUpperCase() + word.slice(1);
-}
-
-// "low key" -> "Low Key": a form label is lowercase, capitalized by CSS where
-// it is a card name, but here it sits inside a plain method label.
-function titleCase(words: string): string {
-	return words.split(" ").map(capitalize).join(" ");
-}
-
-export function describeEvolutionRequirement(node: EvolutionNode): string {
-	let base = "";
-	if (node.minLevel) base = `Lv. ${node.minLevel}`;
-	else if (node.item) base = node.item.replace(/-/g, " ");
-	else if (node.minHappiness) base = "Friendship";
-	else if (node.minAffection) base = "Affection";
-	else if (node.minBeauty) base = "Beauty";
-	else if (node.knownMove) base = `Knows ${node.knownMove.replace(/-/g, " ")}`;
-	else if (node.partySpecies) base = `${node.partySpecies.replace(/-/g, " ")} in party`;
-	else if (node.location) base = node.location.replace(/-/g, " ");
-	// Gen 8+: Runerigus's take-damage trigger carries its own threshold
-	// (min_damage_taken), worth showing over the generic trigger-name
-	// fallback below ("Take damage" alone doesn't say how much).
-	else if (node.minDamageTaken) base = `Take ${node.minDamageTaken}+ dmg`;
-	// Hisuian Qwilfish -> Overqwil: use a specific move a set number of times
-	// (Barb Barrage x20), worth showing over the generic trigger-name fallback
-	// below ("strong style move" alone doesn't say which move or how many).
-	else if (node.usedMove && node.minMoveCount) {
-		base = `${node.usedMove.replace(/-/g, " ")} x${node.minMoveCount}`;
-	}
-	// Gen 9: Pawmot/Rabsca/Brambleghast's only condition (level-up trigger, no
-	// level/item/happiness of its own) — worth showing over the generic
-	// trigger-name fallback below, same reasoning as minDamageTaken/usedMove.
-	else if (node.minSteps) base = `Walk ${node.minSteps} steps`;
-	// Gen 9: two new named triggers with no other condition attached (neither
-	// carries a level/item), so the generic trigger.replace(/-/g, " ") fallback
-	// below would otherwise show an awkward literal ("three defeated bisharp",
-	// "gimmighoul coins") — same "worth a real label" treatment as every other
-	// hard-to-read trigger name already gets above.
-	else if (node.trigger === "three-defeated-bisharp") base = "Defeat 3 Bisharp";
-	else if (node.trigger === "gimmighoul-coins") base = "Full Coin Hoard";
-	else if (node.trigger && node.trigger !== "level-up") base = node.trigger.replace(/-/g, " ");
-
-	if (node.relativePhysicalStats === 1) base = base ? `${base} (Atk > Def)` : "Atk > Def";
-	else if (node.relativePhysicalStats === -1) base = base ? `${base} (Def > Atk)` : "Def > Atk";
-	else if (node.relativePhysicalStats === 0) base = base ? `${base} (Atk = Def)` : "Atk = Def";
-
-	// Sylveon: a Fairy-type move, alongside its friendship. Pancham: a
-	// Dark-type Pokemon in the party, alongside its level.
-	if (node.knownMoveType) {
-		const type = capitalize(node.knownMoveType);
-		base = base ? `${base} (${type} move)` : `Knows ${type} move`;
-	}
-	if (node.partyType) {
-		const type = capitalize(node.partyType);
-		base = base ? `${base} (${type} type in party)` : `${type} type in party`;
-	}
-
-	// Toxtricity: Amped and Low Key are the same level, split by nature. The
-	// card's own label (labelSiblingVarieties) names the side.
-	if (node.allowedNatures.length > 0) {
-		const side = node.formLabel ? `${titleCase(node.formLabel)} nature` : "Certain natures";
-		base = base ? `${base} (${side})` : side;
-	}
-	// Silcoon/Cascoon (50%), Maushold Family of Three (1%): a hidden roll
-	// decides, so the same level reads as a chance.
-	if (node.chancePercent !== null) {
-		const chance = `${node.chancePercent}% chance`;
-		base = base ? `${base} (${chance})` : chance;
-	}
-
-	if (node.needsOverworldRain) base = base ? `${base} (Rain)` : "Rain";
-	if (node.turnUpsideDown) base = base ? `${base} (Upside-down)` : "Upside-down";
-	if (node.needsMultiplayer) base = base ? `${base} (Multiplayer)` : "Multiplayer";
-
-	if (node.trigger === "trade" && node.heldItem) {
-		base = `Trade (${node.heldItem.replace(/-/g, " ")})`;
-	} else if (node.trigger === "trade" && node.tradeSpecies) {
-		base = `Trade (for ${node.tradeSpecies.replace(/-/g, " ")})`;
-	}
-
-	if (node.gender === 1) base = base ? `${base} (Female)` : "Female";
-	else if (node.gender === 2) base = base ? `${base} (Male)` : "Male";
-
-	// Gen 8+: an evolution that only happens "in Galar" (e.g. Mime Jr. ->
-	// Galarian Mr. Mime) regardless of the parent's own variety — distinct
-	// from formLabel, which describes THIS node's own variety, not where its
-	// evolution happened.
-	if (node.region) {
-		const regionLabel = capitalize(node.region);
-		base = base ? `${base} (in ${regionLabel})` : `In ${regionLabel}`;
-	}
-
-	if (!node.timeOfDay) return base;
-	const timeLabel = capitalize(node.timeOfDay);
-	return base ? `${base} (${timeLabel})` : timeLabel;
-}
-
 // One entry per tab (across every generation's FLAVOR_TEXT_TABS_BY_GEN
 // entry) that has a matching version in this species' data — missing for a
 // tab only if the species genuinely never appeared in that game (always
@@ -1024,19 +832,6 @@ export function withFormFlavorTexts(
 	return { ...speciesTexts, ...extractFlavorTexts({ flavor_text_entries: formEntries }) };
 }
 
-// PokeAPI's `flavor_text_entries` carries every language and every game the
-// species has ever appeared in — extractFlavorTexts only ever reads English
-// entries from FLAVOR_TEXT_VERSION_GROUPS. Trimming it down before a raw
-// species response is cached keeps the rest out of the store.
-export function trimFlavorTextEntries(
-	entries: RawSpecies["flavor_text_entries"],
-	versionGroups: readonly string[] = FLAVOR_TEXT_VERSION_GROUPS,
-): RawSpecies["flavor_text_entries"] {
-	return entries.filter(
-		(e) => e.language.name === "en" && versionGroups.includes(e.version.name),
-	);
-}
-
 // Rarity is per game version, scoped down to `supportedVersions` (defaults
 // to every version this app currently supports across all generations) so
 // an item only appearing in an out-of-scope game (a spinoff like
@@ -1069,12 +864,25 @@ export function normalizeHeldItemDetails(
 		.filter((h) => h.rarities.length > 0);
 }
 
+// One regional form a species has (CONTEXT.md "Regional form"), as
+// deriveRegionalForms reads it from the species' varieties: `id` is its
+// numeric PokeAPI id, its row's too, `key` the
+// variety name (its pokemon-form text), `baseId` its base Pokémon's dex id,
+// and `generationId` its OWN generation (REGIONAL_FORMS), which can differ
+// from its base's dex range (Alolan Rattata: base 19, generation 7).
+export interface RegionalForm {
+	key: string;
+	id: number;
+	baseId: number;
+	generationId: number;
+}
+
 // Regional-form varieties show up in species.varieties the same way Mega
 // ones do, exact-matching "{species}-{suffix}" for every suffix this app
 // currently knows about (see REGIONAL_FORMS) — unlike Mega, a match here
 // means a genuinely separate browsable row, not a same-row detail-page toggle, so this returns enough to
-// build one and to place it: `id` for the /pokemon/{id} fetch and the
-// form's one cache key (from the variety's URL; a variety without one is left
+// build one and to place it: `id` for its /pokemon/{id} record and
+// its images (from the variety's URL; a variety without one is left
 // out), `key` (the variety name) for its pokemon-form text, and its base id
 // and own generation, so no caller looks REGIONAL_FORMS up again (RegionalForm).
 export function deriveRegionalForms(species: RawSpecies): RegionalForm[] {
@@ -1102,7 +910,7 @@ export function deriveRegionalForms(species: RawSpecies): RegionalForm[] {
 // mega-dimension (Legends: Z-A's DLC). The 48 Z-A Megas were once on PokeAPI
 // ahead of the games and were filtered out as non-canon; that allowlist was
 // dropped once they shipped.
-export function deriveMegaForms(pokemon: Pick<StoredPokemon, "name">, species: RawSpecies): MegaFormSummary[] {
+export function deriveMegaForms(pokemon: Pick<RawPokemon, "name">, species: RawSpecies): MegaFormSummary[] {
 	const prefix = `${pokemon.name}-mega`;
 	return species.varieties.flatMap((v) => {
 		const label = v.pokemon.name.startsWith(prefix) ? MEGA_SUFFIX_LABELS.get(v.pokemon.name.slice(prefix.length)) : undefined;
@@ -1123,20 +931,52 @@ const MEGA_SUFFIX_LABELS = new Map([["", "Mega"], ["-x", "Mega X"], ["-y", "Mega
 // aren't separately browsable, a pre-existing gap, not a new one), this
 // naturally only ever surfaces the one Gigantamax form relevant to whichever
 // row is actually being viewed.
-export function deriveGigantamaxForms(pokemon: Pick<StoredPokemon, "name">, species: RawSpecies): GigantamaxFormSummary[] {
+export function deriveGigantamaxForms(pokemon: Pick<RawPokemon, "name">, species: RawSpecies): GigantamaxFormSummary[] {
 	const gmaxName = `${pokemon.name}-gmax`;
 	return species.varieties
 		.filter((v) => v.pokemon.name === gmaxName)
 		.map((v) => ({ key: v.pokemon.name, label: "Gigantamax" }));
 }
 
-export function toTableRow(
-	pokemon: StoredPokemon,
-	species: RawSpecies,
-): PokedexTableRow {
+// Pokemon whose past EV yields on PokeAPI are wrong (2026-12), by RawPokemon.name.
+// In the games their yield never changed, so today's applies to every
+// generation; the base stats in the same past_stats entries are right. Found
+// by comparing every species with the Gen 3 and Gen 4 game data (pret's
+// pokeemerald and pokeplatinum), which agreed on everything else, then these
+// six with Serebii's Gen 5-7 pages. Drop a name once PokeAPI corrects it: a past
+// entry's `effort` should match the current one.
+const WRONG_PAST_EV_YIELDS: ReadonlySet<string> = new Set([
+	"raichu", "alakazam", "electrode", "delcatty", "stoutland", "beartic",
+]);
+
+// CONTEXT.md "Evolution stage": the row's own form where the chain tells its
+// forms apart, else the species'.
+function evolutionStage(
+	chain: RawEvolutionChainLink,
+	speciesName: string,
+	pokemonName: string,
+): Pick<PackRow, "evolutionStages" | "isFinalStage"> {
+	const own = evolutionReachByForm(chain).find((reach) => reach.varietyName === pokemonName);
+	if (own) return { evolutionStages: own.evolutionStages, isFinalStage: own.isFinalStage };
+	const link = findSpecies(chain, speciesName);
+	if (!link) throw new Error(`${speciesName} is not in its own evolution chain`);
+	return { evolutionStages: evolutionFamilyDepth(chain), isFinalStage: link.evolves_to.length === 0 };
+}
+
+function findSpecies(link: RawEvolutionChainLink, name: string): RawEvolutionChainLink | undefined {
+	if (link.species.name === name) return link;
+	for (const child of link.evolves_to) {
+		const found = findSpecies(child, name);
+		if (found) return found;
+	}
+	return undefined;
+}
+
+// A Pokémon's browse row, but for its capture places, which the pack holds in a
+// part of their own. `chain` is the species' whole raw chain, canonicalized.
+export function toPackRow(pokemon: RawPokemon, species: RawSpecies, chain: RawEvolutionChainLink): PackRow {
 	const formSuffix = resolveRegionalFormSuffix(pokemon, species);
 	const form = formSuffix ? REGIONAL_FORMS[formSuffix] : undefined;
-	const stageOverride = EVOLUTION_STAGE_OVERRIDES[pokemon.name];
 	return {
 		id: pokemon.id,
 		dexNumber: species.id,
@@ -1161,9 +1001,6 @@ export function toTableRow(
 				.map((m) => m.name),
 		)],
 		heldItemsAllGens: normalizeHeldItemDetails(pokemon.held_items),
-		// Not in PokeAPI's pokemon record: the repository puts in the Data
-		// pack's (capturePlacesOf).
-		encounterLocationsAllGens: [],
 		height: pokemon.height,
 		weight: pokemon.weight,
 		catchRate: species.capture_rate,
@@ -1172,11 +1009,7 @@ export function toTableRow(
 		isBaby: species.is_baby,
 		canMegaEvolve: deriveMegaForms(pokemon, species).length > 0,
 		canGigantamax: deriveGigantamaxForms(pokemon, species).length > 0,
-		// Static lookups, not fetches — see EVOLUTION_STAGES in constants.ts.
-		// The override (keyed by pokemon.name) wins for the few rows whose own
-		// form diverges from the species-wide table, e.g. plain Farfetch'd.
-		evolutionStages: stageOverride?.evolutionStages ?? EVOLUTION_STAGES[species.id] ?? 0,
-		isFinalStage: stageOverride?.isFinalStage ?? IS_FINAL_EVOLUTION_STAGE[species.id] ?? false,
+		...evolutionStage(chain, species.name, pokemon.name),
 		// Chain ids start at 1, so idFromUrl's 0 (no id) reads as none.
 		evolutionChainId: idFromUrl(species.evolution_chain.url) || null,
 	};

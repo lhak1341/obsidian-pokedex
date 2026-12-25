@@ -1,7 +1,6 @@
 // The type chart of every generation from PokeAPI's /type records, grouped into
 // eras of consecutive generations whose charts are identical (Gen 1, Gens 2-5,
-// Gens 6-9 as of 2026-12). Shared by the Data pack's builder (pack-builder.ts)
-// and the older generate-type-chart.ts, whose table goes with #106.
+// Gens 6-9 as of 2026-12), for the Data pack's builder (pack-builder.ts).
 //
 // Read from PokeAPI's /type/{name}:
 // - `damage_relations` is the current chart. Each `past_damage_relations`
@@ -18,14 +17,13 @@
 // the attacking type (`*_to`) and the defending type (`*_from`); the
 // script builds the chart from each side and fails if they disagree, and
 // fails if PokeAPI dates a type's arrival differently from
-// TYPE_INTRODUCED_GEN. src/data/typeChart.test.ts diffs the older
-// table against game data, and committed-pack.test.ts the pack's chart against
-// that table.
+// TYPE_INTRODUCED_GEN. src/data/typeChart.test.ts diffs the pack's
+// chart against game data.
 
 import { GENERATIONS, TYPE_INTRODUCED_GEN, TYPE_NAMES, type TypeName } from "../src/data/constants";
-import { idFromUrl } from "../src/data/normalize";
 import type { TypeChartEra } from "../src/data/typeChart";
-import type { NamedApiResource } from "../src/data/types";
+import { idFromUrl } from "./normalize";
+import type { NamedApiResource } from "./pokeapi-types";
 
 const EXCLUDED_TYPES = new Set(["unknown", "shadow", "stellar"]);
 

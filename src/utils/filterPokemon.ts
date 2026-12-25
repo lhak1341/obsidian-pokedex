@@ -67,7 +67,7 @@ export const EMPTY_FILTERS: PokedexFilters = {
 // alone, so typing "alola" finds only the regional-form row while typing
 // "rattata" still finds both it and the base row. Exact-number search keys
 // off dexNumber (the shared "No. 019"), not `id` (each row's own distinct
-// fetch id) — typing "19" should surface every form at that dex number.
+// PokeAPI id) — typing "19" should surface every form at that dex number.
 export function matchesSearch(row: Pick<PokedexTableRow, "name" | "formLabel" | "dexNumber">, search: string): boolean {
 	if (!search.trim()) return true;
 	const needle = search.trim().toLowerCase();

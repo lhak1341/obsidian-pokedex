@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-	ENCOUNTER_LOCATIONS,
-	EVOLUTION_STAGES,
 	FLAVOR_TEXT_TABS_BY_GEN,
 	FOSSIL_IDS,
 	GENERATIONS,
 	HELD_ITEMS_FROM_GEN,
-	IS_FINAL_EVOLUTION_STAGE,
 	MOVE_VERSION_TABS_BY_GEN,
 	REGIONAL_FORMS,
 	TYPE_INTRODUCED_GEN,
@@ -22,13 +19,12 @@ import { itemKey, SHARED_ABILITY_KEYS } from "./nameKeys";
 import { knownGeneration, knownPokemon } from "./pokemonNames";
 import { typeChartEra, typeChartEras, typeMultiplier } from "./typeChart";
 
-// Offline consistency between the hand-maintained generation-keyed tables in
-// constants.ts (see the "Recipe: adding the next generation" in
-// docs/multi-gen-expansion-plan.md). Checks the tables agree with GENERATIONS,
-// not that the generated JSON is fresh against live PokeAPI — CI can't
-// regenerate it. Several consumers fall back silently (`?? 0`, `?? false`,
-// empty tab list), so a generation shipped without its tables would otherwise
-// show wrong data instead of failing.
+// Consistency between the hand-kept generation-keyed tables in constants.ts and
+// the Data pack's names and type chart (see the "Recipe: adding the next
+// generation" in docs/multi-gen-expansion-plan.md). Checks they agree with
+// GENERATIONS, not that they match the games. Several consumers fall back
+// silently (an empty tab list), so a generation shipped without its tables
+// would otherwise show wrong data instead of failing.
 
 const GENERATION_IDS = new Set<number>(GENERATIONS.map((g) => g.id));
 const lastDex = GENERATIONS[GENERATIONS.length - 1].end;
@@ -68,13 +64,6 @@ describe("per-generation move and flavor tabs", () => {
 	});
 });
 
-describe("generated per-species arrays", () => {
-	it("covers every dex number through the last generation", () => {
-		expect(EVOLUTION_STAGES.length).toBe(lastDex + 1);
-		expect(IS_FINAL_EVOLUTION_STAGE.length).toBe(lastDex + 1);
-	});
-});
-
 describe("curated tables reference real generations", () => {
 	it("keeps every FOSSIL_IDS id inside some generation's dex range", () => {
 		for (const id of FOSSIL_IDS) {
@@ -86,14 +75,6 @@ describe("curated tables reference real generations", () => {
 	it("points every REGIONAL_FORMS entry at a real generation", () => {
 		for (const [suffix, form] of Object.entries(REGIONAL_FORMS)) {
 			expect(GENERATION_IDS.has(form.generationId), `regional form ${suffix}`).toBe(true);
-		}
-	});
-
-	it("points every ENCOUNTER_LOCATIONS entry at a real generation", () => {
-		for (const [name, locations] of Object.entries(ENCOUNTER_LOCATIONS)) {
-			for (const location of locations) {
-				expect(GENERATION_IDS.has(location.generationId), `encounter ${name}/${location.name}`).toBe(true);
-			}
 		}
 	});
 
@@ -109,7 +90,7 @@ describe("type chart eras", () => {
 		expect(typeChartEras().flatMap((era) => era.generations)).toEqual(GENERATIONS.map((g) => g.id));
 	});
 
-	// The generator merges consecutive generations with equal charts rather
+	// The pack's builder merges consecutive generations with equal charts rather
 	// than assuming the boundaries; this pins what PokeAPI's past entries gave.
 	it("splits into Gen 1, Gens 2-5 and Gens 6 onward", () => {
 		expect(typeChartEras().map((era) => era.generations[0])).toEqual([1, 2, 6]);

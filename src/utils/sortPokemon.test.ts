@@ -56,8 +56,8 @@ describe("sortPokemon", () => {
 	});
 
 	it("groups a regional-form row with its base species when sorting by dex number, in either direction", () => {
-		// Alolan Rattata (fetch id 10091) shares dexNumber 19 with base Rattata
-		// (fetch id 19) — the base row's own lower numeric id should still put
+		// Alolan Rattata (id 10091) shares dexNumber 19 with base Rattata
+		// (id 19) — the base row's own lower numeric id should still put
 		// it first within that tied pair, regardless of asc/desc.
 		const regionalRows = [
 			row(6, "charizard", 100),

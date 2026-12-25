@@ -8,8 +8,6 @@ import { FLAVOR_TEXT_TABS_BY_GEN, GENERATIONS, HELD_ITEMS_FROM_GEN, MOVE_VERSION
 import { type CompressedPack, DataPack } from "../src/data/DataPack";
 import { SHARED_ABILITY_KEYS } from "../src/data/nameKeys";
 import { PACK_PARTS, type PackChainNode, type PackInfo, type PackMove, type PackParts, type PackRow } from "../src/data/packParts";
-import pokemonNames from "../src/data/pokemonNames.json";
-import typeChartTable from "../src/data/typeChart.json";
 import { compressPart } from "./compress-pack";
 import { sharedKeys } from "./named-records";
 import { parsePart } from "./pack-builder";
@@ -57,7 +55,7 @@ describe("the committed Data pack", () => {
 
 	it("is fingerprinted over the builder, the commit and the plugin modules it imports", async () => {
 		const sources = await packSources();
-		const expected = ["scripts/build-pack.ts", "scripts/pack-builder.ts", "scripts/pack-source.ts", "scripts/held-items.ts", "src/data/constants.ts", "src/data/normalize.ts"];
+		const expected = ["scripts/build-pack.ts", "scripts/pack-builder.ts", "scripts/pack-source.ts", "scripts/held-items.ts", "src/data/constants.ts", "scripts/normalize.ts"];
 		expect(expected.filter((path) => !sources.includes(path))).toEqual([]);
 	});
 
@@ -76,11 +74,6 @@ describe("the committed Data pack", () => {
 	it("lists its rows by dex number, a regional form after its base Pokémon", () => {
 		const inOrder = [...rows].sort((a, b) => a.dexNumber - b.dexNumber || a.id - b.id);
 		expect(rowNames).toEqual(inOrder.map((r) => r.pokemonName));
-	});
-
-	it("has a row for exactly the Pokémon scripts/generate-pokemon-names.ts listed, by the same id and generation", () => {
-		const members = Object.fromEntries(rows.map((r) => [r.pokemonName, [r.id, r.generationId]]));
-		expect(members).toEqual(pokemonNames);
 	});
 
 	it("has a row for every dex number and all 57 regional forms, each name and id once", () => {
@@ -182,10 +175,6 @@ describe("the committed Data pack", () => {
 		for (const { generations, types } of typeChart) {
 			for (const id of generations) expect(types).toEqual(TYPE_NAMES.filter((type) => (TYPE_INTRODUCED_GEN[type] ?? 1) <= id));
 		}
-	});
-
-	it("has the type chart scripts/generate-type-chart.ts made on its own", () => {
-		expect(typeChart).toEqual(typeChartTable);
 	});
 
 	it("labels only regional forms, by the hand-kept table", () => {

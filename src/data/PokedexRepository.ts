@@ -2,8 +2,8 @@ import type { CacheStore } from "./CacheStore";
 import type { PackRecords } from "./DataPack";
 import { browserObjectUrls, IMAGE_MEMORY_BUDGET_BYTES, ImageMemory, type ObjectUrls } from "./ImageMemory";
 import { imagePath, type ImageSuffix, itemImagePath } from "./cachePaths";
+import { collectChainIds } from "./chainIds";
 import { type ImageBundle, imageField, imageUrl, itemImageUrl, largeImageSuffixes, type PortraitRender } from "./imageSet";
-import { collectChainIds } from "./normalize";
 import type { CapturePlace, PackAbility, PackChain, PackChainNode, PackEncounters, PackForms, PackItem, PackLearnset, PackMoveDetail } from "./packParts";
 import { PokeApiClient } from "./PokeApiClient";
 import type {

@@ -6,11 +6,6 @@ import { bundledPack } from "./bundledPack";
 // generation is off. generationTables.test.ts checks them against GENERATIONS
 // and REGIONAL_FORMS.
 
-// The shape of pokemonNames.json, which scripts/generate-pokemon-names.ts
-// writes and only committed-pack.test.ts reads; all go with #106.
-// name -> [PokeAPI pokemon id, the generation its browse row has].
-export type PokemonNameTable = Record<string, [id: number, generation: number]>;
-
 export interface KnownPokemon {
 	id: number;
 	// The one its browse row has: the dex range's for a species, the form's own

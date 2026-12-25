@@ -46,7 +46,7 @@ Each leaf has one keydown listener, `PokedexView`'s (why on `window`, in the cap
 
 The human-readable description of what triggers a node's own evolution (e.g. "Lv. 16", "Thunder Stone", "Trade (metal coat)", "Lv. 30 (Female)") — shown as the method line on `EvolutionChain.svelte`'s card for that node.
 
-Computed by `describeEvolutionRequirement` (`src/data/normalize.ts`, tested in `normalize.test.ts`): a priority-ordered base label (level before item before happiness, and so on) with physical stats, trade, gender and time of day layered on in a fixed order (why trade with a held item overrides: the function's comment).
+Computed by `describeEvolutionRequirement` (`src/utils/evolutionRequirement.ts`, tested): a priority-ordered base label (level before item before happiness, and so on) with physical stats, trade, gender and time of day layered on in a fixed order (why trade with a held item overrides: the function's comment).
 
 ## View history
 
@@ -66,7 +66,7 @@ Selecting a form can't fail: its typing, stats and abilities are already in the 
 
 How many evolution stages a row's family has (`evolutionStages`: 0 = none, 1, 2+) and whether nothing evolves from that row (`isFinalStage`, the "Last Stage" trait). Both are judged **per form**, not per species: only the evolution routes that row's own form can actually take count. Plain Kanto Farfetch'd, Mr. Mime, Qwilfish, Corsola and Linoone are final (their only evolution is Galarian/Hisuian-gated), while the Galarian rows keep theirs. `evolutionStages` is still a whole-family depth, not "stages remaining": a branch off the same parent stays open (Flapple reads 2 because of Applin's Dipplin -> Hydrapple line), only a branch gated on another regional form closes.
 
-Only a gate on a Regional form counts: one on a cosmetic form (Deerling's seasons, Shellos' sea, Basculin's white stripe) is open to every form. `toTableRow` reads the rows whose own form differs from their species first (`EVOLUTION_STAGE_OVERRIDES`, keyed by `pokemon.name`), then the tables indexed by species id. One pass of `scripts/generate-evolution-stages.ts` writes them all through `evolutionReachByForm` (`normalize.ts`, tested).
+Only a gate on a Regional form counts: one on a cosmetic form (Deerling's seasons, Shellos' sea, Basculin's white stripe) is open to every form. The Data pack's builder works both out from the row's evolution chain: `evolutionReachByForm` where the chain tells the species' forms apart, else the species' own place in it (`toPackRow`, `scripts/normalize.ts`, tested).
 
 ## Evolution layout
 
@@ -80,7 +80,7 @@ Generation-tagged data (abilities, typing, base stats, EV yield, wild held items
 
 **Dated values** (base stats and EV yield, typing, abilities): PokeAPI dates each change by the last generation the old value held in. The Active Gen takes the entry with the earliest generation at or after it, else today's value, so a generation older than a Pokémon or form shows its oldest known values: Sylveon is Fairy with Pixilate at Active Gen 3, and a Mega form below Gen 6 shows its Gen 6 stats. An old value carries no marker. What differs is what one entry covers:
 
-- Base stats and EV yield go per stat (`resolveDatedStats`, `src/utils/stats.ts`). Gens 1 and 2 show six stats (PokeAPI's Gen 1 Special entry is ignored) and the Gen 3 EV yields. Six Pokémon whose past EV yields PokeAPI has wrong keep today's yield in every generation (`WRONG_PAST_EV_YIELDS`, `src/data/constants.ts`).
+- Base stats and EV yield go per stat (`resolveDatedStats`, `src/utils/stats.ts`). Gens 1 and 2 show six stats (PokeAPI's Gen 1 Special entry is ignored) and the Gen 3 EV yields. Six Pokémon whose past EV yields PokeAPI has wrong keep today's yield in every generation (`WRONG_PAST_EV_YIELDS`, `scripts/normalize.ts`).
 - Typing is one whole entry (`resolveDatedTypes`, `src/utils/typing.ts`): Clefairy is Normal through Gen 5, Magnemite pure Electric in Gen 1. It reaches every place a Pokémon's typing is drawn or filtered. A move's type is not part of it (Shown game).
 - Abilities go per slot, and a null ability means the slot was empty then (`resolveDatedAbilities`, `src/utils/abilities.ts`): Gengar has Levitate through Gen 6, Clefairy no second ability through Gen 3, and Gens 1 and 2 show the Gen 3 abilities. A hidden ability is absent before Gen 5 where PokeAPI dates it; 21 Pokémon from before Gen 5 had no such entry (2026-12, Zapdos among them) and keep theirs. The Abilities panel, the Ability filter and its list, and the Compound Eyes and Pickup Quirks all read the one scoped list; the filter's list also keeps a selected ability until it is turned off (`offeredAbilities`). A description stays today's.
 
@@ -110,7 +110,7 @@ The two checkbox groups in FilterBar. Each option is one entry in `src/utils/qui
 
 ## Data pack
 
-The versioned, prebuilt Pokémon data the plugin ships: everything it shows that comes from PokeAPI, except images. It holds finished data, ready to show, with values that changed kept for every generation. Tables kept by hand (move roles, defence abilities) are not part of it. It travels inside the plugin and has no version of its own: the plugin version is the pack version, and a new pack means a new plugin release. Its label is the date of the PokeAPI data it was built from. Once it ships, "cache" means only images stored on a device: no setting downloads them ahead of time, and they are cleared all together, not by generation.
+The versioned, prebuilt Pokémon data the plugin ships: everything it shows that comes from PokeAPI, except images. It holds finished data, ready to show, with values that changed kept for every generation. Tables kept by hand (move roles, defence abilities) are not part of it. It travels inside the plugin and has no version of its own: the plugin version is the pack version, and a new pack means a new plugin release. Its label is the date of the PokeAPI data it was built from. What PokeAPI has wrong is wrong in the pack too, unless a correction kept by hand in the builder covers it (`WRONG_PAST_EV_YIELDS`). "Cache" means only images stored on a device: nothing downloads them ahead of time, and they are cleared all together, not by generation.
 
 `bun run build:pack` writes its eleven parts (`PackParts`, `src/data/packParts.ts`) to `src/data/pack/`, the build compresses them into `main.js`, and `DataPack` (`src/data/DataPack.ts`) unpacks a part the first time something asks for it.
 

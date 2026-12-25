@@ -1,5 +1,7 @@
 # Keep dex-range and row-generationId membership checks separate
 
+> **Superseded by [ADR-0031](0031-pokemon-data-ships-as-a-prebuilt-pack.md)** (#106): with rows read whole from the Data pack there are no failed ids or dropped forms, so only the row's own `generationId` check is left.
+
 `isIdInGenerations` (`src/utils/filterPokemon.ts`) checks a bare dex number against a generation's numeric range; `matchesGenerations` checks a row's actual `generationId` field. An architecture review flagged these as one concept split in two, risking silent disagreement — `generationScope.ts` exposes `isIdInGenerations` as `includesFailedId` (which `PokedexLoadState.ts` applies to `failedIds`), while its row-visibility `includes` uses `matchesGenerations`.
 
 On inspection this is not accidental duplication: `failedIds` only ever contains base fetch ids (a regional-form fetch failure is caught upstream in `PokedexRepository.getRowsForIds` and never reaches `failedIds` — see `PokedexLoadState.ts`'s own comment above the `failedIds` filter), so a dex-range check is correct and sufficient there. Row visibility, by contrast, must check a regional-form row's actual `generationId`, since that can diverge from what its dex number's range would imply (see `PokedexTableRow.generationId`'s doc comment) — a range check would be wrong for that case.

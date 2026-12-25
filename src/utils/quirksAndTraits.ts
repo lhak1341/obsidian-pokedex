@@ -44,8 +44,8 @@ export const QUIRKS: readonly FlagDef[] = [
 // semantics (show me any of these), TRAITS uses AND semantics (same idiom as
 // the Type filter): selecting Baby + Fossil finds only a Pokemon that is
 // BOTH, since there's no meaningful "either/or" reading of these flags. Each
-// checks a curated id list (fossil, FOSSIL_IDS) or a derived-at-load-time
-// boolean (baby/mega/gigantamax/last-stage).
+// checks a curated id list (fossil, FOSSIL_IDS) or a boolean the Data
+// pack holds (baby/mega/gigantamax/last-stage).
 export const TRAITS: readonly FlagDef[] = [
 	{ key: "baby", label: "Baby", icon: "baby", matches: (row) => row.isBaby },
 	{ key: "fossil", label: "Fossil", icon: "bone", matches: (row) => FOSSIL_IDS.has(row.dexNumber) },
@@ -60,8 +60,8 @@ export const TRAITS: readonly FlagDef[] = [
 	{ key: "no-evolution", label: "No Evolution", icon: "minus", matches: (row) => row.evolutionStages === 0 },
 	{ key: "one-evolution", label: "1 Evolution", icon: "arrow-up", matches: (row) => row.evolutionStages === 1 },
 	{ key: "two-plus-evolutions", label: "2+ Evolutions", icon: "chevrons-up", matches: (row) => row.evolutionStages >= 2 },
-	// Independent of the three buckets above (per-species leaf-ness, not a
-	// whole-family bucket — see IS_FINAL_EVOLUTION_STAGE) — meaningfully
+	// Independent of the three buckets above (the row's own leaf-ness, not a
+	// whole-family bucket — see PokedexTableRow.isFinalStage) — meaningfully
 	// combines with them via AND (e.g. "2+ Evolutions" + "Last Stage" finds
 	// only the fully-evolved member of a multi-stage family, like Charizard
 	// but not Charmander/Charmeleon), unlike the three buckets which are

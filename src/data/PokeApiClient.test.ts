@@ -10,7 +10,7 @@ vi.mock("obsidian", () => ({
 	requestUrl: ({ url }: { url: string }) =>
 		new Promise((resolve) => {
 			http.sent.push(url);
-			http.release.push(() => resolve({ status: 200, json: {}, arrayBuffer: new ArrayBuffer(1) }));
+			http.release.push(() => resolve({ status: 200, arrayBuffer: new ArrayBuffer(1) }));
 		}),
 }));
 
@@ -23,10 +23,9 @@ async function answerOne(): Promise<void> {
 }
 
 const image = (n: number) => `https://images.test/${n}.png`;
-const chain = (n: number) => `https://json.test/${n}`;
 const oneTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 
-describe("PokeApiClient request queues", () => {
+describe("PokeApiClient request queue", () => {
 	beforeEach(() => {
 		http.sent.length = 0;
 		http.release.length = 0;
@@ -57,25 +56,5 @@ describe("PokeApiClient request queues", () => {
 		for (let i = 0; i < 4; i++) await answerOne();
 
 		expect(names().slice(10)).toEqual(["item-11", "item-13", "item-12"]);
-	});
-
-	it("sends waiting JSON requests in the order they were asked for, ten at a time", async () => {
-		const client = new PokeApiClient();
-		for (const n of oneTo(13)) void client.fetchEvolutionChain(chain(n));
-		await settle();
-		expect(http.sent).toEqual(oneTo(10).map(chain));
-
-		for (let i = 0; i < 3; i++) await answerOne();
-
-		expect(http.sent.slice(10)).toEqual([11, 12, 13].map(chain));
-	});
-
-	it("never makes a JSON request wait for images", async () => {
-		const client = new PokeApiClient();
-		for (const n of oneTo(12)) void client.fetchImageBinary(image(n));
-		void client.fetchEvolutionChain(chain(1));
-		await settle();
-
-		expect(http.sent).toContain(chain(1));
 	});
 });

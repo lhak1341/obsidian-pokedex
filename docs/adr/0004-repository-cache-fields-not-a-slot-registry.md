@@ -1,5 +1,7 @@
 # PokedexRepository's per-entity mem-cache fields stay separate declarations
 
+> **Superseded by [ADR-0031](0031-pokemon-data-ships-as-a-prebuilt-pack.md)** (#106): the memory caches of PokeAPI records are gone; only the images' is left.
+
 An architecture review flagged `PokedexRepository`'s 9 private mem-cache `Map`s (`pokemonMemCache`, `pokemonVariantMemCache`, `speciesMemCache`, `evolutionChainMemCache`, `abilityDescriptionMemCache`, `itemDescriptionMemCache`, `moveDetailMemCache`, `megaFormMemCache`, `gigantamaxFormMemCache`) as shallow — each justified by its own standalone comment rather than one uniform shape, risking a 10th cacheable entity requiring the pattern to be re-derived from prose instead of filled into a contract.
 
 On inspection, 7 of the 9 already share one mechanical shape: the private `getOrFetch<K, T>(memCache, key, cachePath, fetch, migrate?, isStale?)` shell (`PokedexRepository.ts:121`). Each of those 7's own comment explains a *business* reason for that entity's cache (e.g. a variant name can't collide with a numeric id, `held_items` needs a real refetch not a local migrate) — not a *mechanical* divergence from the others. Adding an 8th getOrFetch-shaped entity is already just "declare a `Map` field, write a one-line private method calling `getOrFetch`."
