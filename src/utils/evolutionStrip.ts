@@ -10,7 +10,8 @@ import { pokemonNameText } from "./pokemonDisplay";
 // line (Alolan Rattata to Alolan Raticate).
 
 export interface StripStage {
-	// The PokeAPI pokemon id, which finds the stage's browse row.
+	// The PokeAPI pokemon id, which finds the stage's browse row and its sprite
+	// (Sprite.svelte), so a stage with no row still has a picture.
 	id: number;
 	// The stage's browse row's PokeAPI name, the one spelling a slot is
 	// rewritten to; null when no row is loaded for it (its generation turned
@@ -20,7 +21,6 @@ export interface StripStage {
 	// formatPokemonDisplayName / pokemonNameText.
 	name: string;
 	formLabel: string | null;
-	sprite: string | null;
 	// The member itself.
 	current: boolean;
 	// Introduced after the team's generation: marked "not in Gen N", still
@@ -72,7 +72,6 @@ export function evolutionStrip(
 			pokemonName: row?.pokemonName ?? null,
 			name: (row ?? node).name,
 			formLabel: (row ?? node).formLabel,
-			sprite: row?.spriteDataUri ?? null,
 			current: node.id === memberId,
 			laterGeneration: row !== null && teamGeneration !== null && row.generationId > teamGeneration,
 		};

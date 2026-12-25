@@ -128,6 +128,8 @@ describe("evolutionStrip", () => {
 		const strip = await stripFor("magnemite", row("magneton"), 4, ROWS.filter((r) => r.pokemonName !== "magnezone"));
 		const magnezone = strip?.stages[2];
 		expect(magnezone?.name).toBe("magnezone");
+		// Its sprite is asked for by this id.
+		expect(magnezone?.id).toBe(462);
 		expect(magnezone?.pokemonName).toBeNull();
 		expect(magnezone?.laterGeneration).toBe(false);
 	});

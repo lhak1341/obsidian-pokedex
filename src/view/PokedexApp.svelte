@@ -387,7 +387,6 @@
 				loadMoveDetail={(name) => repository.getMoveDetails(name)}
 				loadAbilityDescription={(name) => repository.getAbilityDescription(name)}
 				loadItemImage={(name) => repository.getItemImage(name)}
-				imagePathOf={(uri) => repository.imagePathOf(uri)}
 				loadMoveDetails={(names, onResult) => repository.getMoveDetailsForMoves(names, onResult)}
 				enabledGenerations={settings.enabledGenerations}
 				loading={view.progress.loaded < view.progress.total}

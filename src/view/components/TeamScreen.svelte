@@ -24,6 +24,7 @@
 	import CategoryBadge from "./CategoryBadge.svelte";
 	import Icon from "./Icon.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
+	import Sprite from "./Sprite.svelte";
 	import TeamAbilityPicker from "./TeamAbilityPicker.svelte";
 	import TeamAnalysisPanels from "./TeamAnalysisPanels.svelte";
 	import TeamEvolutionStrip from "./TeamEvolutionStrip.svelte";
@@ -41,7 +42,7 @@
 	// Nothing here reads Active Gen: a team's typing and type chart are its own
 	// generation's (utils/teamAnalysis.ts).
 	let {
-		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, loadAbilityDescription, loadItemImage, imagePathOf, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons,
+		teams, rows, loadEvolutionChain, loadLearnset, loadMoveDetail, loadMoveDetails, loadAbilityDescription, loadItemImage, enabledGenerations, loading, retrying, onRetry, onOpenSettings, useTypeIcons,
 		useCategoryIcons, phone, openPath,
 		onOpenTeam, onCreateTeam, onBackToTeams, onBackToTable,
 	}: {
@@ -67,9 +68,6 @@
 		// A held item's image, by its PokeAPI name, for the item chip and picker
 		// (the repository's getItemImage); rejects when it can't load.
 		loadItemImage: (name: string) => Promise<string>;
-		// A sprite URL's cache path (the repository's imagePathOf), what its
-		// measured box is remembered by.
-		imagePathOf: (uri: string) => string | null;
 		enabledGenerations: readonly number[];
 		// The browse load is still streaming rows in: a member with no row yet
 		// is loading, not failed.
@@ -528,10 +526,10 @@
 		return member.row ? formatPokemonDisplayName(member.row) : member.name;
 	}
 
-	// The list row's sprites, one per place, null for a free place or a sprite
-	// not there.
-	function sprites(team: TeamNote): (string | null)[] {
-		const drawn = team.members.map((member) => rowsByName.get(member.name)?.spriteDataUri ?? null);
+	// The Pokémon whose sprites the list row draws, one per place, null for a
+	// free place or a member with no row.
+	function spriteIds(team: TeamNote): (number | null)[] {
+		const drawn = team.members.map((member) => rowsByName.get(member.name)?.id ?? null);
 		return [...drawn, ...Array.from({ length: Math.max(0, TEAM_SIZE - drawn.length) }, () => null)];
 	}
 </script>
@@ -578,11 +576,11 @@
 								{team.generation === null ? "no generation" : genLabel(team.generation)}
 							</span>
 							<span class="team-row-sprites">
-								{#each sprites(team) as uri, i (i)}
-									{#if uri}
-										<img src={uri} alt="" class="mini-sprite" />
+								{#each spriteIds(team) as id, i (i)}
+									{#if id !== null}
+										<Sprite {id} />
 									{:else}
-										<span class="mini-sprite empty"><i></i></span>
+										<span class="free-dot"><i></i></span>
 									{/if}
 								{/each}
 							</span>
@@ -768,8 +766,7 @@
 					>
 						<div class="member-head">
 							<TeamMemberWell
-								uri={member.row?.spriteDataUri ?? null}
-								cachePath={member.row?.spriteDataUri ? imagePathOf(member.row.spriteDataUri) : null}
+								id={member.row?.id ?? null}
 								types={member.types}
 							/>
 							<div class="member-id">
@@ -1146,6 +1143,7 @@ here: its record already moved to the new path (TeamRenames). -->
 	/* One column per place, so a team's size reads at a glance; a seventh
 	member wraps. */
 	.team-row-sprites {
+		--pkdx-sprite-size: 32px;
 		grid-area: sprites;
 		display: grid;
 		grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -1155,16 +1153,13 @@ here: its record already moved to the new path (TeamRenames). -->
 	.phone .team-row-sprites {
 		max-width: 240px;
 	}
-	.mini-sprite {
-		width: 32px;
-		height: 32px;
-		image-rendering: pixelated;
-	}
-	.mini-sprite.empty {
+	.free-dot {
 		display: grid;
 		place-items: center;
+		width: var(--pkdx-sprite-size);
+		height: var(--pkdx-sprite-size);
 	}
-	.mini-sprite.empty i {
+	.free-dot i {
 		width: 5px;
 		height: 5px;
 		border-radius: 50%;

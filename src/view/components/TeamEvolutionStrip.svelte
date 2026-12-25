@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { shownBranchCount, type EvolutionStrip, type StripStage } from "../../utils/evolutionStrip";
 	import { watchSize } from "../viewportWatch";
+	import Sprite from "./Sprite.svelte";
 
 	// A Team member's evolution line on its card (utils/evolutionStrip.ts): its
 	// pre-evolutions, itself (ringed), the stages after it up to a branch, then
@@ -47,11 +48,7 @@
 				disabled={stage.current || stage.pokemonName === null}
 				onclick={() => onPick(stage)}
 			>
-				{#if stage.sprite}
-					<img src={stage.sprite} alt="" class="evo-sprite" />
-				{:else}
-					<span class="evo-sprite empty">{stage.name.slice(0, 2)}</span>
-				{/if}
+				<Sprite id={stage.id} letters={stage.name.slice(0, 2)} />
 			</button>
 		{/each}
 		{#if rest.length > 0}
@@ -73,6 +70,7 @@
 		min-width: 0;
 	}
 	.evo-strip {
+		--pkdx-sprite-size: 26px;
 		display: flex;
 		align-items: center;
 		gap: 1px;
@@ -108,18 +106,8 @@
 		opacity: 0.4;
 		cursor: default;
 	}
-	.evo-sprite {
+	.evo-stage > :global(.sprite) {
 		display: block;
-		width: 26px;
-		height: 26px;
-		image-rendering: pixelated;
-	}
-	.evo-sprite.empty {
-		font-size: 0.7em;
-		line-height: 26px;
-		text-align: center;
-		text-transform: capitalize;
-		color: var(--lk-text-muted);
 	}
 	button.evo-more {
 		padding: 0 6px;

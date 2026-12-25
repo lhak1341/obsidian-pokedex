@@ -8,6 +8,7 @@
 	import type { TeamTab } from "../../utils/teamTabs";
 	import { createInfoPopover } from "../infoPopover.svelte";
 	import InfoPopoverBox from "./InfoPopoverBox.svelte";
+	import Sprite from "./Sprite.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
 
 	// One tab of an open Team's analysis (CONTEXT.md "Team analysis"). What each
@@ -71,19 +72,15 @@
 
 {#snippet sprite(slot: number)}
 	{@const member = members[slot]}
-	{#if member?.row?.spriteDataUri}
-		<img src={member.row.spriteDataUri} alt={labelOf(member)} title={labelOf(member)} class="table-sprite" />
+	{#if member?.row}
+		<Sprite id={member.row.id} alt={labelOf(member)} title={labelOf(member)} letters={member.name.slice(0, 2)} />
 	{:else if member}
-		<span class="table-sprite empty" title={labelOf(member)}>{member.name.slice(0, 2)}</span>
+		<span class="no-sprite" title={labelOf(member)}>{member.name.slice(0, 2)}</span>
 	{/if}
 {/snippet}
 
 {#snippet rowSprite(row: PokedexTableRow)}
-	{#if row.spriteDataUri}
-		<img src={row.spriteDataUri} alt="" class="table-sprite" />
-	{:else}
-		<span class="table-sprite empty" aria-hidden="true">{row.name.slice(0, 2)}</span>
-	{/if}
+	<Sprite id={row.id} letters={row.name.slice(0, 2)} />
 {/snippet}
 
 {#snippet bar(fraction: number)}
@@ -396,6 +393,7 @@ sprites. -->
 	/* Two panels side by side, the first wider. They stack where both no longer
 	fit. */
 	.matchup-panels {
+		--pkdx-sprite-size: 24px;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: flex-start;
@@ -489,18 +487,29 @@ sprites. -->
 	.phone table.matchups .count-col {
 		width: 18px;
 	}
-	/* No taller than a table row. */
-	.table-sprite {
-		display: inline-block;
-		width: 24px;
-		height: 24px;
-		image-rendering: pixelated;
+	/* No taller than a table row (--pkdx-sprite-size). */
+	.matchup-panels :global(.sprite) {
 		vertical-align: middle;
 	}
-	.table-sprite.empty {
-		font-size: 0.75em;
-		line-height: 24px;
+	/* A member with no row: nothing to ask a sprite for, so its letters show at
+	once, drawn as Sprite.svelte's are after a failure. */
+	.no-sprite {
+		display: inline-block;
+		width: var(--pkdx-sprite-size);
+		height: var(--pkdx-sprite-size);
+		vertical-align: middle;
+		font-size: 0.7em;
+		line-height: var(--pkdx-sprite-size);
+		text-align: center;
+		text-transform: capitalize;
 		color: var(--lk-text-muted);
+	}
+	/* A loaded sprite shrinks with its column (.backup's comment); the box it
+	loads into must too, or a phone's columns narrow as sprites arrive. */
+	table.defence .member-col .no-sprite,
+	table.defence .member-col :global(span.sprite) {
+		width: 100%;
+		max-width: var(--pkdx-sprite-size);
 	}
 	table.matchups td {
 		border-radius: var(--lk-radius-s);
@@ -560,7 +569,7 @@ sprites. -->
 	}
 	/* Obsidian's img max-width lets a table column shrink to nothing under its
 	sprites. The defence table relies on that to fit a phone; this one must not. */
-	.backup .table-sprite {
+	.backup :global(.sprite) {
 		max-width: none;
 	}
 	.power.low .bar-fill {

@@ -7,8 +7,12 @@
 	// A Pokémon's sprite by its PokeAPI id, asked for when it is drawn. One
 	// already in memory is there in the first frame, so a row scrolled back into
 	// the Table window doesn't flicker. Until it loads, and for good when it
-	// can't, its box stays empty at full size: no spinner, letters or Notice.
-	// Nothing remembers a failure, so the next one drawn for that id asks again.
+	// can't, its box stays empty at full size: no spinner or Notice. Nothing
+	// remembers a failure, so the next one drawn for that id asks again.
+	//
+	// With `letters`, the box shows them once the sprite has failed, never while
+	// it loads. `title` is on the box in every state, so its hover name doesn't
+	// wait for the image. Neither is drawn with `well`.
 	//
 	// The box is --pkdx-sprite-size square, set by whatever draws it, whose
 	// media and container queries can then change it.
@@ -18,9 +22,11 @@
 	// (fitSprite, at `zoom`). It is drawn only once that box is measured, so it
 	// never jumps from canvas-centred to box-centred; one measured before is
 	// there in the first frame. One that can't be measured counts as failed.
-	let { id, alt = "", well = null, zoom = 1 }: {
+	let { id, alt = "", title, letters = null, well = null, zoom = 1 }: {
 		id: number;
 		alt?: string;
+		title?: string;
+		letters?: string | null;
 		well?: number | null;
 		zoom?: number;
 	} = $props();
@@ -29,6 +35,8 @@
 	// The last sprite this component waited for, with its id: when `id`
 	// changes, the previous Pokémon's sprite must not stay up under the new one.
 	let loaded = $state.raw<{ id: number; url: string } | null>(null);
+	// The id whose sprite failed while this component drew it.
+	let failedId = $state<number | null>(null);
 	const url = $derived(source.heldSprite(id) ?? (loaded?.id === id ? loaded.url : null));
 
 	$effect(() => {
@@ -39,10 +47,14 @@
 			(answer) => {
 				if (current) loaded = { id: asked, url: answer };
 			},
-			() => undefined,
+			() => {
+				if (current) failedId = asked;
+			},
 		);
 		return () => {
 			current = false;
+			// Coming back to this id asks again, so its letters wait again.
+			failedId = null;
 		};
 	});
 
@@ -88,9 +100,11 @@
 		/>
 	{/if}
 {:else if url}
-	<img src={url} {alt} class="sprite" />
+	<img src={url} {alt} {title} class="sprite" />
+{:else if letters !== null && failedId === id}
+	<span class="sprite letters" {title} aria-hidden={title ? undefined : "true"}>{letters}</span>
 {:else}
-	<span class="sprite"></span>
+	<span class="sprite" {title}></span>
 {/if}
 
 <style>
@@ -101,6 +115,13 @@
 		height: var(--pkdx-sprite-size);
 		object-fit: contain;
 		image-rendering: pixelated;
+	}
+	.sprite.letters {
+		font-size: 0.7em;
+		line-height: var(--pkdx-sprite-size);
+		text-align: center;
+		text-transform: capitalize;
+		color: var(--lk-text-muted);
 	}
 	/* !important: Obsidian's `.view-content img { max-width: 100% }` outranks a
 	scoped class (see TableGrid's .sprite-preview). Native or whole-number
