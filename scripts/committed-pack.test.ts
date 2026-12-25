@@ -12,6 +12,7 @@ import { compressPart } from "./compress-pack";
 import { sharedKeys } from "./named-records";
 import { parsePart } from "./pack-builder";
 import { packFingerprint, packSources } from "./pack-fingerprint";
+import { ALTERNATE_FORMS, DEFAULT_FORM_LABELS } from "./alternate-forms";
 import { API_DATA_COMMIT, API_DATA_DATE } from "./pack-source";
 
 const packFile = (name: string) => readFileSync(new URL(`../src/data/pack/${name}`, import.meta.url), "utf8");
@@ -71,15 +72,17 @@ describe("the committed Data pack", () => {
 		// vitest's default limit.
 	}, 60_000);
 
-	it("lists its rows by dex number, a regional form after its base Pokémon", () => {
+	it("lists its rows by dex number, a form after its base Pokémon", () => {
 		const inOrder = [...rows].sort((a, b) => a.dexNumber - b.dexNumber || a.id - b.id);
 		expect(rowNames).toEqual(inOrder.map((r) => r.pokemonName));
 	});
 
-	it("has a row for every dex number and all 57 regional forms, each name and id once", () => {
+	it("has a row for every dex number, all 57 regional forms and all 55 alternate forms, each name and id once", () => {
 		const lastDex = GENERATIONS[GENERATIONS.length - 1].end;
-		expect(rows.filter((r) => r.formLabel === null).map((r) => r.id)).toEqual(Array.from({ length: lastDex }, (_, i) => i + 1));
-		expect(rows.length).toBe(1082);
+		expect(rows.filter((r) => r.id <= lastDex).map((r) => r.id)).toEqual(Array.from({ length: lastDex }, (_, i) => i + 1));
+		expect(rows.length).toBe(1137);
+		const alternate = Object.keys(ALTERNATE_FORMS);
+		expect([alternate.length, unknown(alternate, new Set(rowNames))]).toEqual([55, []]);
 		expect(new Set(rows.map((r) => r.pokemonName)).size).toBe(rows.length);
 		expect(new Set(rows.map((r) => r.id)).size).toBe(rows.length);
 	});
@@ -138,13 +141,15 @@ describe("the committed Data pack", () => {
 		expect(outside).toEqual([490]);
 	});
 
-	it("has a detail screen for every chain member: 14 are forms without a row", () => {
+	it("has a detail screen for every chain member: two are forms without a row", () => {
 		const withRow = new Set(rows.map((r) => r.id));
 		const members = new Set(chains.flatMap(([, chain]) => chainNodes(chain).map((node) => node.id)));
 		const rowless = [...members].filter((id) => !withRow.has(id)).sort((a, b) => a - b);
 		expect(rowlessForms.map((r) => r.id)).toEqual(rowless);
-		expect(rowless.length).toBe(14);
-		expect(rowlessForms.filter((r) => r.formLabel === null)).toEqual([]);
+		expect(rowlessForms.map((r) => [r.pokemonName, r.formLabel])).toEqual([
+			["dudunsparce-three-segment", "three segment"],
+			["maushold-family-of-three", "family of three"],
+		]);
 	});
 
 	it("names moves, abilities and items so that no two share a key, but As One's pair", () => {
@@ -177,10 +182,46 @@ describe("the committed Data pack", () => {
 		}
 	});
 
-	it("labels only regional forms, by the hand-kept table", () => {
-		const labels = new Map(Object.values(REGIONAL_FORMS).map((form) => [form.label, form.generationId]));
-		const wrong = rows.filter((r) => (r.formLabel === null ? r.id !== r.dexNumber : labels.get(r.formLabel) !== r.generationId));
+	it("labels only regional forms, alternate forms and the default forms beside those, by the hand-kept tables", () => {
+		const regional = new Map(Object.values(REGIONAL_FORMS).map((form) => [form.label, form.generationId]));
+		const wrong = rows.filter((r) => {
+			if (r.pokemonName in ALTERNATE_FORMS) {
+				const { label, generationId } = ALTERNATE_FORMS[r.pokemonName];
+				return r.id === r.dexNumber || r.formLabel !== label || r.generationId !== generationId;
+			}
+			if (r.id === r.dexNumber) return r.formLabel !== (DEFAULT_FORM_LABELS[r.pokemonName] ?? null);
+			return r.formLabel === null || regional.get(r.formLabel) !== r.generationId;
+		});
 		expect(wrong.map((r) => r.pokemonName)).toEqual([]);
+	});
+
+	it("names a default form only beside an alternate form's row, and no two rows alike", () => {
+		const withAlternate = new Set(rows.filter((r) => r.pokemonName in ALTERNATE_FORMS).map((r) => r.dexNumber));
+		expect(Object.keys(DEFAULT_FORM_LABELS).filter((name) => !withAlternate.has(row(name).dexNumber))).toEqual([]);
+		expect(new Set(rows.map((r) => `${r.formLabel ?? ""} ${r.name}`)).size).toBe(rows.length);
+	});
+
+	it("names every chain member as its row is, but for case", () => {
+		const labels = new Map(rows.map((r) => [r.id, r.formLabel?.toLowerCase() ?? null]));
+		// Beside a form without a row, a card needs a label its row does without.
+		const besideRowless = new Set(rowlessForms.map((r) => r.dexNumber));
+		const wrong = chains.flatMap(([, chain]) => chainNodes(chain)).filter((node) => !besideRowless.has(node.dexNumber) && (node.formLabel?.toLowerCase() ?? null) !== labels.get(node.id));
+		expect([...new Set(wrong.map((node) => `${node.formLabel ?? ""} ${node.name}`))]).toEqual([]);
+	});
+
+	it("holds known facts about alternate forms", () => {
+		const facts = (name: string) => [row(name).formLabel, row(name).generationId, row(name).typesAllGens.current, row(name).statsAllGens.current.speed];
+		expect(facts("lycanroc-midnight")).toEqual(["Midnight", 7, ["rock"], 82]);
+		expect(facts("deoxys-attack")).toEqual(["Attack", 3, ["psychic"], 150]);
+		expect(facts("rotom-wash")).toEqual(["Wash", 4, ["electric", "water"], 86]);
+		expect(facts("ursaluna-bloodmoon")).toEqual(["Bloodmoon", 9, ["ground", "normal"], 52]);
+		expect([row("lycanroc-midday").formLabel, row("rotom").formLabel]).toEqual(["Midday", null]);
+		// Nothing evolves into Bloodmoon Ursaluna, though Ursaring does into Ursaluna.
+		expect(only(chains, ([usedBy]) => usedBy.includes(10272))).toEqual([[10272], { id: 10272, dexNumber: 901, name: "ursaluna", formLabel: "Bloodmoon" }]);
+		const [, pumpkaboo] = only(chains, ([usedBy]) => usedBy.includes(10027));
+		expect(chainNodes(pumpkaboo).map((node) => [node.id, node.formLabel])).toEqual([[10027, "Small"], [10030, "Small"]]);
+		// One line, whichever of its two it is seen from.
+		expect(only(chains, ([usedBy]) => usedBy.includes(10030))[0]).toEqual([10027, 10030]);
 	});
 
 	it("holds known facts about learnsets, texts, chains and forms", () => {
@@ -192,9 +233,8 @@ describe("the committed Data pack", () => {
 		expect([alolan["sun-moon"] === rattata["sun-moon"], alolan.firered === rattata.firered]).toEqual([false, true]);
 		const [, lycanroc] = only(chains, ([usedBy]) => usedBy.includes(745));
 		expect((lycanroc.children ?? []).map((node) => node.formLabel)).toEqual(["midday", "midnight", "dusk"]);
-		const midnight = only(rowlessForms, (r) => r.id === 10126);
-		expect([midnight.pokemonName, midnight.formLabel, midnight.typesAllGens.current, midnight.statsAllGens.current.speed]).toEqual(["lycanroc-midnight", "midnight", ["rock"], 82]);
-		expect(row("lycanroc-midday").formLabel).toBeNull();
+		// Every Lycanroc shows the one chain.
+		expect(only(chains, ([usedBy]) => usedBy.includes(10126))[0]).toEqual([744, 745, 10126, 10152]);
 		const charizard = only(forms, (f) => f.pokemonName === "charizard");
 		expect(charizard.megaForms.map((f) => [f.key, f.typesAllGens.current])).toEqual([
 			["charizard-mega-x", ["fire", "dragon"]],
@@ -215,8 +255,16 @@ describe("the committed Data pack", () => {
 		expect(items.filter((i) => i.holdable && i.holdable.effect !== i.description).length).toBeGreaterThan(80);
 	});
 
-	it("lists the two images PokeAPI lacks", () => {
+	it("lists the images PokeAPI lacks: two Megas' shiny artwork, and the Partner forms' shiny and HOME ones", () => {
+		const artwork = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork";
+		const partner = (id: number) => ({
+			[`images/${id}-shiny-artwork.png`]: null,
+			[`images/${id}-home.png`]: `${artwork}/${id}.png`,
+			[`images/${id}-shiny-home.png`]: null,
+		});
 		expect(info.imageExceptions).toEqual({
+			...partner(10158),
+			...partner(10159),
 			"images/garchomp-mega-z-shiny-artwork.png": null,
 			"images/tatsugiri-curly-mega-shiny-artwork.png": null,
 		});

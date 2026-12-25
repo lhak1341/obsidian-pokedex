@@ -67,7 +67,8 @@ export interface EvolutionNode {
 	name: string;
 	// Human label for a regional-form node ("Alolan"), or, once
 	// resolveEvolutionVarietyIds has run, the variety suffix that tells
-	// siblings of one species apart ("midnight" Lycanroc); else null.
+	// siblings of one species apart ("midnight" Lycanroc), or else the label its
+	// row has ("Small" Pumpkaboo, scripts/alternate-forms.ts); else null.
 	// Composes like PokedexTableRow.formLabel: see formatPokemonDisplayName.
 	formLabel: string | null;
 	minLevel: number | null;
@@ -177,17 +178,19 @@ export interface PokedexTableRow {
 	// PokeAPI's own numeric pokemon id — the images' key and the sort
 	// tiebreaker within a shared dexNumber, NOT what's shown as "No. XXX" or
 	// what row-visibility/search-by-number/range filtering key off (see
-	// dexNumber below). A regional-form row's id is its own variety pseudo-id
+	// dexNumber below). A regional or alternate form's row's id is its own variety pseudo-id
 	// (e.g. 10091 for rattata-alola), never the base species' id.
 	id: number;
 	// The National Dex number ("No. 019") — identical across a species'
-	// default row and every regional-form row it has, unlike id above. This
+	// default row and every form's row it has, unlike id above. This
 	// is what search-by-number, dex-range display, and the Traits filter's
 	// FOSSIL_IDS lookup should compare against.
 	dexNumber: number;
 	name: string;
-	// Human label for a regional/alternate form ("Alolan"), null for a
-	// species' default row — see formatPokemonDisplayName in
+	// Human label for a regional or alternate form ("Alolan", "Wash"), and for a
+	// default form the games name beside one ("Midday" Lycanroc); null for any
+	// other default row, so it doesn't tell a default row (id === dexNumber
+	// does) — see formatPokemonDisplayName in
 	// utils/pokemonDisplay.ts for how this composes with `name` for display.
 	formLabel: string | null;
 	// PokeAPI's own pokemon.name, the variety slug ("rattata-alola",
@@ -196,8 +199,8 @@ export interface PokedexTableRow {
 	pokemonName: string;
 	// Precomputed generation membership for the enabledGenerations
 	// row-visibility filter: a default row's is derived from dexNumber
-	// falling inside a GENERATIONS range (today's behavior); a regional-form
-	// row's is its form's own (deriveRegionalForms' generationId), since a form
+	// falling inside a GENERATIONS range (today's behavior); a regional or
+	// alternate form's row's is the form's own (the hand-kept tables), since a form
 	// belongs to whichever generation actually introduced it (Alolan forms
 	// are Gen 7) regardless of its base species' original dex number/gen —
 	// disabling Gen 7 should hide Alolan Rattata even with Gen 1 enabled.
@@ -239,7 +242,7 @@ export interface PokedexTableRow {
 	// unambiguous Hoenn place like "mirage-tower-area" has no prefix at all
 	// and would silently fall out of a prefix-guessing grouping. Empty for a
 	// Pokemon never found in the wild (starter, evolve-only, legendary/
-	// mythical, gift) AND for any regional-form row (the builder reads base
+	// mythical, gift) AND for any form's row (the builder reads base
 	// Pokémon's only). Kept unfiltered by Active Gen here, same
 	// reasoning/shape as heldItemsAllGens above — scoped by
 	// utils/activeGenScope.ts's scopeToActiveGen at display time.

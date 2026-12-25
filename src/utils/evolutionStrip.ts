@@ -65,7 +65,7 @@ export interface EvolutionStrip {
 // null when the member has no line (Rotom's forms, Tauros) or isn't in the
 // chain it was given. `allRows` is every row of the Data pack, whatever
 // generations are on: a stage it lacks is a form that can't be a member
-// (Midnight Lycanroc) and is left out, while one whose generation is off is
+// (three-segment Dudunsparce) and is left out, while one whose generation is off is
 // drawn and says so.
 export function evolutionStrip(
 	chain: EvolutionNode,

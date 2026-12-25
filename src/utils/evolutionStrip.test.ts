@@ -150,16 +150,19 @@ describe("evolutionStrip, from the pack", () => {
 		return evolutionStrip(chain, id, allRows, [], 9);
 	};
 
-	it("leaves out a stage that can't be a member, however its generation is set (Midnight Lycanroc)", () => {
-		const chain = repository.getEvolutionChain(744);
-		expect(chain?.children.map((c) => c.id)).toEqual([745, 10126, 10152]);
-		// One stage left after Rockruff, so a plain line, not a branch behind "+N".
-		const strip = stripOf(744);
-		expect(strip?.stages.map((s) => s.pokemonName)).toEqual(["rockruff", "lycanroc-midday"]);
-		expect(strip?.branches).toEqual([]);
+	it("offers every form of a stage that has a row, under its row's name (Lycanroc)", () => {
+		expect(stripOf(744)?.stages.map((s) => s.pokemonName)).toEqual(["rockruff"]);
+		expect(show(stripOf(744)?.branches ?? [])).toEqual(["Midday lycanroc", "Midnight lycanroc", "Dusk lycanroc"]);
+		expect(show(stripOf(10126)?.stages ?? [])).toEqual(["rockruff", "Midnight lycanroc*"]);
 	});
 
-	it("leaves out three-segment Dudunsparce", () => {
+	it("follows an alternate form's own line, and has none for one that nothing evolves into", () => {
+		expect(show(stripOf(10027)?.stages ?? [])).toEqual(["Small pumpkaboo*", "Small gourgeist"]);
+		expect([10272, 10009].map(stripOf)).toEqual([null, null]);
+	});
+
+	it("leaves out a stage that can't be a member, so its line has no branch (three-segment Dudunsparce)", () => {
+		expect(repository.getEvolutionChain(206)?.children.map((c) => c.id)).toEqual([982, 10255]);
 		expect(stripOf(206)?.stages.map((s) => s.pokemonName)).toEqual(["dunsparce", "dudunsparce-two-segment"]);
 		expect(stripOf(206)?.branches).toEqual([]);
 	});

@@ -71,6 +71,9 @@ export const EMPTY_FILTERS: PokedexFilters = {
 export function matchesSearch(row: Pick<PokedexTableRow, "name" | "formLabel" | "dexNumber">, search: string): boolean {
 	if (!search.trim()) return true;
 	const needle = search.trim().toLowerCase();
+	// A bare number is a dex number, or part of a name (Porygon2), but not of a
+	// form's label: "10" is Caterpie, not 10% Zygarde.
+	if (/^\d+$/.test(needle)) return row.name.includes(needle) || String(row.dexNumber) === needle;
 	return formatPokemonDisplayName(row).toLowerCase().includes(needle) || String(row.dexNumber) === needle;
 }
 

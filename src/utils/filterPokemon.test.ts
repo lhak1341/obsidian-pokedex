@@ -4,6 +4,8 @@ import { EMPTY_FILTERS, type FilterContext, familyOnlyIds, filterPokemon as filt
 import { makeRegionalFormRow, makeRow } from "../data/__fixtures__/rows";
 import { type ActiveGenRow, scopeRowsToActiveGen } from "./activeGenScope";
 import { FILTER_GROUP_KEYS } from "./filterGroups";
+import { bundledPack } from "../data/bundledPack";
+import { pokemonNameText } from "./pokemonDisplay";
 import { SAMPLE_ROWS, sampleFilters } from "./__fixtures__/filterGroupSamples";
 
 // filterPokemon takes rows already scoped to an Active Gen (ActiveGenRow).
@@ -328,6 +330,29 @@ describe("family search", () => {
 		it("counts a near-miss match as a direct match", () => {
 			expect(only({ search: "pikachoo", familySearch: true })).toEqual([26, 172, 10100]);
 		});
+	});
+});
+
+// Over the committed pack: the labels are what a search reads.
+describe("searching a species with several forms", () => {
+	const packRows = bundledPack.records("rows").map((r): PokedexTableRow => ({ ...r, encounterLocationsAllGens: [] }));
+	const found = (search: string) => filterPokemon(packRows, { ...EMPTY_FILTERS, search }).map((r) => pokemonNameText(r));
+
+	it("finds every form by the species' name, its default form by its own too", () => {
+		expect(found("lycanroc")).toEqual(["Midday Lycanroc", "Midnight Lycanroc", "Dusk Lycanroc"]);
+		expect(found("midday")).toEqual(["Midday Lycanroc"]);
+		expect(found("rotom")).toEqual(["Rotom", "Heat Rotom", "Wash Rotom", "Frost Rotom", "Fan Rotom", "Mow Rotom"]);
+	});
+
+	it("reads a number as a dex number or part of a name, never as part of a form's label (10% Zygarde)", () => {
+		expect(found("10")).toEqual(["Caterpie"]);
+		expect(found("50")).toEqual(["Diglett", "Alolan Diglett"]);
+		expect(found("2")).toEqual(["Ivysaur", "Porygon2"]);
+		expect(found("10%")).toEqual(["10% Zygarde"]);
+	});
+
+	it("still finds them by a misspelt species name", () => {
+		expect(found("lycanrok")).toEqual(["Midday Lycanroc", "Midnight Lycanroc", "Dusk Lycanroc"]);
 	});
 });
 

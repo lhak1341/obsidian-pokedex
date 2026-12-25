@@ -11,6 +11,7 @@ import {
 	type TypeName,
 	VERSION_TO_GENERATION,
 } from "./constants";
+import { ALTERNATE_FORMS } from "../../scripts/alternate-forms";
 import { bundledPack } from "./bundledPack";
 import { findHoldableItem, hasHeldItems, holdableItem, holdableItems, holdableItemsIn } from "./holdableItems";
 import { abilityName, findAbility } from "./abilityNames";
@@ -155,16 +156,17 @@ describe("Pokémon names", () => {
 		}
 	});
 
-	it("lists only Regional forms beyond the dex, each at its form's own generation", () => {
+	it("lists only Regional and Alternate forms beyond the dex, each at its form's own generation", () => {
 		const suffixes = Object.keys(REGIONAL_FORMS).sort((a, b) => b.length - a.length);
 		expect(forms.length).toBeGreaterThan(0);
 		for (const [name, { id, generation }] of forms) {
 			// PokeAPI's variety ids start at 10001.
 			expect(id > 10000, `${name} id ${id}`).toBe(true);
 			const suffix = suffixes.find((s) => name.endsWith(`-${s}`));
-			expect(suffix, `${name} is not a Regional form`).toBeDefined();
+			const form = name in ALTERNATE_FORMS ? ALTERNATE_FORMS[name] : suffix ? REGIONAL_FORMS[suffix] : undefined;
+			expect(form, `${name} is neither a Regional nor an Alternate form`).toBeDefined();
 			expect(GENERATION_IDS.has(generation), `${name} generation ${generation}`).toBe(true);
-			expect(generation, name).toBe(suffix ? REGIONAL_FORMS[suffix].generationId : -1);
+			expect(generation, name).toBe(form?.generationId);
 		}
 		expect(new Set(forms.map(([, { id }]) => id)).size).toBe(forms.length);
 	});

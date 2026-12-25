@@ -29,8 +29,8 @@ function capitalize(word: string): string {
 	return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
-// "low key" -> "Low Key": a form label is lowercase, capitalized by CSS where
-// it is a card name, but here it sits inside a plain method label.
+// "low key" -> "Low Key": a sibling card's label is lowercase, capitalized by CSS
+// where it is a card name, but here it sits inside a plain method label.
 function titleCase(words: string): string {
 	return words.split(" ").map(capitalize).join(" ");
 }

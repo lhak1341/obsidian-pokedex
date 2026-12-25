@@ -405,6 +405,91 @@ describe("buildPack", () => {
 		expect(imageExceptions).toEqual({ "images/10902-shiny.png": null });
 	});
 
+	// Basculin's three stripes, of which only the white one evolves: PokeAPI
+	// gates both routes on it. The names are ALTERNATE_FORMS' own.
+	function basculinRecords(): Record<string, unknown> {
+		const varieties = (names: [string, number][]) =>
+			names.map(([name, id], i) => ({ is_default: i === 0, pokemon: resource(name, `/api/v2/pokemon/${id}/`) }));
+		const species = (id: number, name: string, names: [string, number][]) => ({
+			...bulbasaurSpecies, id, name, evolution_chain: { url: "/api/v2/evolution-chain/280/" }, varieties: varieties(names),
+		});
+		const pokemon = (id: number, name: string) => ({
+			...bulbasaur, id, name, sprites: sprites(id), forms: [resource(name, `/api/v2/pokemon-form/${id}/`)],
+		});
+		const text = (flavor_text: string) => ({ flavor_text_entries: [{ flavor_text, language: resource("en"), version: resource("sword") }] });
+		const route = (to: string) => ({
+			trigger: resource("recoil-damage"),
+			required_pokemon_form: resource("basculin-white-striped", "/api/v2/pokemon-form/10247/"),
+			evolved_pokemon_form: resource(to, "/api/v2/pokemon-form/999/"),
+		});
+		return {
+			...records(),
+			"pokemon-species": {
+				results: [resource("basculin", "/api/v2/pokemon-species/550/"), resource("basculegion", "/api/v2/pokemon-species/902/")],
+			},
+			"pokemon-species/550": species(550, "basculin", [["basculin-red-striped", 550], ["basculin-blue-striped", 10016], ["basculin-white-striped", 10247]]),
+			"pokemon-species/902": species(902, "basculegion", [["basculegion-male", 902], ["basculegion-female", 10248]]),
+			"pokemon/550": pokemon(550, "basculin-red-striped"),
+			"pokemon/10016": pokemon(10016, "basculin-blue-striped"),
+			"pokemon/10247": pokemon(10247, "basculin-white-striped"),
+			"pokemon/902": pokemon(902, "basculegion-male"),
+			"pokemon/10248": pokemon(10248, "basculegion-female"),
+			"pokemon-form/10016": text("Blue."),
+			"pokemon-form/10247": text("White."),
+			"pokemon-form/10248": text("Female."),
+			"pokemon/550/encounters": [],
+			"pokemon/902/encounters": [],
+			"evolution-chain/280": {
+				id: 280,
+				chain: {
+					species: resource("basculin", "/api/v2/pokemon-species/550/"),
+					evolution_details: [],
+					evolves_to: [{
+						species: resource("basculegion", "/api/v2/pokemon-species/902/"),
+						evolution_details: [route("basculegion-male"), route("basculegion-female")],
+						evolves_to: [],
+					}],
+				},
+			},
+		};
+	}
+
+	it("gives an alternate form a row after its default form's, both under their own names", async () => {
+		const { parts } = await built(build(basculinRecords()));
+		expect(parts.rows.map((r) => [r.id, r.dexNumber, r.name, r.pokemonName, r.formLabel, r.generationId])).toEqual([
+			[550, 550, "basculin", "basculin-red-striped", "Red-Striped", 5],
+			[10016, 550, "basculin", "basculin-blue-striped", "Blue-Striped", 5],
+			[10247, 550, "basculin", "basculin-white-striped", "White-Striped", 8],
+			[902, 902, "basculegion", "basculegion-male", "Male", 8],
+			[10248, 902, "basculegion", "basculegion-female", "Female", 8],
+		]);
+		expect(parts.rowlessForms).toEqual([]);
+		expect(parts.flavorTexts.map(([name, texts]) => [name, texts.sword])).toContainEqual(["basculin-white-striped", "White."]);
+	});
+
+	it("shows an alternate form only the evolutions it can take, and the default form's chain as before", async () => {
+		const { parts } = await built(build(basculinRecords()));
+		const shown = (id: number) => {
+			const [, chain] = parts.chains.find(([usedBy]) => usedBy.includes(id)) ?? [];
+			return [chain?.id, chain?.formLabel, (chain?.children ?? []).map((c) => [c.id, c.formLabel])];
+		};
+		const both = [[902, "male"], [10248, "female"]];
+		// The default forms' chain is as PokeAPI gives it, but for the name.
+		expect([shown(550), shown(902)]).toEqual([[550, "Red-Striped", both], [550, "Red-Striped", both]]);
+		// Only the white stripe evolves, so the female's line starts there.
+		expect(shown(10248)).toEqual([10247, "White-Striped", both]);
+		expect(shown(10247)).toEqual([10247, "White-Striped", both]);
+		expect(shown(10016)).toEqual([10016, "Blue-Striped", []]);
+		const stage = (id: number) => parts.rows.filter((r) => r.id === id).map((r) => [r.evolutionStages, r.isFinalStage]);
+		expect([stage(550), stage(10247), stage(10016)]).toEqual([[[1, false]], [[1, false]], [[0, true]]]);
+	});
+
+	it("doesn't count a form as disappeared when it gains a row", async () => {
+		const { parts } = await built(build(basculinRecords()));
+		const current = { rowlessForms: parts.rows.filter((r) => r.id === 10248) };
+		expect((await build(basculinRecords(), current)).ok).toBe(true);
+	});
+
 	it("holds each Pokémon's breeding data and its Mega and Gigantamax forms", async () => {
 		const { forms } = (await built(build(records()))).parts;
 		expect(forms.map((f) => [f.pokemonName, f.eggGroups, f.genderRate])).toEqual([

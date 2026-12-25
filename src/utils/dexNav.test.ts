@@ -73,6 +73,20 @@ describe("getAdjacentDexEntries", () => {
 		});
 	});
 
+	// A default form can carry a label of its own ("Normal Deoxys").
+	const namedDefaults: PokedexTableRow[] = [
+		makeRow({ id: 385, name: "jirachi" }),
+		makeRow({ id: 386, name: "deoxys", formLabel: "Normal" }),
+		makeRow({ id: 10001, dexNumber: 386, name: "deoxys", formLabel: "Attack" }),
+		makeRow({ id: 387, name: "turtwig" }),
+	];
+
+	it("steps onto a named default form, and off it and its siblings", () => {
+		expect(getAdjacentDexEntries(namedDefaults, 385).next?.id).toBe(386);
+		const around = [getAdjacentDexEntries(namedDefaults, 386, "Normal"), getAdjacentDexEntries(namedDefaults, 386, "Attack")];
+		expect(around.map(({ prev, next }) => [prev?.id, next?.id])).toEqual([[385, 387], [385, 387]]);
+	});
+
 	it("still lands on the default row when the currently viewed row isn't a variant", () => {
 		expect(getAdjacentDexEntries(hisuiRows, 58, null).next).toEqual({
 			id: 59,

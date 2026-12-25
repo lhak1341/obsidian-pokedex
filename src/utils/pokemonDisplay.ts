@@ -1,4 +1,4 @@
-// Composes a row's base name with its regional-form label (if any) into a
+// Composes a row's base name with its form label (if any) into a
 // single display string ("Alolan Rattata" vs plain "Rattata") — kept
 // lowercase-with-a-leading-word-boundary rather than pre-capitalized so the
 // existing text-transform: capitalize CSS convention (see CLAUDE.md's

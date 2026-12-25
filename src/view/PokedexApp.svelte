@@ -134,7 +134,7 @@
 
 	// The Scroll-to-top button (CONTEXT.md): mobile only, on the browse screen,
 	// once the list is scrolled more than a screen down. A desktop has the
-	// scrollbar and the Home key; a phone's list of 1,082 has neither.
+	// scrollbar and the Home key; a phone's list of 1,137 has neither.
 	const mobile = Platform.isMobile;
 	let scrolledFar = $state(false);
 	function onScroll() {

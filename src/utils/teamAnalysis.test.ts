@@ -218,6 +218,10 @@ describe("analyseTeam: members that can't be shown", () => {
 		expect(analyse(["meoth", "pidgeo"], 9).members.map((m) => m.suggestion)).toEqual(["meowth", "pidgeot"]);
 	});
 
+	it("offers a species' default form for its bare name, not the form with the shortest name", () => {
+		expect(analyse(["lycanroc", "deoxis", "shaymin"], 9).members.map((m) => m.suggestion)).toEqual(["lycanroc-midday", "deoxys-normal", "shaymin-land"]);
+	});
+
 	it("suggests nothing when no name is close", () => {
 		expect(analyse(["qqqqqqqqqq", "xyz"], 9).members.map((m) => [m.uncounted, m.suggestion])).toEqual([
 			["unknown", null],

@@ -27,7 +27,7 @@ function byKey<K, T>(records: readonly T[], keyOf: (record: T) => K): Map<K, T> 
 }
 
 // Every Pokémon's capture places, by its PokeAPI name, in the shape a row
-// holds them. A Pokémon with none (a regional form's row among them) is absent.
+// holds them. A Pokémon with none (any form's row among them) is absent.
 function capturePlacesByName(encounters: readonly PackEncounters[]): Map<string, CapturePlace[]> {
 	const byName = new Map<string, CapturePlace[]>();
 	for (const [pokemonName, generationId, region, places] of encounters) {
@@ -117,7 +117,7 @@ export class PokedexRepository {
 		);
 	}
 
-	// Every browse row, in the table's order: by dex number, a regional form
+	// Every browse row, in the table's order: by dex number, a form
 	// after its base Pokémon. All generations; the caller filters. The same
 	// array and row objects on every ask, so scopeToActiveGen's per-row memo
 	// serves every open leaf, and nothing may change them in place.
@@ -135,7 +135,7 @@ export class PokedexRepository {
 	}
 
 	// The row fields of any Pokémon with a detail screen: a browse row, or a form
-	// that has none (Lycanroc Midnight), which only an evolution card opens.
+	// that has none (three-segment Dudunsparce), which only an evolution card opens.
 	private screenRowOf(id: number): PokedexTableRow | undefined {
 		this.screensById ??= byKey(
 			[...this.getTableRows(), ...this.pack.records("rowlessForms").map((row) => ({ ...row, encounterLocationsAllGens: [] }))],

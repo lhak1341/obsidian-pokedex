@@ -1,10 +1,9 @@
 import type { PokedexTableRow } from "../data/types";
 
 // The prev/next-Pokemon nav strip walks the National Dex sequence by default
-// row (formLabel === null defines the sequence's own dexNumber ordering —
-// stepping "next" from #018 Pidgeot always reaches #019, never a regional
-// form's own dexNumber, since a regional form always shares its base
-// species' dexNumber). But when the CURRENTLY VIEWED row is itself a
+// row, the one whose id is its dexNumber (its formLabel doesn't tell: a default
+// form can have one, "Normal Deoxys"). Stepping "next" from #018 Pidgeot always
+// reaches #019, never a form's row, which shares its species' dexNumber. But when the CURRENTLY VIEWED row is itself a
 // regional variant (e.g. Hisuian Growlithe), landing on #019's default row
 // would silently drop the user out of the variant line they're browsing —
 // so getAdjacentDexEntries prefers a same-formLabel sibling at the target
@@ -35,7 +34,7 @@ export function getAdjacentDexEntries(
 	currentFormLabel: string | null = null,
 ): { prev: DexNavEntry | null; next: DexNavEntry | null } {
 	const defaultRows = rows
-		.filter((r) => r.formLabel === null)
+		.filter((r) => r.id === r.dexNumber)
 		.sort((a, b) => a.dexNumber - b.dexNumber);
 	const index = defaultRows.findIndex((r) => r.dexNumber === currentDexNumber);
 	if (index === -1) return { prev: null, next: null };

@@ -2,8 +2,14 @@
 	"commit": "b8b5ba7f990ced20bdffdb902685a9ea69df1931",
 	"date": "2026-12-13",
 	"imageExceptions": {
+		"images/10158-shiny-artwork.png": null,
+		"images/10158-home.png": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/10158.png",
+		"images/10158-shiny-home.png": null,
+		"images/10159-shiny-artwork.png": null,
+		"images/10159-home.png": "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/10159.png",
+		"images/10159-shiny-home.png": null,
 		"images/garchomp-mega-z-shiny-artwork.png": null,
 		"images/tatsugiri-curly-mega-shiny-artwork.png": null
 	},
-	"fingerprint": "0c3cbda908d85adc0b724513e3990ab638cb3e67204e0b767ea92878dfd0186e"
+	"fingerprint": "715a26ff8b877d997bf871f6aec2a9379266f3e4190e7683ee63fa9688b40674"
 }

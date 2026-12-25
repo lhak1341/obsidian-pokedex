@@ -3,6 +3,7 @@
 // reads and writes. Which moves, abilities, items and types: named-records.ts,
 // held-items.ts and type-chart.ts.
 
+import { alternateForm, handKeptLabel } from "./alternate-forms";
 import { itemImagePath } from "../src/data/cachePaths";
 import { collectChainIds } from "../src/data/chainIds";
 import { GENERATIONS } from "../src/data/constants";
@@ -29,7 +30,9 @@ import { HAND_KEPT_ITEMS, keptItems, oneItemPerName, type RawHeldItem, type RawI
 import { ALL_IMAGE_SUFFIXES, imageRequests, type ImageSources } from "./image-sources";
 import { byName, englishName, gameMoves, moveRows, type RawAbilityName, type RawName, sharedKeys } from "./named-records";
 import {
+	alternateFormIds,
 	canonicalizeEvolutionChain,
+	chainOfAlternateForm,
 	deriveGigantamaxForms,
 	deriveMegaForms,
 	deriveRegionalForms,
@@ -75,12 +78,15 @@ export type BuildResult =
 type FormPokemon = RawPokemon & { forms: NamedApiResource[] };
 type RawPackItem = RawHeldItem & { sprites: { default: string | null } };
 
-// One detail screen's records: a browse row's (a species' default Pokémon or a
-// regional form), or those of a Chain member without one.
+// One detail screen's records: a browse row's (a species' default Pokémon, a
+// regional form or an alternate form), or those of a Chain member without one.
 interface Entry {
 	pokemon: FormPokemon;
 	species: RawSpecies;
+	// The species' whole chain, or an alternate form's part of it, with the form
+	// that part starts at (chainOfAlternateForm).
 	chain: RawEvolutionChainLink;
+	startsAt: string | null;
 }
 
 export async function buildPack(
@@ -102,13 +108,18 @@ export async function buildPack(
 	const needAll = <T>(kind: string, resources: readonly NamedApiResource[]): T[] =>
 		resources.map((r) => need<T>(`${kind}/${idFromUrl(r.url)}`)).filter((record) => record !== undefined);
 
-	const chains = new Map<number, RawEvolutionChainLink | undefined>();
-	const chainOf = (id: number) => {
+	const chains = new Map<number, { raw: RawEvolutionChain; whole: RawEvolutionChainLink } | undefined>();
+	const chainOf = (species: RawSpecies, pokemonName: string): Pick<Entry, "chain" | "startsAt"> | undefined => {
+		const id = idFromUrl(species.evolution_chain.url);
 		if (!chains.has(id)) {
 			const raw = need<RawEvolutionChain>(`evolution-chain/${id}`);
-			chains.set(id, raw && canonicalizeEvolutionChain(raw).chain);
+			chains.set(id, raw && { raw, whole: canonicalizeEvolutionChain(raw).chain });
 		}
-		return chains.get(id);
+		const chain = chains.get(id);
+		if (!chain) return undefined;
+		if (!alternateForm(pokemonName)) return { chain: chain.whole, startsAt: null };
+		const { raw, startsAt } = chainOfAlternateForm(chain.raw, species.name, pokemonName);
+		return { chain: canonicalizeEvolutionChain(raw).chain, startsAt };
 	};
 
 	const imageExceptions: ImageExceptions = {};
@@ -128,17 +139,17 @@ export async function buildPack(
 	for (const id of dexIds.sort((a, b) => a - b)) {
 		const species = need<RawSpecies>(`pokemon-species/${id}`);
 		const base = need<FormPokemon>(`pokemon/${id}`);
-		// Base Pokémon only: a regional form's row has no capture places.
+		// Base Pokémon only: a regional or alternate form's row has no capture places.
 		const places = need<RawEncounter[]>(`pokemon/${id}/encounters`);
 		if (base && places) encounters.push(...groupPlaces(base.name, capturePlaces(places, regions)));
 		if (!species) continue;
 		speciesById.set(id, species);
-		const chain = chainOf(idFromUrl(species.evolution_chain.url));
-		const formIds = deriveRegionalForms(species).map((f) => f.id).sort((a, b) => a - b);
+		const formIds = [...deriveRegionalForms(species).map((f) => f.id), ...alternateFormIds(species)].sort((a, b) => a - b);
 		for (const raw of [base, ...formIds.map((form) => need<FormPokemon>(`pokemon/${form}`))]) {
-			if (!raw || !chain) continue;
+			const chain = raw && chainOf(species, raw.name);
+			if (!chain) continue;
 			checkImages(raw.id, raw.id, raw.sprites);
-			entries.push({ pokemon: raw, species, chain });
+			entries.push({ pokemon: raw, species, ...chain });
 		}
 	}
 
@@ -148,14 +159,14 @@ export async function buildPack(
 	const rowless = [...rowlessIds].sort((a, b) => a - b).flatMap((id): Entry[] => {
 		const raw = need<FormPokemon>(`pokemon/${id}`);
 		const species = [...speciesById.values()].find((s) => s.varieties.some((v) => idFromUrl(v.pokemon.url) === id));
-		const chain = species && chainOf(idFromUrl(species.evolution_chain.url));
-		if (!raw || !chain) {
+		const chain = raw && species && chainOf(species, raw.name);
+		if (!chain) {
 			// With every file there, a member of no species up to the last dex number.
 			if (missing.size === 0) throw new Error(`Pokémon ${id} is in an evolution chain but in no species`);
 			return [];
 		}
 		checkImages(id, id, raw.sprites);
-		return [{ pokemon: raw, species, chain }];
+		return [{ pokemon: raw, species, ...chain }];
 	});
 	const screens = [...entries, ...rowless];
 
@@ -167,7 +178,7 @@ export async function buildPack(
 
 	const flavorTexts = screens.map(({ pokemon, species }): PackParts["flavorTexts"][number] => {
 		const texts = extractFlavorTexts(species);
-		if (resolveRegionalFormSuffix(pokemon, species) === undefined) return [pokemon.name, texts];
+		if (resolveRegionalFormSuffix(pokemon, species) === undefined && !alternateForm(pokemon.name)) return [pokemon.name, texts];
 		const form = pokemon.forms.find((f) => f.name === pokemon.name);
 		if (!form) throw new Error(`${pokemon.name} has no pokemon-form of its own name`);
 		const own = need<RawPokemonForm>(`pokemon-form/${idFromUrl(form.url)}`);
@@ -234,7 +245,8 @@ export async function buildPack(
 
 	const disappeared = [
 		...gone("rows", current.rows, rows, (r) => r.pokemonName),
-		...gone("rowlessForms", current.rowlessForms, rowlessForms, (r) => r.pokemonName),
+		// One that gained a row is still there.
+		...gone("rowlessForms", current.rowlessForms, [...rowlessForms, ...rows], (r) => r.pokemonName),
 		...gone("moves", current.moves, moves, (m) => m.name),
 		...gone("abilities", current.abilities, abilities, (a) => a.name),
 		...gone("items", current.items, items, (i) => i.name),
@@ -288,13 +300,26 @@ function groupMoves(pokemonName: string, moves: readonly MoveEntry[]): PackLearn
 }
 
 // An entry's evolution chain, scoped to its own form as its detail screen shows it.
-function shownChain({ pokemon, species, chain }: Entry, speciesById: ReadonlyMap<number, RawSpecies>): Promise<EvolutionNode> {
+async function shownChain({ pokemon, species, chain, startsAt }: Entry, speciesById: ReadonlyMap<number, RawSpecies>): Promise<EvolutionNode> {
 	const varieties = (dexNumber: number) =>
 		(speciesById.get(dexNumber)?.varieties ?? []).map((v) => ({ name: v.pokemon.name, id: idFromUrl(v.pokemon.url) })).filter((v) => v.id > 0);
-	return resolveEvolutionVarietyIds(
+	const root = await resolveEvolutionVarietyIds(
 		normalizeEvolutionChainForViewed(chain, { id: pokemon.id, pokemonName: pokemon.name, speciesName: species.name }),
 		(dexNumber) => Promise.resolve(varieties(dexNumber)),
 	);
+	// The root has its species' default id: the part of a chain an alternate form
+	// starts is that form's.
+	const start = varieties(root.dexNumber).find((v) => v.name === startsAt);
+	return withHandKeptLabels(start ? { ...root, id: start.id } : root, (node) => varieties(node.dexNumber).find((v) => v.id === node.id)?.name);
+}
+
+// Each member the chain left unlabelled, named as its row is: siblings label each
+// other (labelSiblingVarieties), but a lone card has none to do it (Small
+// Pumpkaboo, Chest Gimmighoul).
+function withHandKeptLabels(node: EvolutionNode, nameOf: (node: EvolutionNode) => string | undefined): EvolutionNode {
+	const name = nameOf(node);
+	const label = node.formLabel ?? (name === undefined ? null : handKeptLabel(name));
+	return { ...node, formLabel: label, children: node.children.map((child) => withHandKeptLabels(child, nameOf)) };
 }
 
 const formLabels = (node: EvolutionNode): [id: number, label: string | null][] => [[node.id, node.formLabel], ...node.children.flatMap(formLabels)];

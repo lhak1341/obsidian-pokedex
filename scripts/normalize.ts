@@ -22,6 +22,7 @@ import type {
 	MoveEntry,
 	StatBlock,
 } from "../src/data/types";
+import { alternateForm, handKeptLabel } from "./alternate-forms";
 import type {
 	NamedApiResource,
 	RawAbility,
@@ -649,8 +650,9 @@ export function evolutionFamilyDepth(link: RawEvolutionChainLink): number {
 // evolutions, Raichu, Gourgeist (gated per Pumpkaboo size), Wormadam (per
 // Burmy cloak), Vivillon (per pattern) and others. So:
 // - base_form survives only when it names a regional variety (REGIONAL_FORMS)
-//   of the parent: a size, cloak, pattern or Own Tempo Rockruff gates
-//   nothing a row here can be.
+//   of the parent: a size, cloak, pattern or Own Tempo Rockruff
+//   gates nothing for a default or regional row. An alternate form's row (Small
+//   Pumpkaboo) needs those gates, so chainOfAlternateForm reads them first.
 // - evolved_form is dropped when it names the child's own default form
 //   (by name, or a pokemon-form id equal to the species id, as default forms
 //   number like their species: lycanroc-midday is pokemon-form 745). Any
@@ -711,8 +713,9 @@ export interface FormEvolutionReach {
 // An entry gated on a form the app doesn't model as regional (Deerling's
 // seasons, Shellos' west/east sea, Basculin's white stripe) is treated as
 // open to every form — same REGIONAL_FORMS filter inferAncestorFormSuffix
-// uses, so those species keep their species-wide value instead of
-// being split into rows that don't exist.
+// uses, so those species keep their species-wide value. An alternate form's
+// row (White-Striped Basculin) has had its chain cut to its own routes by
+// then (chainOfAlternateForm).
 function isRegionalFormGate(baseForm: { name: string }, parentSpeciesName: string): boolean {
 	const suffix = extractFormSuffix(baseForm.name, parentSpeciesName);
 	return suffix !== undefined && suffix in REGIONAL_FORMS;
@@ -822,7 +825,7 @@ export function extractFlavorTexts(
 	return texts;
 }
 
-// A regional form's Pokédex text where its pokemon-form has some for a tab,
+// A regional or alternate form's Pokédex text where its pokemon-form has some for a tab,
 // else the species' (shared with the base form): Alolan Rattata reads its own
 // Sun/Moon entry but Rattata's FireRed one, the only text that game has.
 export function withFormFlavorTexts(
@@ -862,6 +865,51 @@ export function normalizeHeldItemDetails(
 			};
 		})
 		.filter((h) => h.rarities.length > 0);
+}
+
+// The ids of a species' alternate forms that get a row (CONTEXT.md "Alternate
+// form"), which ALTERNATE_FORMS names in full.
+export function alternateFormIds(species: RawSpecies): number[] {
+	return species.varieties.filter((v) => alternateForm(v.pokemon.name)).map((v) => idFromUrl(v.pokemon.url)).filter((id) => id > 0);
+}
+
+// The part of its species' raw chain an alternate form is in, read before
+// canonicalizeEvolutionChain drops the gates on such forms, and the alternate
+// form that part starts at (null: the whole chain, from its first species).
+//
+// A form the chain evolves into by name keeps the whole chain, siblings included
+// (Midnight Lycanroc), unless its route is gated on another alternate form: its
+// line is then that one's (Small Gourgeist is on Small Pumpkaboo's, Female
+// Basculegion on White-Striped Basculin's). Any other is on the species' link but
+// never reached from below: nothing evolves into Bloodmoon Ursaluna, Eternal
+// Floette or Partner Pikachu. So its line starts at itself, with the evolutions
+// open to every form or gated on it: Blue-Striped Basculin has none.
+export function chainOfAlternateForm(
+	raw: RawEvolutionChain, speciesName: string, pokemonName: string,
+): { raw: RawEvolutionChain; startsAt: string | null } {
+	const link = findSpecies(raw.chain, speciesName);
+	if (!link) throw new Error(`${speciesName} is not in its own evolution chain`);
+	const gateOf = (d: EvolutionDetail) => (d.base_form ?? d.required_pokemon_form)?.name;
+	const route = link.evolution_details.find((d) => (d.evolved_form ?? d.evolved_pokemon_form)?.name === pokemonName);
+	if (route) {
+		const gate = gateOf(route);
+		const parent = parentOf(raw.chain, link);
+		return gate !== undefined && parent && alternateForm(gate) ? chainOfAlternateForm(raw, parent.species.name, gate) : { raw, startsAt: null };
+	}
+	const evolves_to = link.evolves_to.flatMap((child) => {
+		const evolution_details = child.evolution_details.filter((d) => [undefined, pokemonName].includes(gateOf(d)));
+		return evolution_details.length > 0 || child.evolution_details.length === 0 ? [{ ...child, evolution_details }] : [];
+	});
+	return { raw: { ...raw, chain: { ...link, evolution_details: [], evolves_to } }, startsAt: pokemonName };
+}
+
+function parentOf(root: RawEvolutionChainLink, link: RawEvolutionChainLink): RawEvolutionChainLink | undefined {
+	if (root.evolves_to.includes(link)) return root;
+	for (const child of root.evolves_to) {
+		const found = parentOf(child, link);
+		if (found) return found;
+	}
+	return undefined;
 }
 
 // One regional form a species has (CONTEXT.md "Regional form"), as
@@ -926,11 +974,9 @@ const MEGA_SUFFIX_LABELS = new Map([["", "Mega"], ["-x", "Mega X"], ["-y", "Mega
 // "toxtricity-amped"/"toxtricity-low-key"; Urshifu:
 // "urshifu-single-strike"/"urshifu-rapid-strike") gets a SEPARATE Gigantamax
 // variety per one ("toxtricity-amped-gmax", "toxtricity-low-key-gmax", ...),
-// not one shared "{species}-gmax". Since this app only ever browses a
-// species' `is_default` variety (the other personality/strike variants
-// aren't separately browsable, a pre-existing gap, not a new one), this
-// naturally only ever surfaces the one Gigantamax form relevant to whichever
-// row is actually being viewed.
+// not one shared "{species}-gmax". Each of
+// those has a row of its own (ALTERNATE_FORMS), and so gets only its own
+// Gigantamax form.
 export function deriveGigantamaxForms(pokemon: Pick<RawPokemon, "name">, species: RawSpecies): GigantamaxFormSummary[] {
 	const gmaxName = `${pokemon.name}-gmax`;
 	return species.varieties
@@ -976,14 +1022,14 @@ function findSpecies(link: RawEvolutionChainLink, name: string): RawEvolutionCha
 // part of their own. `chain` is the species' whole raw chain, canonicalized.
 export function toPackRow(pokemon: RawPokemon, species: RawSpecies, chain: RawEvolutionChainLink): PackRow {
 	const formSuffix = resolveRegionalFormSuffix(pokemon, species);
-	const form = formSuffix ? REGIONAL_FORMS[formSuffix] : undefined;
+	const form = formSuffix ? REGIONAL_FORMS[formSuffix] : alternateForm(pokemon.name);
 	return {
 		id: pokemon.id,
 		dexNumber: species.id,
-		formLabel: form?.label ?? null,
+		formLabel: form?.label ?? handKeptLabel(pokemon.name),
 		generationId: form?.generationId ?? resolveGenerationId(species.id),
 		// Always the clean base species name ("rattata"), identical across a
-		// species' default row and every regional-form row it has — pokemon.name
+		// species' default row and every form's row it has — pokemon.name
 		// is the raw variety slug ("rattata-alola") instead, unsuited for
 		// display; see utils/pokemonDisplay.ts's formatPokemonDisplayName for
 		// how formLabel composes back in for the UI.

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import type { PokedexTableRow } from "../../data/types";
 
-	// Unlike Mega (a same-row data overlay, see VarietyFormToggle), a regional
+	// Every row of one dex number: regional forms, and alternate ones (Wash Rotom).
+	// Unlike Mega (a same-row data overlay, see VarietyFormToggle), such a
 	// form is a genuinely separate row with its own id — "switching" here
 	// means navigating to that sibling row's own detail page via onSelect,
 	// the same callback the evolution cards already use, not swapping data

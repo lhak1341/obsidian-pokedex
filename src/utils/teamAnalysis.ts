@@ -333,10 +333,12 @@ export function isLaterGeneration(row: Pick<PokedexTableRow, "generationId">, ge
 let namesById: [string, string][] | null = null;
 
 // The known name closest to a misspelt member, by Typo tolerance's rule (closestName, CONTEXT.md); a last tie goes to the lower id.
+// A species' bare name stands for its default form, the first of its rows:
+// "lycanroc" is lycanroc-midday, not the shorter lycanroc-dusk.
 export function closestPokemonName(written: string): string | null {
 	namesById ??= [...knownPokemon()]
 		.sort(([, a], [, b]) => a.id - b.id)
-		.map(([name]): [string, string] => [name, name]);
+		.flatMap(([name, { species }]): [string, string][] => [[name, name], [species, name]]);
 	return closestName(written, namesById);
 }
 

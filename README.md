@@ -1,12 +1,12 @@
 # Pokedex
 
-**Every Pokemon, Gen 1–9, inside Obsidian.** Browse, filter, and inspect the full National Dex (1082 entries, regional forms included) from a pane in your vault, powered by [PokeAPI](https://pokeapi.co/).
+**Every Pokemon, Gen 1–9, inside Obsidian.** Browse, filter, and inspect the full National Dex (1137 entries, regional and alternate forms included) from a pane in your vault, powered by [PokeAPI](https://pokeapi.co/).
 
 ![Card view in light and dark themes, split by a diagonal: sprite tiles tinted by type, with stat sparkbars underneath](docs/images/card-view.png)
 
 ## Find the one you want
 
-Filter by Type, Generation, Ability, Stats, Rarity, EV yield, and Traits or Quirks; combine as many as you like. Here, Fire and Flying leaves six Pokemon out of 1082. Quick search takes a name or a number and works from the keyboard.
+Filter by Type, Generation, Ability, Stats, Rarity, EV yield, and Traits or Quirks; combine as many as you like. Here, Fire and Flying leaves six Pokemon out of 1137. Quick search takes a name or a number and works from the keyboard.
 
 ![Type filter open with Fire and Flying selected, narrowing the grid to six Pokemon](docs/images/type-filter.png)
 
@@ -39,7 +39,7 @@ Obsidian mobile gets the same Pokedex, laid out for a narrow screen: Card view a
 - **Mobile and narrow panes.** Runs on Obsidian mobile; a narrow pane gets a compact toolbar, a sideways-scrolling table with No. and Name pinned, and a detail screen laid out for its width.
 - **Move browser** with per-version move-list toggles (S/V, Legends: Z-A, Champions).
 - **Mega Evolution and Gigantamax.** Toggle alternate forms where available, including split Mega X/Y variants and Legends: Z-A Megas.
-- **Regional forms.** Alolan, Galarian, Hisuian, and Paldean forms appear alongside their base species.
+- **Regional and alternate forms.** Alolan, Galarian, Hisuian, and Paldean forms appear alongside their base species, and so do forms that play differently, such as Wash Rotom, Attack Deoxys, and Midnight Lycanroc.
 - **Data works offline.** All Pokemon data ships with the plugin and updates with it. Only images are downloaded, and they are saved on your device as you view Pokemon.
 - **Shiny toggle** on sprites and artwork.
 - **View history** with prev/next navigation between viewed Pokemon.

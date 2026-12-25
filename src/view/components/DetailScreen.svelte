@@ -359,7 +359,7 @@
 						<div class="name-line">
 							<p class="mon-name" role="heading" aria-level="2">{formatPokemonDisplayName(entry)}</p>
 							<!-- Favourites and Teams hold browse rows, so a form without one
-							(Lycanroc Midnight) gets neither button. -->
+							(three-segment Dudunsparce) gets neither button. -->
 							{#if entry.hasRow}
 								<FavoriteToggle active={isFavorite} onToggle={() => onToggleFavorite(entry.id)} size={18} />
 								<!-- Adding to a team (CONTEXT.md "Team"): the same menu as

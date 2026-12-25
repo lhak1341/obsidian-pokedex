@@ -6,7 +6,7 @@ How this app scopes data by generation, and the steps to add one. Gens 1-9 (#1-1
 
 - **Active Gen is its own axis.** It picks which generation's data shows (stats, moves, flavor text, held items, capture) and never which Pokemon are visible; that is the enabled-generations setting and the Gen filter. It lives in the settings tab, and the view's title shows it ("Pokedex • Gen N"). CONTEXT.md: "Generation fallback", "Active Gen scoping", "Shown game".
 - **Generation is a first-class axis.** A new game or generation is an entry in the tables below, not a mechanism of its own.
-- **Forms.** Regional forms are rows of their own, since their types, stats, abilities and moves differ. Mega and Gigantamax are toggles on the base species (CONTEXT.md "Variety toggle"). A new kind of form breaks "one species, one row", so it needs the user's go/no-go before work starts.
+- **Forms.** Regional forms are rows of their own, since their types, stats, abilities and moves differ, and so are the Alternate forms (CONTEXT.md; a new generation's go in `scripts/alternate-forms.ts`, by the rule in its header). Mega and Gigantamax are toggles on the base species (CONTEXT.md "Variety toggle"). A new kind of form breaks "one species, one row", so it needs the user's go/no-go before work starts.
 - **Out of scope:** Z-Moves, Dynamax and Terastallization (battle mechanics, not dex traits); the BDSP and Sword/Shield DLC version groups as move tabs (why: `MOVE_VERSION_TABS_BY_GEN`'s comments).
 
 ## Recipe: adding the next generation
@@ -25,6 +25,7 @@ In order; each step is independently testable. Tables are in `src/data/constants
    A new generation either joins the last type chart era or starts its own: `generationTables.test.ts` pins the era starts, and a new era needs its own game-data source added to `src/data/__fixtures__/type-chart-references-*.json`, which `typeChart.test.ts` diffs it against. `committed-pack.test.ts` pins the row count, the number of chain members without a row, the one row missing from its own chain (Manaphy) and the images PokeAPI lacks: check each that changed before updating it.
 6. **Curated tables**: PokeAPI has no field for these, so each is silently wrong until re-checked.
    - `FOSSIL_IDS`: a new fossil line.
+   - `ALTERNATE_FORMS` and `DEFAULT_FORM_LABELS` (`scripts/alternate-forms.ts`): new non-regional forms that play differently, again over the whole dex, by the rule in the file's header; nothing reports one that is missing.
    - `REGIONAL_FORMS`: the new region's forms, scanned over the *whole* dex, since forms are added to older species (18 of them for Alola).
    - `deriveMegaForms`' suffix labels (`-mega`, `-mega-x/-y/-z`), when a game adds Megas.
    - `CATEGORY_EXCEPTIONS`: a move whose Physical/Special/Status differs in one of the new games, or that the generation recategorised (PokeAPI then serves the new category for every older game too).

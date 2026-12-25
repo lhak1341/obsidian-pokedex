@@ -29,7 +29,7 @@ export type PackMove = string | [level: number, move: string];
 export type PackLearnset = [pokemonName: string, versionGroup: string, moves: Record<string, PackMove[]>];
 
 // A Pokémon's Pokédex text by flavor text tab (FLAVOR_TEXT_TABS_BY_GEN). A
-// regional form's holds its own text where PokeAPI has it, else its species'.
+// regional or alternate form's holds its own text where PokeAPI has it, else its species'.
 export type PackFlavorTexts = [pokemonName: string, texts: Record<string, string>];
 
 // An EvolutionNode without its empty fields: a missing one is null, or false
@@ -80,7 +80,7 @@ export interface PackItem extends PackNamed {
 export interface PackParts {
 	rows: PackRow[];
 	// The Chain members (CONTEXT.md) that have a detail screen but no browse row
-	// (Lycanroc Midnight), in a row's shape, with their evolution card's label as
+	// (three-segment Dudunsparce), in a row's shape, with their evolution card's label as
 	// formLabel. The parts below hold their records
 	// beside the rows', but for encounters: they have none.
 	rowlessForms: PackRow[];
