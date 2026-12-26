@@ -1,8 +1,10 @@
+import { slugText } from "../utils/pokemonDisplay";
 import { closestName } from "../utils/typoMatch";
 import { itemKey } from "./nameKeys";
 
-// The lookup the Data pack's move and ability names share (moveNames.ts,
-// abilityNames.ts).
+// The lookup the Data pack's move, ability and item names share (moveNames.ts,
+// abilityNames.ts, itemNames.ts): which record a name means, what it is called
+// on screen, and whether a search finds it.
 
 // A name as the PokeAPI slug it is written as: lower-cased, punctuation but
 // hyphens dropped, spaces as hyphens ("King's Shield" is kings-shield). How
@@ -41,6 +43,15 @@ export interface NameLookup {
 	// None when the closest is a name two records share (a bare "As One" or a
 	// typo of it names both riders); each record's own slug still suggests it.
 	closest: (written: string) => NamedRecord | null;
+	// The name to show: the English one of the record `find` gives, else the
+	// name as written, read as a slug ("fire-stone", which the pack lacks, is
+	// "Fire Stone").
+	text: (written: string) => string;
+	// Whether a search for `query` finds the record of this exact PokeAPI name:
+	// its letters and digits are inside the English name's, the PokeAPI name's
+	// or an old name's, so what is on screen is always found. A query with
+	// none finds everything.
+	matches: (name: string, query: string) => boolean;
 }
 
 // `records` is called at the first lookup, never before: importing a names
@@ -86,5 +97,12 @@ export function nameLookup(records: () => readonly WrittenRecord[]): NameLookup 
 		const name = closestName(written, suggestible);
 		return name === null ? null : named(name);
 	};
-	return { named, find, closest };
+	const text = (written: string): string => find(written)?.label ?? slugText(written);
+	let searchKeys: Map<string, string[]> | null = null;
+	const matches = (name: string, query: string): boolean => {
+		searchKeys ??= new Map(records().map(({ name: own, label, oldNames = [] }) => [own, [label, own, ...oldNames].map(itemKey)]));
+		const wanted = itemKey(query);
+		return (searchKeys.get(name) ?? [itemKey(name)]).some((key) => key.includes(wanted));
+	};
+	return { named, find, closest, text, matches };
 }

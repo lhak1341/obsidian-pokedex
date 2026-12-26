@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { itemText } from "../../data/itemNames";
 	import type { ActiveGenRow, HeldItemForGen } from "../../utils/activeGenScope";
 	import { formatEvYield, sortColumnOf, unhandledCustomCell } from "../../utils/fields";
-	import { formatDexNumber, formatItemName, formatPokemonDisplayName } from "../../utils/pokemonDisplay";
+	import { formatDexNumber, formatPokemonDisplayName } from "../../utils/pokemonDisplay";
 	import type { SortColumn, SortState } from "../../utils/sortPokemon";
 	import {
 		TABLE_COLUMNS, columnWidth, rememberedRowTextWidths, tableFrame, tableWidestRows, type TableMemory,
@@ -375,7 +376,7 @@ accessibility tree. -->
 											<span
 												class="held-item-name pkdx-info-target"
 												{...heldItemTarget(item)}
-											>{formatItemName(item.name)}</span>
+											>{itemText(item.name)}</span>
 										{/each}
 									{/if}
 								</td>

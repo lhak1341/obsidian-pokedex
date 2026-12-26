@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { createInfoDescription } from "../infoDescription.svelte";
-	import { formatItemName } from "../../utils/pokemonDisplay";
+	import { itemText } from "../../data/itemNames";
 	import InfoPopoverBox from "./InfoPopoverBox.svelte";
 
 	let { heldItems, getDescription }: {
@@ -12,7 +12,7 @@
 </script>
 
 {#each heldItems as item (item.name)}
-	<span class="held-item-entry pkdx-info-target" {...popover.target(item.name)}><span class="held-item-name">{formatItemName(item.name)}</span> ({item.rarities.join("/")}%)</span>
+	<span class="held-item-entry pkdx-info-target" {...popover.target(item.name)}><span class="held-item-name">{itemText(item.name)}</span> ({item.rarities.join("/")}%)</span>
 {/each}
 
 <InfoPopoverBox popover={popover}>

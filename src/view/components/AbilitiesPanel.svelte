@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { createInfoDescription } from "../infoDescription.svelte";
+	import { abilityText } from "../../data/abilityNames";
 	import type { AbilityEntry } from "../../data/types";
 	import InfoPopoverBox from "./InfoPopoverBox.svelte";
 
@@ -18,13 +19,13 @@
 
 <ul class="ability-list">
 	{#each abilities.filter((a) => !a.isHidden) as ability (ability.name)}
-		<li class="pkdx-info-target" {...popover.target(ability.name)}>{ability.name}</li>
+		<li class="pkdx-info-target" {...popover.target(ability.name)}>{abilityText(ability.name)}</li>
 	{/each}
 </ul>
 {#each abilities.filter((a) => a.isHidden) as ability (ability.name)}
 	<div class="hidden-ability-block">
 		<p class="hidden-ability-label">Hidden Ability</p>
-		<p class="hidden-ability-name pkdx-info-target" {...popover.target(ability.name)}>{ability.name}</p>
+		<p class="hidden-ability-name pkdx-info-target" {...popover.target(ability.name)}>{abilityText(ability.name)}</p>
 	</div>
 {/each}
 
@@ -34,7 +35,6 @@
 
 <style>
 	.ability-list {
-		text-transform: capitalize;
 		margin: 0;
 		/* Default UA/theme bullet indent is 40px — way out of proportion for
 		this compact panel (every other line here sits flush left). 18px
@@ -63,7 +63,6 @@
 	}
 	.hidden-ability-name {
 		margin: 0;
-		text-transform: capitalize;
 		width: fit-content;
 	}
 </style>

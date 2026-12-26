@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { findMove } from "../../data/moveNames";
+	import { moveText } from "../../data/moveNames";
 	import type { MoveDetail, MoveEntry } from "../../data/types";
 	import { balanceMoveColumns, movePickerColumnCount, type PreEvolutionLearnset, resolveMovePicker } from "../../utils/movePicker";
-	import { formatItemName } from "../../utils/pokemonDisplay";
+	import { slugText } from "../../utils/pokemonDisplay";
 	import { getScroller, watchSize } from "../viewportWatch";
 	import MoveTable from "./MoveTable.svelte";
 	import MoveTabs from "./MoveTabs.svelte";
@@ -81,9 +81,6 @@
 
 	const describe = (name: string) => detailsOf(name).description;
 
-	// A PokeAPI slug as text no CSS capitalizes (an option, a heading).
-	const slugText = formatItemName;
-
 	// As a sheet, the list under the tabs and filters keeps a scroller
 	// viewport of room, as MoveBrowser's `.move-list` does: a tab, search or
 	// type switch to a short list would otherwise shrink the page under the
@@ -103,7 +100,7 @@
 	<div class="picker-bar">
 	<header class="picker-header">
 		<div class="picker-title">
-			<h3 id={`${uid}-title`}>{replacing ? `Replace ${findMove(replacing)?.label ?? slugText(replacing)}` : "Add a move"}</h3>
+			<h3 id={`${uid}-title`}>{replacing ? `Replace ${moveText(replacing)}` : "Add a move"}</h3>
 			<span class="picker-subtitle">{memberLabel} · {gameLabel}</span>
 		</div>
 		<button type="button" class="lk-button" onclick={onClose}>Done</button>

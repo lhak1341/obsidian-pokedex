@@ -11,7 +11,7 @@ it("is unpacked at the first lookup, never by importing one", async () => {
 	// The class the fresh modules get is a fresh one too, unless kept.
 	vi.doMock("./DataPack", () => ({ DataPack }));
 	const [moves, abilities, items, pokemon, chart] = await Promise.all([
-		import("./moveNames"), import("./abilityNames"), import("./holdableItems"), import("./pokemonNames"), import("./typeChart"),
+		import("./moveNames"), import("./abilityNames"), import("./holdableItems"), import("./pokemonNames"), import("./typeChart"), import("./itemNames"),
 	]);
 	expect(records.mock.calls).toEqual([]);
 	moves.findMove("Surf");

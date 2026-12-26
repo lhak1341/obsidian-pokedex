@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { holdableItem } from "../../data/holdableItems";
+	import { itemText } from "../../data/itemNames";
 	import { resolveItemPicker } from "../../utils/itemPicker";
-	import { formatItemName } from "../../utils/pokemonDisplay";
 	import { createInfoDescription } from "../infoDescription.svelte";
 	import { getScroller, watchSize } from "../viewportWatch";
 	import Icon from "./Icon.svelte";
@@ -36,7 +36,7 @@
 	const view = $derived(resolveItemPicker(generation, query));
 
 	const popover = createInfoDescription((name) => holdableItem(name)?.effect ?? null);
-	const currentLabel = $derived(current === null ? null : (holdableItem(current)?.label ?? formatItemName(current)));
+	const currentLabel = $derived(current === null ? null : itemText(current));
 
 	// As a sheet, the list keeps a scroller viewport of room, as the move
 	// picker's does: a search down to a short list would otherwise shrink the

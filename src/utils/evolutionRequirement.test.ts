@@ -40,7 +40,7 @@ describe("describeEvolutionRequirement", () => {
 
 	it("labels an item evolution", () => {
 		expect(describeEvolutionRequirement(node({ item: "thunder-stone", trigger: "use-item" }))).toBe(
-			"thunder stone",
+			"Thunder Stone",
 		);
 	});
 
@@ -53,7 +53,7 @@ describe("describeEvolutionRequirement", () => {
 	});
 
 	it("labels a known-move evolution", () => {
-		expect(describeEvolutionRequirement(node({ knownMove: "mimic", trigger: "level-up" }))).toBe("Knows mimic");
+		expect(describeEvolutionRequirement(node({ knownMove: "mimic", trigger: "level-up" }))).toBe("Knows Mimic");
 	});
 
 	it("labels a party-species evolution", () => {
@@ -91,7 +91,12 @@ describe("describeEvolutionRequirement", () => {
 	it("overrides an already-matched base label when trigger is trade with a held item", () => {
 		expect(
 			describeEvolutionRequirement(node({ minLevel: 1, trigger: "trade", heldItem: "metal-coat" })),
-		).toBe("Trade (metal coat)");
+		).toBe("Trade (Metal Coat)");
+	});
+
+	it("names a held item as the game does, not by its slug", () => {
+		expect(describeEvolutionRequirement(node({ trigger: "trade", heldItem: "kings-rock" }))).toBe("Trade (King’s Rock)");
+		expect(describeEvolutionRequirement(node({ trigger: "trade", heldItem: "up-grade" }))).toBe("Trade (Upgrade)");
 	});
 
 	it("labels a trade-for-species evolution (e.g. Karrablast <-> Shelmet)", () => {
@@ -145,13 +150,13 @@ describe("describeEvolutionRequirement", () => {
 			describeEvolutionRequirement(
 				node({ usedMove: "barb-barrage", minMoveCount: 20, trigger: "strong-style-move" }),
 			),
-		).toBe("barb barrage x20");
+		).toBe("Barb Barrage x20");
 	});
 
 	it("appends a region suffix to a base label (e.g. Mime Jr. -> Galarian Mr. Mime)", () => {
 		expect(
 			describeEvolutionRequirement(node({ knownMove: "mimic", trigger: "level-up", region: "galar" })),
-		).toBe("Knows mimic (in Galar)");
+		).toBe("Knows Mimic (in Galar)");
 	});
 
 	it("returns a bare region label when no base label matched", () => {

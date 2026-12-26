@@ -1,7 +1,8 @@
 import type { ViewSettings } from "../data/types";
 import type { ActiveGenRow } from "./activeGenScope";
 import { FIELDS, type Field, type FieldKey, formatEvYield, unhandledCustomCell } from "./fields";
-import { formatItemName, formatPokemonDisplayName } from "./pokemonDisplay";
+import { itemText } from "../data/itemNames";
+import { formatPokemonDisplayName } from "./pokemonDisplay";
 import { widestRows } from "./tableWindow";
 
 // The table's own geometry for each Field (the Field itself — label, icon,
@@ -153,7 +154,7 @@ export function tableWidestRows<T extends ActiveGenRow>(rows: readonly T[], { fr
 	if (!frame.typeIcons) scores.push((row) => widths(row, "type", () => row.types.join(" ")));
 	for (const col of columns) {
 		if (col.custom === "heldItems") {
-			scores.push((row) => widths(row, col.key, () => row.heldItems.map((i) => formatItemName(i.name)).join(", ")));
+			scores.push((row) => widths(row, col.key, () => row.heldItems.map((i) => itemText(i.name)).join(", ")));
 		} else if (col.custom === "ev") {
 			scores.push((row) => row.evYield.length * 10_000 + widths(row, col.key, () => formatEvYield(row)));
 		} else if (!col.custom) {

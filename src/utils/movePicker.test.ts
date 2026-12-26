@@ -52,6 +52,8 @@ const details = new Map<string, MoveDetail>([
 	["bubble-beam", detail("water", { power: 65 })],
 	["tackle", detail("normal", { category: "physical", power: 40 })],
 	["ember", detail("fire", { power: 40 })],
+	["vice-grip", detail("normal", { category: "physical", power: 55 })],
+	["high-jump-kick", detail("fighting", { category: "physical", power: 130 })],
 ]);
 function detailsOf(name: string): MoveDetail {
 	const found = details.get(name);
@@ -102,6 +104,15 @@ describe("resolveMovePicker", () => {
 		}
 		expect(pick({ query: "   " }).searching).toBe(false);
 		expect(pick({ query: "surf" }).rows).toEqual([]);
+	});
+
+	it("finds a move by the name it shows, its PokeAPI name or an old one", () => {
+		const moves = [learned("vice-grip", "level-up"), learned("high-jump-kick", "level-up")];
+		const found = (query: string) =>
+			labels(resolveMovePicker(moves, "x-y", 6, { method: "level-up", query, type: null }, detailsOf, []).rows);
+		expect(found("Vise Grip")).toEqual(["[Level-Up]", "vice-grip"]);
+		expect(found("vice grip")).toEqual(["[Level-Up]", "vice-grip"]);
+		expect(found("hi jump")).toEqual(["[Level-Up]", "high-jump-kick"]);
 	});
 
 	it("filters by the move's type in the team's game", () => {

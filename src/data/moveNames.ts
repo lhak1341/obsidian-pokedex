@@ -31,3 +31,8 @@ export function moveKey(written: string): string {
 // The move a misspelt one most likely meant ("Did you mean Thunderbolt?"), by
 // the shared rule (NameLookup.closest).
 export const closestMove: (written: string) => MoveName | null = lookup.closest;
+
+// A move's name to show, and whether a search finds it (NameLookup.text,
+// NameLookup.matches).
+export const moveText: (written: string) => string = lookup.text;
+export const moveMatches: (name: string, query: string) => boolean = lookup.matches;

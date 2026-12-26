@@ -1,15 +1,14 @@
 import type { TypeName } from "../data/constants";
 import { knownGeneration, knownPokemon } from "../data/pokemonNames";
-import { type AbilityName, closestAbility, findAbility } from "../data/abilityNames";
+import { type AbilityName, abilityText, closestAbility, findAbility } from "../data/abilityNames";
 import { applyDefenceEffects, defenceAbilityEffects } from "../data/defenceAbilities";
 import { type TypeChartUse, typeChartUse } from "../data/fixedDamageMoves";
 import { findHoldableItem, hasHeldItems, type HoldableItem } from "../data/holdableItems";
-import { closestMove, findMove, moveKey, type MoveName } from "../data/moveNames";
+import { closestMove, findMove, moveKey, type MoveName, moveText } from "../data/moveNames";
 import { averageHits } from "../data/multiHitMoves";
 import type { AbilityEntry, MoveDetail, PokedexTableRow } from "../data/types";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
 import { type MoveForGame, resolveMoveForGame } from "./moveForGame";
-import { formatItemName } from "./pokemonDisplay";
 import { hasAbilities, isTeamGame, teamGame, type TeamNote } from "./teamNote";
 import type { RosterMember } from "./teamRoster";
 import { closestName } from "./typoMatch";
@@ -352,7 +351,7 @@ function memberMoves(member: RosterMember, generation: number | null, game: stri
 	return member.moveNames.map((name) => {
 		const known = findMove(name);
 		const key = moveKey(name);
-		const label = known?.label ?? formatItemName(name);
+		const label = moveText(name);
 		if (!known) {
 			const closest = closestMove(name);
 			const suggestion = closest && !held.has(closest.name) ? closest : null;
@@ -387,7 +386,7 @@ function memberAbility(member: RosterMember, generation: number | null): Pick<Te
 // An ability as read, matched against the pack's.
 function abilityAsRead(name: string): Pick<MemberAbility, "name" | "known" | "key" | "label"> {
 	const known = findAbility(name);
-	return { name, known, key: known?.name ?? name, label: known?.label ?? formatItemName(name) };
+	return { name, known, key: known?.name ?? name, label: abilityText(name) };
 }
 
 // Needs no row.

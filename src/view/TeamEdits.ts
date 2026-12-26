@@ -1,7 +1,8 @@
-import { abilityName } from "../data/abilityNames";
-import { moveName } from "../data/moveNames";
+import { abilityText } from "../data/abilityNames";
+import { itemText } from "../data/itemNames";
+import { moveText } from "../data/moveNames";
 import type { PokedexTableRow } from "../data/types";
-import { formatItemName, pokemonNameText } from "../utils/pokemonDisplay";
+import { pokemonNameText } from "../utils/pokemonDisplay";
 import {
 	addTeamMemberMove,
 	appendTeamMember,
@@ -236,17 +237,17 @@ function plainEdit(edit: Exclude<TeamEdit, { kind: "remove" }>): { what: string;
 			return { what: `change ${edit.member.name}`, change: (fm) => replaceTeamMember(fm, edit.member.slot, edit.member.name, edit.to) };
 		case "ability": {
 			const { member, ability } = edit;
-			const what = ability === null ? "remove the ability" : `set ${abilityName(ability)?.label ?? formatItemName(ability)}`;
+			const what = ability === null ? "remove the ability" : `set ${abilityText(ability)}`;
 			return { what, change: (fm) => setTeamMemberAbility(fm, member.slot, member.name, ability) };
 		}
 		case "item": {
 			const { member, item } = edit;
-			const what = item === null ? "remove the item" : `set ${formatItemName(item)}`;
+			const what = item === null ? "remove the item" : `set ${itemText(item)}`;
 			return { what, change: (fm) => setTeamMemberItem(fm, member.slot, member.name, item) };
 		}
 		case "pick-move": {
 			const { member, move, replacing } = edit;
-			const text = moveName(move)?.label ?? formatItemName(move);
+			const text = moveText(move);
 			return replacing === null
 				? { what: `add ${text}`, change: (fm) => addTeamMemberMove(fm, member.slot, member.name, move) }
 				: { what: `swap in ${text}`, change: (fm) => replaceTeamMemberMove(fm, member.slot, member.name, replacing, move) };

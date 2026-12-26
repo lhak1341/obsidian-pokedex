@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DataPack } from "../data/DataPack";
 import { makeActiveGenRow } from "../data/__fixtures__/rows";
-import { FIELDS, formatEvYield } from "./fields";
+import { DEFAULT_VISIBLE_FIELDS, FIELDS, formatEvYield } from "./fields";
 import {
 	TABLE_GEOMETRY, TABLE_COLUMNS, columnWidth, createRowTextWidths, createTableMemory, rememberedRowTextWidths,
 	tableFrame, tableWidestRows, type RowTextWidths, type TableColumn,
@@ -153,6 +154,30 @@ describe("tableWidestRows", () => {
 		const { widths, asked } = fakeWidths();
 		tableWidestRows([row], { frame: iconFrame, columns: [column("heldItems")], narrow: false, widths });
 		expect(asked.find((a) => a.key === "heldItems")?.text).toBe("Oran Berry, Sitrus Berry");
+	});
+});
+
+// Opening the table decodes the rows and encounters alone (src/data/CLAUDE.md);
+// the names in the Held item Field, off by default, cost the items as well.
+describe("the Data pack parts the column scores decode", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	it("are none for the default Fields, and the items for held items", async () => {
+		const records = vi.spyOn(DataPack.prototype, "records");
+		vi.resetModules();
+		vi.doMock("../data/DataPack", () => ({ DataPack }));
+		const fresh = await import("./tableColumns");
+		const rows = [{ ...makeActiveGenRow(), heldItems: [{ name: "stick", rarities: [5] }] }];
+		const asked: string[] = [];
+		const widths: RowTextWidths = (_row, _key, text) => asked.push(text());
+		const score = (keys: readonly string[]) =>
+			fresh.tableWidestRows(rows, { frame: { typeIcons: true }, columns: fresh.TABLE_COLUMNS.filter((c) => keys.includes(c.key)), narrow: false, widths });
+		score(DEFAULT_VISIBLE_FIELDS);
+		expect(asked.length).toBeGreaterThan(0);
+		expect(records.mock.calls).toEqual([]);
+		score(["heldItems"]);
+		expect(asked.includes("Leek")).toBe(true);
+		expect([...new Set(records.mock.calls.map(([part]) => part))]).toEqual(["items"]);
 	});
 });
 

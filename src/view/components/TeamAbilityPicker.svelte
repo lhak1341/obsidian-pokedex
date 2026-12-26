@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { abilityName } from "../../data/abilityNames";
+	import { abilityText } from "../../data/abilityNames";
 	import type { AbilityEntry } from "../../data/types";
-	import { formatItemName } from "../../utils/pokemonDisplay";
 	import { createInfoDescription } from "../infoDescription.svelte";
 	import Icon from "./Icon.svelte";
 	import InfoPopoverBox from "./InfoPopoverBox.svelte";
@@ -28,9 +27,6 @@
 	const uid = $props.id();
 
 	const popover = createInfoDescription((name) => getDescription(name));
-
-	// An option's English name ("Thick Fat"), as the member's chip shows it.
-	const optionText = (name: string) => abilityName(name)?.label ?? formatItemName(name);
 </script>
 
 <div class="ability-picker" role="group" aria-labelledby={`${uid}-label`}>
@@ -48,11 +44,11 @@
 						aria-pressed={option.name === current}
 						onclick={() => onPick(option.name)}
 					>
-						<span class="ability-name">{optionText(option.name)}</span>
+						<span class="ability-name">{abilityText(option.name)}</span>
 						{#if option.isHidden}<span class="hidden-tag">Hidden</span>{/if}
 					</button>
 					<span class="pkdx-info-target ability-info" {...popover.target(option.name)}
-						><Icon name="info" size={14} strokeWidth={2} /><span class="visually-hidden">About {optionText(option.name)}</span></span
+						><Icon name="info" size={14} strokeWidth={2} /><span class="visually-hidden">About {abilityText(option.name)}</span></span
 					>
 				</li>
 			{/each}

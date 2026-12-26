@@ -1420,11 +1420,11 @@ describe("live evolution chains (2026-11)", () => {
 
 	it("labels each evolution with the method current games use (is_default)", async () => {
 		const eevee = edges(await resolvedDefault("eevee"));
-		expect(eevee).toContain("eevee>leafeon#470: leaf stone");
-		expect(eevee).toContain("eevee>glaceon#471: ice stone");
+		expect(eevee).toContain("eevee>leafeon#470: Leaf Stone");
+		expect(eevee).toContain("eevee>glaceon#471: Ice Stone");
 		expect(eevee).toContain("eevee>sylveon#700: Friendship (Fairy move)");
-		expect(edges(await resolvedDefault("magnemite"))).toContain("magneton>magnezone#462: thunder stone");
-		expect(edges(await resolvedDefault("crabrawler"))).toEqual(["crabrawler>crabominable#740: ice stone"]);
+		expect(edges(await resolvedDefault("magnemite"))).toContain("magneton>magnezone#462: Thunder Stone");
+		expect(edges(await resolvedDefault("crabrawler"))).toEqual(["crabrawler>crabominable#740: Ice Stone"]);
 		expect(edges(await resolvedDefault("cyndaquil"))[0]).toBe("cyndaquil>quilava#156: Lv. 14");
 	});
 
@@ -1479,8 +1479,8 @@ describe("live evolution chains (2026-11)", () => {
 			"tandemaus>maushold#10257: Lv. 25 (1% chance)",
 		]);
 		expect(edges(await resolvedDefault("dunsparce"))).toEqual([
-			"dunsparce>dudunsparce#982: Knows hyper drill (99% chance)",
-			"dunsparce>dudunsparce#10255: Knows hyper drill (1% chance)",
+			"dunsparce>dudunsparce#982: Knows Hyper Drill (99% chance)",
+			"dunsparce>dudunsparce#10255: Knows Hyper Drill (1% chance)",
 		]);
 		// Alcremie's spins carry no chance, and merge into one card anyway.
 		const alcremie = edges(await resolvedDefault("milcery"));

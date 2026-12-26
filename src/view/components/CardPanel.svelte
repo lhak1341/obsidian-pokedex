@@ -3,7 +3,8 @@
 	import { PANEL_CHIP_GROUPS, PANEL_STATS } from "../../utils/cardView";
 	import { formatEvYield, STAT_LABEL_BY_KEY, unhandledCustomCell } from "../../utils/fields";
 	import type { ActiveGenRow, HeldItemForGen } from "../../utils/activeGenScope";
-	import { formatItemName, formatPokemonDisplayName } from "../../utils/pokemonDisplay";
+	import { itemText } from "../../data/itemNames";
+	import { formatPokemonDisplayName } from "../../utils/pokemonDisplay";
 	import { statBarFraction, totalStat } from "../../utils/stats";
 	import EvChips from "./EvChips.svelte";
 	import FavoriteToggle from "./FavoriteToggle.svelte";
@@ -89,7 +90,7 @@
 									{:else if field.custom === "heldItems"}
 										{#each row.heldItems as item, i (item.name)}
 											{#if i > 0}<span class="chip-sep">,</span>{/if}
-											<span class="held-item-name pkdx-info-target" {...heldItemTarget(item)}>{formatItemName(item.name)}</span>
+											<span class="held-item-name pkdx-info-target" {...heldItemTarget(item)}>{itemText(item.name)}</span>
 										{:else}
 											<span class="chip-empty">None</span>
 										{/each}

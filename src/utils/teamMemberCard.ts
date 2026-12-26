@@ -1,9 +1,10 @@
 import type { MemberMove, TeamMemberState } from "./teamAnalysis";
 import { FIRST_CATEGORY_GEN } from "../data/constants";
 import { hasHeldItems } from "../data/holdableItems";
+import { itemText } from "../data/itemNames";
 import type { MoveCategory } from "../data/types";
 import { hasAbilities, MOVE_SLOTS, teamGames } from "./teamNote";
-import { itemText, itemWarning, memberText, unknownAbilityText, unknownMoveText } from "./teamWarningsRow";
+import { itemWarning, memberText, unknownAbilityText, unknownMoveText } from "./teamWarningsRow";
 
 // What a Member card (CONTEXT.md) says about its member: the status line
 // under its head, and its ability, item and move cells, each with its text,
@@ -104,7 +105,7 @@ function itemCell(member: TeamMemberState, generation: number | null): SetCell |
 	const { item } = member;
 	if (!hasHeldItems(generation)) return null;
 	if (!item) return member.uncounted === "unknown" ? null : { text: "Choose", title: "Choose a held item", state: "empty" };
-	const text = itemText(item);
+	const text = itemText(item.name);
 	if (item.illegal) return { text, title: `${text} · ${itemWarning(member, item, generation)}`, state: "flagged" };
 	return { text, title: text, state: "set" };
 }

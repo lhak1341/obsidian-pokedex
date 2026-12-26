@@ -220,6 +220,7 @@ describe("TeamEdits: what a failure says", () => {
 		[{ kind: "ability", member: gone, ability: "levitate" }, "set Levitate"],
 		[{ kind: "ability", member: gone, ability: null }, "remove the ability"],
 		[{ kind: "item", member: gone, item: "light-ball" }, "set Light Ball"],
+		[{ kind: "item", member: gone, item: "normalium-z--held" }, "set Normalium Z"],
 		[{ kind: "item", member: gone, item: null }, "remove the item"],
 		[{ kind: "pick-move", member: gone, move: "vice-grip", replacing: null }, "add Vise Grip"],
 		[{ kind: "pick-move", member: gone, move: "vice-grip", replacing: "lick" }, "swap in Vise Grip"],

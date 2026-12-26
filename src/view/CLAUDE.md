@@ -46,7 +46,7 @@ CONTEXT.md defines the capitalised terms used here and the ADRs hold the measure
 ## PokeAPI-driven rendering
 
 - PokeAPI images do not place or scale their content consistently in the canvas, so a layout that frames one tightly sizes and centres it by its alpha bbox (`contentBounds`/`contentScale`, `imageBounds.ts`). Treat "this sprite looks bigger/smaller" as a bbox scan of the whole variety group before assuming a plugin bug.
-- A PokeAPI name is a slug, not display text ("Vise Grip" is `vice-grip`): match letters and digits against the Data pack's names (`findHoldableItem`, `findMove`) on both sides of a comparison (`moveKey`), and show its English name. CSS `text-transform: capitalize` suits a one-word Pokémon name only; outside the styled DOM (a `Menu` title, a `Notice`) use `pokemonNameText`, and for a slug the pack doesn't name `formatItemName`, which survives a doubled hyphen.
+- A PokeAPI name is a slug, not display text ("Vise Grip" is `vice-grip`): show it through `moveText`, `abilityText` or `itemText`, search by `moveMatches` or `itemMatches`, compare by `moveKey` (`src/data/nameTable.ts` and kin). No check flags a raw slug: grep for `.name}` and `replace(/-/g`. CSS `capitalize` suits a one-word Pokémon name only; where no CSS reaches (a `Menu`, a `Notice`) use `pokemonNameText`. `slugText` is for slugs the pack never names (regions).
 - A type is told by its solid colour with its icon or name (`TypeBadge`), never by a faded tint alone: at the sprite wells' ~30% mix on a dark surface, Electric, Rock and Ground are one olive. A wash is decoration beside a badge.
 
 ## Tables and grids

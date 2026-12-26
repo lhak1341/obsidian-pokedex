@@ -1,3 +1,5 @@
+import { itemText } from "../data/itemNames";
+import { moveText } from "../data/moveNames";
 import type { EvolutionNode } from "../data/types";
 
 function findEvolutionNode(node: EvolutionNode, id: number): EvolutionNode | null {
@@ -36,7 +38,7 @@ function titleCase(words: string): string {
 }
 
 // Human-readable label for what triggers `node`'s own evolution (e.g. "Lv.
-// 16", "Thunder Stone", "Trade (metal-coat)") — used as the method line on
+// 16", "Thunder Stone", "Trade (Metal Coat)") — used as the method line on
 // EvolutionChain's card for this node. Priority-ordered: the base label
 // checks minLevel > item > minHappiness > minBeauty > knownMove >
 // partySpecies > location > trigger (excluding level-up, which needs no
@@ -53,11 +55,11 @@ function titleCase(words: string): string {
 export function describeEvolutionRequirement(node: EvolutionNode): string {
 	let base = "";
 	if (node.minLevel) base = `Lv. ${node.minLevel}`;
-	else if (node.item) base = node.item.replace(/-/g, " ");
+	else if (node.item) base = itemText(node.item);
 	else if (node.minHappiness) base = "Friendship";
 	else if (node.minAffection) base = "Affection";
 	else if (node.minBeauty) base = "Beauty";
-	else if (node.knownMove) base = `Knows ${node.knownMove.replace(/-/g, " ")}`;
+	else if (node.knownMove) base = `Knows ${moveText(node.knownMove)}`;
 	else if (node.partySpecies) base = `${node.partySpecies.replace(/-/g, " ")} in party`;
 	else if (node.location) base = node.location.replace(/-/g, " ");
 	// Gen 8+: Runerigus's take-damage trigger carries its own threshold
@@ -68,7 +70,7 @@ export function describeEvolutionRequirement(node: EvolutionNode): string {
 	// (Barb Barrage x20), worth showing over the generic trigger-name fallback
 	// below ("strong style move" alone doesn't say which move or how many).
 	else if (node.usedMove && node.minMoveCount) {
-		base = `${node.usedMove.replace(/-/g, " ")} x${node.minMoveCount}`;
+		base = `${moveText(node.usedMove)} x${node.minMoveCount}`;
 	}
 	// Gen 9: Pawmot/Rabsca/Brambleghast's only condition (level-up trigger, no
 	// level/item/happiness of its own) — worth showing over the generic
@@ -116,7 +118,7 @@ export function describeEvolutionRequirement(node: EvolutionNode): string {
 	if (node.needsMultiplayer) base = base ? `${base} (Multiplayer)` : "Multiplayer";
 
 	if (node.trigger === "trade" && node.heldItem) {
-		base = `Trade (${node.heldItem.replace(/-/g, " ")})`;
+		base = `Trade (${itemText(node.heldItem)})`;
 	} else if (node.trigger === "trade" && node.tradeSpecies) {
 		base = `Trade (for ${node.tradeSpecies.replace(/-/g, " ")})`;
 	}

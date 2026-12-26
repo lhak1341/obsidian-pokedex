@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDexNumber, formatHeight, formatItemName, formatPokemonDisplayName, formatWeight, pokemonNameText } from "./pokemonDisplay";
+import { formatDexNumber, formatHeight, slugText, formatPokemonDisplayName, formatWeight, pokemonNameText } from "./pokemonDisplay";
 
 describe("formatDexNumber", () => {
 	it("zero-pads to three digits", () => {
@@ -25,20 +25,20 @@ describe("formatHeight / formatWeight", () => {
 	});
 });
 
-describe("formatItemName", () => {
+describe("slugText", () => {
 	it("capitalizes each hyphenated word", () => {
-		expect(formatItemName("oran-berry")).toBe("Oran Berry");
-		expect(formatItemName("leftovers")).toBe("Leftovers");
+		expect(slugText("oran-berry")).toBe("Oran Berry");
+		expect(slugText("leftovers")).toBe("Leftovers");
 	});
 
 	it("reads a doubled hyphen as one word break, not an empty word", () => {
 		// PokeAPI slugs can carry one (encounters.ts met "verdant-cavern--trial-site").
-		expect(formatItemName("oran--berry")).toBe("Oran Berry");
+		expect(slugText("oran--berry")).toBe("Oran Berry");
 	});
 
 	it("skips an empty word at either end: a Team note's move is hand-written", () => {
-		expect(formatItemName("-surf-")).toBe("Surf");
-		expect(formatItemName("")).toBe("");
+		expect(slugText("-surf-")).toBe("Surf");
+		expect(slugText("")).toBe("");
 	});
 });
 

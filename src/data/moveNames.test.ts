@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { closestMove } from "./moveNames";
+import { bundledPack } from "./bundledPack";
+import { closestMove, moveMatches, moveText } from "./moveNames";
 
 // Values as readTeamNote reads them: "Thunderbolx" comes through as
 // thunderbolx, "Thunder Bolx" as thunder-bolx.
@@ -34,5 +35,25 @@ describe("closestMove", () => {
 		expect(suggested("cutt")).toBeNull();
 		// Inside Thunder, so only the length rule keeps it out.
 		expect(suggested("thun")).toBeNull();
+	});
+});
+
+describe("moveText", () => {
+	it("is the English name, from any spelling of the move", () => {
+		expect(moveText("vice-grip")).toBe("Vise Grip");
+		expect(moveText("SolarBeam")).toBe("Solar Beam");
+	});
+
+	it("is the name's own words for a move the pack lacks", () => {
+		expect(moveText("splosh-attack")).toBe("Splosh Attack");
+	});
+});
+
+describe("moveMatches", () => {
+	it("finds every move by the name on screen", () => {
+		const moves = bundledPack.records("moves");
+		expect(moves.length).toBeGreaterThan(0);
+		expect(moves.filter(({ name }) => !moveMatches(name, moveText(name))).map((m) => m.name)).toEqual([]);
+		expect(moveMatches("surf", "Vise Grip")).toBe(false);
 	});
 });

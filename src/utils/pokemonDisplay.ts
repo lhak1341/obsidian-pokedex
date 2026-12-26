@@ -16,14 +16,13 @@ export function pokemonNameText(row: { name: string; formLabel: string | null })
 	return formatPokemonDisplayName(row).replace(/(^|\s)(\S)/g, (_, space: string, letter: string) => space + letter.toUpperCase());
 }
 
-// PokeAPI item/move/etc names are lowercase-hyphenated ("oran-berry") — most
-// name-like cells in this app get capitalized via CSS (see CLAUDE.md's
-// text-transform gotcha), but a plain-text table cell with no dedicated
-// class is simplest to just format directly rather than adding CSS for one
-// column. Exported so DetailScreen's held-item display matches exactly.
+// A PokeAPI slug's words, capitalized ("johto" is "Johto", "mr-mime" "Mr
+// Mime"): for a slug the Data pack has no English name for. A move, ability or
+// item takes moveText, abilityText or itemText (data/moveNames.ts and kin),
+// which fall back to this: "kings-rock" is King’s Rock and "stick" is Leek.
 // A run of hyphens is one break: a PokeAPI slug can double one, and the
 // empty word between them has no letter to capitalize.
-export function formatItemName(name: string): string {
+export function slugText(name: string): string {
 	return name
 		.split(/-+/)
 		.filter((word) => word !== "")

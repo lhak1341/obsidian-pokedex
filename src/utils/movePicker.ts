@@ -1,4 +1,6 @@
 import { FIRST_CATEGORY_GEN, TYPE_NAMES } from "../data/constants";
+import { moveMatches } from "../data/moveNames";
+import { itemKey } from "../data/nameKeys";
 import type { MoveDetail, MoveEntry } from "../data/types";
 import { pickRemembered } from "./generationFallback";
 import { resolveMoveForGame, type MoveForGame } from "./moveForGame";
@@ -69,10 +71,6 @@ export interface MovePickerChoice {
 	columns?: boolean;
 }
 
-// Lower-case, without spaces or hyphens, so "Thunder Punch", "thunder-punch"
-// and "thunderpunch" all match the slug.
-const squash = (text: string) => text.toLowerCase().replace(/[\s-]+/g, "");
-
 interface Section {
 	key: string;
 	label: string;
@@ -125,8 +123,7 @@ export function resolveMovePicker(
 	const typeOptions: string[] = TYPE_NAMES.filter((t) => shownTypes.has(t));
 	if (choice.type !== null && !typeOptions.includes(choice.type)) typeOptions.push(choice.type);
 
-	const query = squash(choice.query);
-	const searching = query !== "";
+	const searching = itemKey(choice.query) !== "";
 	const columns = choice.columns === true;
 	const method = searching || columns ? null : (pickRemembered(methodTabs, choice.method).selected?.key ?? null);
 	const shownSections = searching || columns ? sections : sections.filter((s) => s.key === method);
@@ -138,7 +135,7 @@ export function resolveMovePicker(
 	const groups: MovePickerGroup[] = [];
 	for (const section of shownSections) {
 		const rows = section.moves.flatMap((move): MovePickerMoveRow[] => {
-			if (!squash(move.name).includes(query)) return [];
+			if (!moveMatches(move.name, choice.query)) return [];
 			const shown = shownOf(move);
 			if (choice.type !== null && shown.type !== choice.type) return [];
 			return [{ kind: "move", move, moveIndex: moveIndex++, shown, taken: taken.includes(move.name) }];

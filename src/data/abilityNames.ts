@@ -22,3 +22,6 @@ export const findAbility: (written: string) => AbilityName | null = lookup.find;
 // The ability a misspelt one most likely meant ("Did you mean Static?"), by
 // the shared rule (NameLookup.closest): none for a bare "As One".
 export const closestAbility: (written: string) => AbilityName | null = lookup.closest;
+
+// An ability's name to show (NameLookup.text).
+export const abilityText: (written: string) => string = lookup.text;

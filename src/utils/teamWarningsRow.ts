@@ -1,6 +1,7 @@
 import type { AbilityName } from "../data/abilityNames";
+import { itemText } from "../data/itemNames";
 import type { MoveName } from "../data/moveNames";
-import { formatItemName, pokemonNameText } from "./pokemonDisplay";
+import { pokemonNameText } from "./pokemonDisplay";
 import type { MemberItem, TeamMemberState, TeamView } from "./teamAnalysis";
 import { describeTeamWarning, type TeamNote } from "./teamNote";
 
@@ -79,14 +80,8 @@ export function unknownAbilityText(member: Pick<TeamMemberState, "row" | "name">
 	return `${memberText(member)}'s ability ${label} isn't an ability`;
 }
 
-// An item's name as the game prints it: the pack's, else the slug as
-// written, split into words.
-export function itemText(item: MemberItem): string {
-	return item.known?.label ?? formatItemName(item.name);
-}
-
 export function itemWarning(member: Pick<TeamMemberState, "row" | "name">, item: MemberItem, generation: number | null): string {
 	return item.illegal === "unknown"
-		? `${memberText(member)}'s item ${itemText(item)} isn't a held item`
-		: `${memberText(member)} can't hold ${itemText(item)} in Gen ${generation ?? ""}: it's from Gen ${item.known?.generation ?? ""}`;
+		? `${memberText(member)}'s item ${itemText(item.name)} isn't a held item`
+		: `${memberText(member)} can't hold ${itemText(item.name)} in Gen ${generation ?? ""}: it's from Gen ${item.known?.generation ?? ""}`;
 }

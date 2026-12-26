@@ -18,6 +18,8 @@ describe("resolveItemPicker", () => {
 		expect(names(9, "Choice Scarf")).toEqual(["choice-scarf"]);
 		expect(names(9, "choice-scarf")).toEqual(["choice-scarf"]);
 		expect(names(9, "  leftovers ")).toEqual(["leftovers"]);
+		expect(names(9, "leek")).toEqual(["stick"]);
+		expect(names(9, "stick").includes("stick")).toBe(true);
 		expect(names(9, "zzz")).toEqual([]);
 	});
 

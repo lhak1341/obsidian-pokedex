@@ -1,5 +1,5 @@
 import type { ActiveEncounterLocation } from "./activeGenScope";
-import { formatItemName } from "./pokemonDisplay";
+import { slugText } from "./pokemonDisplay";
 
 // Wild-encounter / acquisition presentation for one Pokemon at the user's
 // Active Gen. THE INTERFACE IS `describeEncounters` — table cell, table
@@ -20,7 +20,7 @@ const LOWERCASE_MID_WORDS = new Set(["of", "the", "a", "an", "and", "in", "on", 
 
 // Formats one hyphen-segment word from a location-area slug at position
 // `index` in the whole name. Most words just want their first letter
-// capitalized, same as formatItemName — but two PokeAPI slug conventions
+// capitalized, same as slugText — but two PokeAPI slug conventions
 // read wrong under that generic rule: a floor code ("1f", "b2f") and a
 // compass abbreviation ("se", "sw", "ne", "nw") are both meant to be fully
 // capitalized in English ("1F", "SE"), not merely their first letter ("1f",
@@ -65,9 +65,9 @@ function formatLocationWords(text: string): string {
 // PokeAPI location-area names carry a redundant "-area" suffix ("route-1-
 // area", "trophy-garden-area") that adds noise without adding information —
 // stripped before the same hyphenated-capitalize treatment as
-// formatItemName, plus capitalizeLocationWord's floor/compass fixups above
-// (formatItemName itself stays generic — it's also used for item/ability
-// names, which never carry either convention).
+// slugText, plus capitalizeLocationWord's floor/compass fixups above
+// (slugText itself stays generic — it's also used for region, type and
+// Pokemon names, which never carry either convention).
 export function formatLocationName(name: string): string {
 	return formatLocationWords(name.replace(/-area$/, ""));
 }
@@ -185,7 +185,7 @@ function joinWildNames(names: string[]): string {
 // verified live as the exact bug for Jynx (Gen 1/3: trade a Poliwhirl in
 // Cerulean City).
 function formatAcquisitionAtom(method: "trade" | "gift" | "egg", tradeFor: string | null, place: string): string {
-	if (method === "trade") return `Trade ${formatItemName(tradeFor ?? "")} @ ${place}`;
+	if (method === "trade") return `Trade ${slugText(tradeFor ?? "")} @ ${place}`;
 	if (method === "egg") return `Egg @ ${place}`;
 	return `Gift @ ${place}`;
 }
@@ -235,7 +235,7 @@ export function groupEncounterLocations(
 	});
 	const groups: EncounterLocationGroup[] = [];
 	for (const region of sortedRegions) {
-		const regionLabel = region ? formatItemName(region) : null;
+		const regionLabel = region ? slugText(region) : null;
 		const wildNames = wildNamesByRegion.get(region)!;
 		if (wildNames.length > 0) groups.push({ region: regionLabel, text: joinWildNames(wildNames) });
 		for (const line of acquisitionLinesByRegion.get(region)!) groups.push({ region: regionLabel, text: line });

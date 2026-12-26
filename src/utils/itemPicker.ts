@@ -1,5 +1,5 @@
 import { type HoldableItem, holdableItemsIn } from "../data/holdableItems";
-import { itemKey } from "../data/nameKeys";
+import { itemMatches } from "../data/itemNames";
 
 // A Team member's held-item picker: every item that exists in the team's
 // generation (data/holdableItems.ts), grouped, with a search. DOM-free,
@@ -45,9 +45,7 @@ export interface ItemPickerView {
 }
 
 export function resolveItemPicker(generation: number, query: string): ItemPickerView {
-	// "Choice Scarf", "choice-scarf" and "choicescarf" all match.
-	const q = itemKey(query);
-	const items = holdableItemsIn(generation).filter((item) => q === "" || itemKey(item.label).includes(q) || itemKey(item.name).includes(q));
+	const items = holdableItemsIn(generation).filter((item) => itemMatches(item.name, query));
 	// An item whose category has no group shows in none: itemPicker.test.ts
 	// fails on it.
 	const groups = ITEM_GROUPS.map((label) => ({ label, items: items.filter((item) => ITEM_GROUP_OF_CATEGORY[item.category] === label) }));
