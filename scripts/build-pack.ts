@@ -76,7 +76,7 @@ async function main() {
 	const fresh = PACK_PARTS.filter((part) => !current[part]);
 	if (fresh.length > 0) console.log(`Nothing to compare with, so all of it is new: ${fresh.join(", ")}`);
 
-	let result = await buildPack(readRecord, current, { allowRemovals });
+	let result = buildPack(readRecord, current, { allowRemovals });
 	// Each round downloads what the last one turned out to need, until nothing
 	// is missing. A failed download ends it, so no path is asked for twice.
 	while (!result.ok && result.missing.length > 0) {
@@ -87,7 +87,7 @@ async function main() {
 			if ("error" in r) failed.push(`${paths[r.index]}: ${String(r.error)}`);
 		});
 		if (failed.length > 0) refuse(`${failed.length} files failed to load`, failed);
-		result = await buildPack(readRecord, current, { allowRemovals });
+		result = buildPack(readRecord, current, { allowRemovals });
 	}
 	if (!result.ok && result.sharedKeys.length > 0) refuse("a written name would find more than one record, or a shared name is no longer shared", result.sharedKeys);
 	if (!result.ok) {

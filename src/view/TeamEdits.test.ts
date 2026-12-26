@@ -1,19 +1,37 @@
 import { describe, expect, it } from "vitest";
 import { type TeamEdit, type TeamEditResult, TeamEdits } from "./TeamEdits";
+import { TeamRenames } from "./TeamRenames";
 import type { TeamSource } from "./VaultTeams";
 
 const PATH = "Teams/Rain.md";
 const TEAM = { path: PATH, name: "Rain" };
 
-// Notes in memory behind TeamSource's edit. As in the vault, a change is in
+// Notes in memory behind TeamSource's edit and follow. As in the vault, a change is in
 // the note at once, and the edit resolves only once the note is indexed: here,
 // when the test says so. A change that throws leaves the note as it was.
-class MemoryTeams implements Pick<TeamSource, "edit"> {
+class MemoryTeams implements Pick<TeamSource, "edit" | "follow"> {
 	readonly notes = new Map<string, Record<string, unknown>>();
 	private waiting: (() => void)[] = [];
+	private readonly renames = new TeamRenames();
 
 	constructor(members: unknown[]) {
 		this.notes.set(PATH, { pokedex: "team", generation: 4, members });
+	}
+
+	follow(path: string) {
+		return this.renames.follow(path);
+	}
+
+	// As the vault does it: the old path is free at once.
+	rename(from: string, to: string): void {
+		this.notes.set(to, this.notes.get(from) ?? {});
+		this.notes.delete(from);
+		this.renames.record(from, to);
+	}
+
+	create(path: string, members: unknown[]): void {
+		this.notes.set(path, { pokedex: "team", generation: 4, members });
+		this.renames.arrived(path);
 	}
 
 	async edit<T>(path: string, change: (frontmatter: Record<string, unknown>) => T): Promise<T> {
@@ -176,6 +194,64 @@ describe("TeamEdits: Undo", () => {
 		await teams.index();
 		void (await undoOf(removed)).run();
 		expect(await run({ kind: "item", member: at(1, "gengar"), item: "leftovers" })).toEqual({ kind: "ignored" });
+	});
+});
+
+describe("TeamEdits: a note renamed after the edit", () => {
+	const HOLDER = { name: "pikachu", item: "light-ball" };
+
+	async function removedThenRenamed() {
+		const { teams, edits, run } = setup(["pikachu", HOLDER, "pikachu"]);
+		const removed = run(remove(0, "pikachu"));
+		await teams.index();
+		const undo = await undoOf(removed);
+		teams.rename(PATH, "Teams/Storm.md");
+		return { teams, edits, undo };
+	}
+
+	it("Undo puts the member back, however often the note has moved", async () => {
+		const { teams, undo } = await removedThenRenamed();
+		teams.rename("Teams/Storm.md", "Old/Storm.md");
+		const undone = undo.run();
+		await teams.index();
+		expect(await undone).toEqual({ kind: "done", undo: null });
+		expect(teams.notes.get("Old/Storm.md")?.members).toEqual(["pikachu", HOLDER, "pikachu"]);
+	});
+
+	it("Undo leaves a new team at the old path alone", async () => {
+		const { teams, undo } = await removedThenRenamed();
+		teams.create(PATH, ["gengar"]);
+		void undo.run();
+		expect(teams.members).toEqual(["gengar"]);
+		expect(teams.notes.get("Teams/Storm.md")?.members).toEqual(["pikachu", HOLDER, "pikachu"]);
+	});
+
+	it("Undo of a suggested swap follows the note too", async () => {
+		const { teams, run } = setup([HOLDER]);
+		const swapped = run({ kind: "suggestion", row: pokemon("gengar"), replaces: at(0, "pikachu") });
+		await teams.index();
+		const undo = await undoOf(swapped);
+		teams.rename(PATH, "Teams/Storm.md");
+		teams.create(PATH, ["gengar"]);
+		void undo.run();
+		expect(teams.members).toEqual(["gengar"]);
+		expect(teams.notes.get("Teams/Storm.md")?.members).toEqual([HOLDER]);
+	});
+
+	it("Undo still holds back slot edits, which now come from the new path", async () => {
+		const { teams, edits, undo } = await removedThenRenamed();
+		void undo.run();
+		const tap = edits.run({ path: "Teams/Storm.md", name: "Storm" }, { kind: "ability", member: at(1, "pikachu"), ability: "static" });
+		expect(teams.notes.get("Teams/Storm.md")?.members).toEqual(["pikachu", HOLDER, "pikachu"]);
+		expect(await tap).toEqual({ kind: "ignored" });
+	});
+
+	it("a Remove holds back slot edits when the note is renamed before the re-read", async () => {
+		const { teams, edits, run } = setup(["pikachu", HOLDER, "pikachu"]);
+		void run(remove(0, "pikachu"));
+		teams.rename(PATH, "Teams/Storm.md");
+		void edits.run({ path: "Teams/Storm.md", name: "Storm" }, remove(0, "pikachu"));
+		expect(teams.notes.get("Teams/Storm.md")?.members).toEqual([HOLDER, "pikachu"]);
 	});
 });
 

@@ -5,10 +5,11 @@ import type { PokedexRepository } from "../data/PokedexRepository";
 import type { ViewSettings } from "../data/types";
 import type { LocalPreferences } from "../utils/localPreferences";
 import { resolveLeafHotkey } from "../utils/leafHotkeys";
-import { DetailNavigationState, type NavRecord, parseNavRecord, type ScrollInstruction, TEAMS_RECORD, type TeamRenames } from "./DetailNavigationState";
+import { DetailNavigationState, type NavRecord, parseNavRecord, type ScrollInstruction, TEAMS_RECORD } from "./DetailNavigationState";
 import { isEditableTarget } from "./domTarget";
 import { LeafCommandRegistry } from "./LeafCommandRegistry";
 import PokedexApp from "./PokedexApp.svelte";
+import type { TeamRenames } from "./TeamRenames";
 import { VaultTeams } from "./VaultTeams";
 
 export const VIEW_TYPE_POKEDEX = "pokedex-view";
@@ -48,7 +49,7 @@ export class PokedexView extends ItemView {
 	// `nav`: a remount re-registers into the same registry.
 	private commands = new LeafCommandRegistry();
 
-	private teams = new VaultTeams(this.app);
+	private teams: VaultTeams;
 
 	constructor(
 		leaf: WorkspaceLeaf,
@@ -61,6 +62,7 @@ export class PokedexView extends ItemView {
 	) {
 		super(leaf);
 		this.nav = new DetailNavigationState(teamRenames);
+		this.teams = new VaultTeams(this.app, teamRenames);
 		// The leaf fires history-change on every entry and step; its typed
 		// `on` overloads omit it. Registered here, not in onOpen, which can run
 		// more than once per leaf (see mountApp).

@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_FILTERS, type PokedexFilters } from "./filterPokemon";
-import { activeFilterGroups, FILTER_GROUP_KEYS, filterGroupCount } from "./filterGroups";
+import { activeFilterGroups, FILTER_GROUP_KEYS, filterGroupCount, statBound } from "./filterGroups";
 import { sampleFilters } from "./__fixtures__/filterGroupSamples";
 
 function filters(over: Partial<PokedexFilters>): PokedexFilters {
 	return { ...EMPTY_FILTERS, statRanges: {}, ...over };
 }
+
+describe("statBound", () => {
+	it("reads an empty box as no limit, on either side", () => {
+		expect([statBound("", "min"), statBound("", "max")]).toEqual([0, 255]);
+	});
+
+	it("reads a number as itself, 0 included", () => {
+		expect([statBound("80", "min"), statBound("0", "max")]).toEqual([80, 0]);
+	});
+});
 
 describe("activeFilterGroups", () => {
 	it("has no active group when nothing is filtered", () => {

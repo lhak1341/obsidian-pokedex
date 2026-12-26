@@ -4,6 +4,12 @@ import type { PokedexFilters, StatRange } from "./filterPokemon";
 // edited back to) the full span filters nothing, so it is not an active group.
 export const FULL_STAT_RANGE: StatRange = { min: 0, max: 255 };
 
+// What a Stats input's text filters by. An empty box is no limit, never the 0
+// that Number("") gives: as a maximum that hides every Pokémon.
+export function statBound(text: string, bound: keyof StatRange): number {
+	return text === "" ? FULL_STAT_RANGE[bound] : Number(text);
+}
+
 // The eight filter groups, in the order the rail and the Narrow pane's inline
 // Filters panel draw them. Search and the favourites toggle are not groups:
 // they sit in the toolbar's own row.

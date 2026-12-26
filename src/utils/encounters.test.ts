@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { FakePokeApiClient, MemoryCacheStore } from "../data/__fixtures__/fakes";
+import { bundledPack } from "../data/bundledPack";
+import { GENERATIONS } from "../data/constants";
+import { PokedexRepository } from "../data/PokedexRepository";
 import { makeRow } from "../data/__fixtures__/rows";
 import type { PokedexTableRow } from "../data/types";
 import { scopeToActiveGen } from "./activeGenScope";
@@ -232,5 +236,20 @@ describe("describeEncounters", () => {
 		);
 		expect(view.showRegion).toBe(true);
 		expect(view.tooltip).toBe("Kanto: Route 1\nHoenn: Route 101");
+	});
+});
+
+// Over the committed pack: DetailScreen keys its Capture lines by region and
+// text, and a repeated key stops the whole screen from opening.
+describe("describeEncounters, from the pack", () => {
+	it("never gives a Pokémon two lines with the same region and text, in any generation", () => {
+		const repository = new PokedexRepository(new FakePokeApiClient(), new MemoryCacheStore(), bundledPack);
+		const repeated = GENERATIONS.flatMap(({ id }) =>
+			repository.getTableRows().filter((row) => {
+				const lines = describeEncounters(scopeToActiveGen(row, id).encounterLocations).groups.map((g) => `${g.region}: ${g.text}`);
+				return new Set(lines).size !== lines.length;
+			}).map((row) => `${row.pokemonName} at Gen ${id}`),
+		);
+		expect(repeated).toEqual([]);
 	});
 });

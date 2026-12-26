@@ -189,13 +189,12 @@ function records(): Record<string, unknown> {
 	};
 }
 
-const build = (files: Record<string, unknown>, current: CurrentPack = {}, allowRemovals = false): Promise<BuildResult> =>
+const build = (files: Record<string, unknown>, current: CurrentPack = {}, allowRemovals = false): BuildResult =>
 	buildPack((path) => files[path], current, { allowRemovals });
 
-async function built(result: Promise<BuildResult>) {
-	const settled = await result;
-	if (!settled.ok) throw new Error(`refused: ${JSON.stringify(settled)}`);
-	return settled;
+function built(result: BuildResult) {
+	if (!result.ok) throw new Error(`refused: ${JSON.stringify(result)}`);
+	return result;
 }
 
 const refusal = { ok: false, missing: [], disappeared: [], sharedKeys: [] };
@@ -204,8 +203,8 @@ const refusal = { ok: false, missing: [], disappeared: [], sharedKeys: [] };
 const altered = (path: string, over: object, files = records()) => ({ ...files, [path]: { ...(files[path] as object), ...over } });
 
 describe("buildPack", () => {
-	it("gives every species and regional form a row, in the table's order, without its capture places", async () => {
-		const { rows } = (await built(build(records()))).parts;
+	it("gives every species and regional form a row, in the table's order, without its capture places", () => {
+		const { rows } = (built(build(records()))).parts;
 		expect(rows.map((r) => [r.pokemonName, r.id, r.dexNumber, r.generationId])).toEqual([
 			["farfetchd", 83, 83, 1],
 			["farfetchd-galar", 10166, 83, 8],
@@ -214,8 +213,8 @@ describe("buildPack", () => {
 		expect(rows.filter((r) => "encounterLocationsAllGens" in r)).toEqual([]);
 	});
 
-	it("reads each row's evolution stage from its own form's chain", async () => {
-		const { rows } = (await built(build(records()))).parts;
+	it("reads each row's evolution stage from its own form's chain", () => {
+		const { rows } = (built(build(records()))).parts;
 		expect(rows.map((r) => [r.pokemonName, r.evolutionStages, r.isFinalStage])).toEqual([
 			["farfetchd", 0, true],
 			["farfetchd-galar", 1, false],
@@ -223,9 +222,9 @@ describe("buildPack", () => {
 		]);
 	});
 
-	it("groups capture places by generation and region, with how a place hands the Pokémon over", async () => {
+	it("groups capture places by generation and region, with how a place hands the Pokémon over", () => {
 		// Red is a game the app shows no places for.
-		expect((await built(build(records()))).parts.encounters).toEqual([
+		expect((built(build(records()))).parts.encounters).toEqual([
 			["farfetchd", 3, "kanto", ["kanto-route-12-area", "kanto-route-13-area", ["vermilion-city-area", "trade", "spearow"]]],
 			["farfetchd", 4, "johto", [["johto-route-38-area", "gift"]]],
 			["farfetchd", 4, null, ["nowhere-area"]],
@@ -238,39 +237,39 @@ describe("buildPack", () => {
 		"item-category", "item-category/3", "type", "type/14",
 	])(
 		"refuses when %s is missing, removals allowed or not",
-		async (path) => {
+		(path) => {
 			const files = records();
 			delete files[path];
 			for (const allowRemovals of [false, true]) {
-				expect(await build(files, {}, allowRemovals)).toEqual({ ...refusal, missing: [path] });
+				expect(build(files, {}, allowRemovals)).toEqual({ ...refusal, missing: [path] });
 			}
 		},
 	);
 
-	it.each(["pokemon-species", "location", "move", "ability", "item", "item-category", "type"])("never reads a %s list without results as an empty one", async (path) => {
-		await expect(build({ ...records(), [path]: {} })).rejects.toThrow();
+	it.each(["pokemon-species", "location", "move", "ability", "item", "item-category", "type"])("never reads a %s list without results as an empty one", (path) => {
+		expect(() => build({ ...records(), [path]: {} })).toThrow();
 	});
 
-	it("names every missing file at once, so one download fetches them all", async () => {
+	it("names every missing file at once, so one download fetches them all", () => {
 		const files = records();
 		delete files["pokemon/83"];
 		delete files["location/1"];
-		const result = await build(files);
+		const result = build(files);
 		expect(result.ok ? [] : [...result.missing].sort()).toEqual(["location/1", "pokemon/83"]);
 	});
 
-	it("refuses when a Pokémon of the current pack has disappeared, unless removals are allowed", async () => {
-		const current = (await built(build(records()))).parts;
+	it("refuses when a Pokémon of the current pack has disappeared, unless removals are allowed", () => {
+		const current = (built(build(records()))).parts;
 		const files = records();
 		files["pokemon-species/83"] = { ...(files["pokemon-species/83"] as object), varieties: [] };
-		expect(await build(files, current)).toEqual({ ...refusal, disappeared: ["rows: farfetchd-galar"] });
-		const allowed = await built(build(files, current, true));
+		expect(build(files, current)).toEqual({ ...refusal, disappeared: ["rows: farfetchd-galar"] });
+		const allowed = built(build(files, current, true));
 		expect(allowed.parts.rows.map((r) => r.pokemonName)).toEqual(["farfetchd", "sirfetchd"]);
 		expect(allowed.summary[0].removed).toEqual(["farfetchd-galar"]);
 	});
 
-	it("sums up what was added, removed and changed in each part", async () => {
-		const current = (await built(build(records()))).parts;
+	it("sums up what was added, removed and changed in each part", () => {
+		const current = (built(build(records()))).parts;
 		const files = records();
 		files["pokemon-species/865"] = { ...(files["pokemon-species/865"] as object), capture_rate: 90 };
 		files["pokemon/865/encounters"] = [encounter("vermilion-city-area", "x", "walk")];
@@ -278,7 +277,7 @@ describe("buildPack", () => {
 			encounter("kanto-route-12-area", "firered", "walk"),
 			encounter("kanto-route-13-area", "firered", "gift"),
 		];
-		expect((await built(build(files, current))).summary.filter((s) => ["rows", "encounters"].includes(s.part))).toEqual([
+		expect((built(build(files, current))).summary.filter((s) => ["rows", "encounters"].includes(s.part))).toEqual([
 			{ part: "rows", total: 3, added: [], removed: [], changed: ["sirfetchd: catchRate 45 -> 90"] },
 			{
 				part: "encounters",
@@ -292,8 +291,8 @@ describe("buildPack", () => {
 		]);
 	});
 
-	it("reports nothing when nothing changed, and all of it as added with no current pack", async () => {
-		const first = await built(build(records()));
+	it("reports nothing when nothing changed, and all of it as added with no current pack", () => {
+		const first = built(build(records()));
 		expect(first.summary.map((s) => [s.part, s.total, s.added.length, s.removed.length, s.changed.length])).toEqual([
 			["rows", 3, 3, 0, 0],
 			["rowlessForms", 0, 0, 0, 0],
@@ -308,11 +307,11 @@ describe("buildPack", () => {
 			["typeChart", 3, 3, 0, 0],
 			["imageExceptions", 0, 0, 0, 0],
 		]);
-		const again = await built(build(records(), first.parts));
+		const again = built(build(records(), first.parts));
 		expect(again.summary.filter((s) => s.added.length + s.removed.length + s.changed.length > 0)).toEqual([]);
 	});
 
-	it("groups each learnset by game and method, with a level only where there is one", async () => {
+	it("groups each learnset by game and method, with a level only where there is one", () => {
 		const moves = (name: string, details: [group: string, method: string, level: number][]) => ({
 			move: resource(name),
 			version_group_details: details.map(([group, method, level]) => ({
@@ -329,7 +328,7 @@ describe("buildPack", () => {
 				moves("cut", [["emerald", "machine", 0]]),
 			],
 		});
-		const { learnsets } = (await built(build(files))).parts;
+		const { learnsets } = (built(build(files))).parts;
 		// Red/Blue is a game the app shows no moves for.
 		expect(learnsets.filter(([name]) => name === "sirfetchd")).toEqual([
 			["sirfetchd", "emerald", { "level-up": ["meteor-assault", [1, "tackle"], [13, "vine-whip"]], machine: ["cut", "tackle"] }],
@@ -337,16 +336,16 @@ describe("buildPack", () => {
 		]);
 	});
 
-	it("gives a regional form its own Pokédex text where it has some, else its species'", async () => {
-		expect((await built(build(records()))).parts.flavorTexts).toEqual([
+	it("gives a regional form its own Pokédex text where it has some, else its species'", () => {
+		expect((built(build(records()))).parts.flavorTexts).toEqual([
 			["farfetchd", { firered: "It can go for days without eating a single morsel." }],
 			["farfetchd-galar", { firered: "It can go for days without eating a single morsel.", sword: "It lives in Galar." }],
 			["sirfetchd", { firered: "It can go for days without eating a single morsel." }],
 		]);
 	});
 
-	it("holds each evolution chain once, with the Pokémon that show it and no empty fields", async () => {
-		expect((await built(build(records()))).parts.chains).toEqual([
+	it("holds each evolution chain once, with the Pokémon that show it and no empty fields", () => {
+		expect((built(build(records()))).parts.chains).toEqual([
 			[[83], { id: 83, dexNumber: 83, name: "farfetchd" }],
 			[
 				[865, 10166],
@@ -361,7 +360,7 @@ describe("buildPack", () => {
 		]);
 	});
 
-	it("holds a chain member without a row whole, its row fields in a part of their own", async () => {
+	it("holds a chain member without a row whole, its row fields in a part of their own", () => {
 		const files: Record<string, unknown> = altered("evolution-chain/35", {
 			chain: {
 				species: resource("farfetchd", "/api/v2/pokemon-species/83/"),
@@ -378,15 +377,15 @@ describe("buildPack", () => {
 		files["pokemon-species/865"] = (altered("pokemon-species/865", {
 			varieties: [["sirfetchd", 865], ["sirfetchd-dusk", 10902], ["sirfetchd-dusk-gmax", 10903]].map(([name, id]) => ({ is_default: id === 865, pokemon: resource(String(name), `/api/v2/pokemon/${id}/`) })),
 		}) as Record<string, unknown>)["pokemon-species/865"];
-		expect(await build(files)).toEqual({ ...refusal, missing: ["pokemon/10902"] });
+		expect(build(files)).toEqual({ ...refusal, missing: ["pokemon/10902"] });
 		files["pokemon/10902"] = {
 			...bulbasaur, id: 10902, name: "sirfetchd-dusk", sprites: { ...sprites(10902), front_shiny: null }, types: [{ slot: 1, type: resource("dark") }], held_items: [wildItem("nugget")],
 		};
-		expect(await build(files)).toEqual({ ...refusal, missing: ["pokemon/10903"] });
+		expect(build(files)).toEqual({ ...refusal, missing: ["pokemon/10903"] });
 		files["pokemon/10903"] = { ...bulbasaur, id: 10903, name: "sirfetchd-dusk-gmax", sprites: sprites(10903) };
 		files["pokemon/83"] = { ...(files["pokemon/83"] as object), held_items: [] };
 
-		const { parts, imageExceptions } = await built(build(files));
+		const { parts, imageExceptions } = built(build(files));
 
 		expect(parts.rows.map((r) => r.pokemonName)).toEqual(["farfetchd", "farfetchd-galar", "sirfetchd"]);
 		expect(parts.rowlessForms.map((r) => [r.id, r.dexNumber, r.name, r.pokemonName, r.formLabel, r.typesAllGens.current, r.evolutionStages, r.isFinalStage])).toEqual([
@@ -403,6 +402,22 @@ describe("buildPack", () => {
 		// Held by it alone, and every image of its own screen is checked.
 		expect(parts.items.map((i) => i.name)).toContain("nugget");
 		expect(imageExceptions).toEqual({ "images/10902-shiny.png": null });
+	});
+
+	it("doesn't count a link with no method as an evolution (Phione, which Manaphy breeds)", () => {
+		const { parts } = built(build(altered("evolution-chain/35", {
+			chain: {
+				species: resource("farfetchd", "/api/v2/pokemon-species/83/"),
+				evolution_details: [],
+				evolves_to: [{ species: resource("sirfetchd", "/api/v2/pokemon-species/865/"), evolution_details: [], evolves_to: [] }],
+			},
+		})));
+		expect(parts.rows.map((r) => [r.pokemonName, r.evolutionStages, r.isFinalStage])).toEqual([
+			["farfetchd", 0, true], ["farfetchd-galar", 0, true], ["sirfetchd", 0, true],
+		]);
+		const line = (id: number) => parts.chains.filter(([usedBy]) => usedBy.includes(id)).map(([, chain]) => [chain.id, chain.children]);
+		expect(line(83)).toEqual([[83, undefined]]);
+		expect(line(865)).toEqual([[865, undefined]]);
 	});
 
 	// Basculin's three stripes, of which only the white one evolves: PokeAPI
@@ -454,8 +469,8 @@ describe("buildPack", () => {
 		};
 	}
 
-	it("gives an alternate form a row after its default form's, both under their own names", async () => {
-		const { parts } = await built(build(basculinRecords()));
+	it("gives an alternate form a row after its default form's, both under their own names", () => {
+		const { parts } = built(build(basculinRecords()));
 		expect(parts.rows.map((r) => [r.id, r.dexNumber, r.name, r.pokemonName, r.formLabel, r.generationId])).toEqual([
 			[550, 550, "basculin", "basculin-red-striped", "Red-Striped", 5],
 			[10016, 550, "basculin", "basculin-blue-striped", "Blue-Striped", 5],
@@ -467,8 +482,8 @@ describe("buildPack", () => {
 		expect(parts.flavorTexts.map(([name, texts]) => [name, texts.sword])).toContainEqual(["basculin-white-striped", "White."]);
 	});
 
-	it("counts a gate on a form with a row for every form, the default ones included", async () => {
-		const { parts } = await built(build(basculinRecords()));
+	it("counts a gate on a form with a row for every form, the default ones included", () => {
+		const { parts } = built(build(basculinRecords()));
 		const shown = (id: number) => {
 			const [, chain] = parts.chains.find(([usedBy]) => usedBy.includes(id)) ?? [];
 			return [chain?.id, chain?.formLabel, (chain?.children ?? []).map((c) => [c.id, c.formLabel])];
@@ -482,14 +497,14 @@ describe("buildPack", () => {
 		expect([550, 10016, 10247, 902].map(stage)).toEqual([[[0, true]], [[0, true]], [[1, false]], [[1, true]]]);
 	});
 
-	it("doesn't count a form as disappeared when it gains a row", async () => {
-		const { parts } = await built(build(basculinRecords()));
+	it("doesn't count a form as disappeared when it gains a row", () => {
+		const { parts } = built(build(basculinRecords()));
 		const current = { rowlessForms: parts.rows.filter((r) => r.id === 10248) };
-		expect((await build(basculinRecords(), current)).ok).toBe(true);
+		expect(build(basculinRecords(), current).ok).toBe(true);
 	});
 
-	it("holds each Pokémon's breeding data and its Mega and Gigantamax forms", async () => {
-		const { forms } = (await built(build(records()))).parts;
+	it("holds each Pokémon's breeding data and its Mega and Gigantamax forms", () => {
+		const { forms } = (built(build(records()))).parts;
 		expect(forms.map((f) => [f.pokemonName, f.eggGroups, f.genderRate])).toEqual([
 			["farfetchd", ["monster", "plant"], 1],
 			["farfetchd-galar", ["monster", "plant"], 1],
@@ -501,8 +516,8 @@ describe("buildPack", () => {
 		]);
 	});
 
-	it("holds a move's names and details in one record, without Z-move copies and shadow moves", async () => {
-		const { moves } = (await built(build(records()))).parts;
+	it("holds a move's names and details in one record, without Z-move copies and shadow moves", () => {
+		const { moves } = (built(build(records()))).parts;
 		expect(moves.map((m) => [m.name, m.label, m.oldNames])).toEqual([
 			["feint-attack", "Feint Attack", ["Faint Attack"]],
 			["high-jump-kick", "High Jump Kick", ["Hi Jump Kick"]],
@@ -516,16 +531,16 @@ describe("buildPack", () => {
 		});
 	});
 
-	it("holds an ability's names and description in one record, main-series ones only", async () => {
-		expect((await built(build(records()))).parts.abilities).toEqual([
+	it("holds an ability's names and description in one record, main-series ones only", () => {
+		expect((built(build(records()))).parts.abilities).toEqual([
 			{ name: "as-one-glastrier", label: "As One", description: null },
 			{ name: "as-one-spectrier", label: "As One", description: null },
 			{ name: "overgrow", label: "Overgrow", description: "Strengthens grass moves." },
 		]);
 	});
 
-	it("holds both texts of an item a Team member can hold, and one held only in the wild without the second", async () => {
-		const { items } = (await built(build(records()))).parts;
+	it("holds both texts of an item a Team member can hold, and one held only in the wild without the second", () => {
+		const { items } = (built(build(records()))).parts;
 		const named = (name: string) => items.filter((i) => i.name === name);
 		expect(named("stick")).toEqual([{
 			name: "stick", label: "Leek", description: "Raises\nFarfetch'd's critical rate.",
@@ -539,8 +554,8 @@ describe("buildPack", () => {
 		expect(named("nugget")).toEqual([{ name: "nugget", label: "Nugget", description: "Sell for money." }]);
 	});
 
-	it("holds the type chart by era", async () => {
-		const { typeChart } = (await built(build(records()))).parts;
+	it("holds the type chart by era", () => {
+		const { typeChart } = (built(build(records()))).parts;
 		expect(typeChart.map((era) => [era.generations, era.types.length, era.chart.ghost])).toEqual([
 			[[1], 15, { psychic: 0 }],
 			[[2, 3, 4, 5], 17, { psychic: 2 }],
@@ -548,13 +563,13 @@ describe("buildPack", () => {
 		]);
 	});
 
-	it("lists only the images whose URL doesn't follow from the id or name, missing ones included", async () => {
-		expect((await built(build(records()))).imageExceptions).toEqual({});
+	it("lists only the images whose URL doesn't follow from the id or name, missing ones included", () => {
+		expect((built(build(records()))).imageExceptions).toEqual({});
 		const own = sprites(10901);
 		const files = altered("pokemon/10901", {
 			sprites: { ...own, front_default: "https://example.com/odd.png", other: { ...own.other, home: { front_default: null, front_shiny: null }, "official-artwork": { ...own.other["official-artwork"], front_shiny: null } } },
 		}, altered("item/236", { sprites: { default: null } }));
-		const { imageExceptions, summary } = await built(build(files));
+		const { imageExceptions, summary } = built(build(files));
 		expect(imageExceptions).toEqual({
 			"images/sirfetchd-mega-sprite.png": "https://example.com/odd.png",
 			"images/sirfetchd-mega-shiny-artwork.png": null,
@@ -566,31 +581,31 @@ describe("buildPack", () => {
 		expect(summary[summary.length - 1].total).toBe(5);
 	});
 
-	it("refuses when a move, ability or item of the current pack has disappeared, unless removals are allowed", async () => {
-		const { parts } = await built(build(records()));
+	it("refuses when a move, ability or item of the current pack has disappeared, unless removals are allowed", () => {
+		const { parts } = built(build(records()));
 		const current = {
 			moves: [...parts.moves, { ...parts.moves[0], name: "gone-move" }],
 			abilities: [...parts.abilities, { ...parts.abilities[0], name: "gone-ability" }],
 			items: [...parts.items, { ...parts.items[0], name: "gone-item" }],
 		};
-		expect(await build(records(), current)).toEqual({
+		expect(build(records(), current)).toEqual({
 			...refusal,
 			disappeared: ["moves: gone-move", "abilities: gone-ability", "items: gone-item"],
 		});
-		expect((await built(build(records(), current, true))).parts.moves.length).toBe(4);
+		expect((built(build(records(), current, true))).parts.moves.length).toBe(4);
 	});
 
-	it("refuses when a form without a row has disappeared, unless removals are allowed", async () => {
-		const { parts } = await built(build(records()));
+	it("refuses when a form without a row has disappeared, unless removals are allowed", () => {
+		const { parts } = built(build(records()));
 		const current = { rowlessForms: [{ ...parts.rows[0], pokemonName: "gone-form" }] };
-		expect(await build(records(), current)).toEqual({ ...refusal, disappeared: ["rowlessForms: gone-form"] });
-		expect((await built(build(records(), current, true))).parts.rowlessForms).toEqual([]);
+		expect(build(records(), current)).toEqual({ ...refusal, disappeared: ["rowlessForms: gone-form"] });
+		expect((built(build(records(), current, true))).parts.rowlessForms).toEqual([]);
 	});
 
-	it("refuses when an item still held in the wild is no longer one a Team member can hold", async () => {
-		const current = (await built(build(records()))).parts;
+	it("refuses when an item still held in the wild is no longer one a Team member can hold", () => {
+		const current = (built(build(records()))).parts;
 		const files = altered("item-category/1", { items: [] });
-		expect(await build(files, { items: current.items.filter((i) => i.name === "stick") })).toEqual({
+		expect(build(files, { items: current.items.filter((i) => i.name === "stick") })).toEqual({
 			...refusal,
 			disappeared: ["items: stick, as one a Team member can hold"],
 		});
@@ -600,18 +615,18 @@ describe("buildPack", () => {
 		["moves", "move/33", "Hi-Jump Kick", "moves: hijumpkick: high-jump-kick and tackle"],
 		["abilities", "ability/65", "As One", "abilities: asone: as-one-glastrier and as-one-spectrier and overgrow"],
 		["items", "item/92", "Covert Cloak", "items: covertcloak: covert-cloak and nugget"],
-	])("refuses two %s that share a name, removals allowed or not", async (_what, path, label, shared) => {
+	])("refuses two %s that share a name, removals allowed or not", (_what, path, label, shared) => {
 		for (const allowRemovals of [false, true]) {
-			const result = await build(altered(path, { names: english(label) }), {}, allowRemovals);
+			const result = build(altered(path, { names: english(label) }), {}, allowRemovals);
 			expect(result.ok ? [] : result.sharedKeys.filter((key) => !key.includes("allowed for"))).toEqual([shared]);
 		}
 	});
 
-	it("sums up a change in the other parts by what changed", async () => {
-		const { parts } = await built(build(records()));
+	it("sums up a change in the other parts by what changed", () => {
+		const { parts } = built(build(records()));
 		const files = altered("move/33", { power: 50 }, altered("pokemon-form/10335", { flavor_text_entries: [] }));
 		files["pokemon/865"] = { ...(files["pokemon/865"] as object), moves: [] };
-		const { summary } = await built(build(files, parts));
+		const { summary } = built(build(files, parts));
 		const changes = Object.fromEntries(summary.map((s) => [s.part, [...s.changed, ...s.removed]]));
 		expect(changes.moves).toEqual(["tackle: power 40 -> 50"]);
 		expect(changes.flavorTexts).toEqual(['farfetchd-galar: sword "It lives in Galar." -> undefined']);
@@ -636,8 +651,8 @@ describe("formatSummary", () => {
 });
 
 describe("a part's file", () => {
-	it("holds one JSON record per line and reads back the same, in every part", async () => {
-		for (const lines of Object.values((await built(build(records()))).parts) as unknown[][]) {
+	it("holds one JSON record per line and reads back the same, in every part", () => {
+		for (const lines of Object.values((built(build(records()))).parts) as unknown[][]) {
 			const text = serializePart(lines);
 			expect(text.split("\n").length).toBe(lines.length + 1);
 			expect(parsePart(text)).toEqual(lines);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DetailNavigationState, parseNavRecord, TeamRenames, teamScreenOutcome } from "./DetailNavigationState";
+import { DetailNavigationState, parseNavRecord, teamScreenOutcome } from "./DetailNavigationState";
+import { TeamRenames } from "./TeamRenames";
 
 describe("DetailNavigationState", () => {
 	it("starts on the table", () => {

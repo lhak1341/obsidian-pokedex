@@ -1,5 +1,6 @@
 import { type App, debounce, type EventRef, type TFile } from "obsidian";
 import type { TeamPathStatus } from "./DetailNavigationState";
+import type { FollowedNote, TeamRenames } from "./TeamRenames";
 import { appendTeamMember, newTeamPath, readTeamNote, renamedTeamPath, startTeam, type TeamNote, teamFolderPath } from "../utils/teamNote";
 
 // Where the Team screen gets its Teams (CONTEXT.md): every note whose
@@ -15,6 +16,9 @@ export interface TeamSource {
 	// Calls back after a note changes, is deleted or renamed, debounced (the
 	// cache's "changed" fires per keystroke). Returns the unsubscribe.
 	subscribe(listener: () => void): () => void;
+	// The note at `path`, followed through later renames: what a Team edit and
+	// its Undo act on (TeamRenames.follow).
+	follow(path: string): FollowedNote;
 	// Changes the note's frontmatter with one of teamNote.ts's writers, which
 	// changes the object it is given and throws, writing nothing, when it can't.
 	// Resolves what it returned, once list() has the change (or nothing
@@ -42,7 +46,10 @@ export class VaultTeams implements TeamSource {
 	// Each note's team as the last edit wrote it, for edit()'s wait.
 	private readonly written = new WeakMap<TFile, string>();
 
-	constructor(private app: App) {}
+	constructor(
+		private app: App,
+		private renames: TeamRenames,
+	) {}
 
 	private read(file: TFile): TeamNote | null {
 		const parent = file.parent;
@@ -58,6 +65,10 @@ export class VaultTeams implements TeamSource {
 		const file = this.app.vault.getFileByPath(path);
 		if (!file) return "missing";
 		return this.read(file) ? "team" : "not-a-team";
+	}
+
+	follow(path: string): FollowedNote {
+		return this.renames.follow(path);
 	}
 
 	subscribe(listener: () => void): () => void {

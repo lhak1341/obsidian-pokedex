@@ -49,16 +49,8 @@ export interface DatedTypes {
 export interface EvolutionNode {
 	// PokeAPI's own numeric pokemon id for whichever form this node
 	// represents — the species' default-variety id for a regular node, or a
-	// variety's own id (e.g. 10104 for ninetales-alola) when the chain was
-	// normalized for a regional-form-aware traversal (see
-	// normalizeEvolutionChain's context, scripts/normalize.ts). In the Data
-	// pack it is always the form's own: the builder has run
-	// resolveEvolutionVarietyIds over the chain.
+	// variety's own id (e.g. 10104 for ninetales-alola) for a form's.
 	id: number;
-	// Only on a chain straight out of normalizeEvolutionChain: the variety
-	// ("rattata-alola") whose pokemon id the raw chain didn't give, so `id`
-	// is still the species' default id. resolveEvolutionVarietyIds removes it.
-	varietyName?: string;
 	// Same split as PokedexTableRow: the National Dex number ("No. 038"),
 	// identical for every variety of a species — id above is what's actually
 	// clicked/keyed-by, dexNumber is what's displayed. See

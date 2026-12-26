@@ -22,7 +22,7 @@ In order; each step is independently testable. Tables are in `src/data/constants
    - a key two moves or two abilities share (As One's pair aside, `SHARED_ABILITY_KEYS`), or a new `--`-named move that isn't a Z-move copy (`named-records.ts`);
    - a type PokeAPI dates differently from `TYPE_INTRODUCED_GEN` (`type-chart.ts`).
 
-   A new generation either joins the last type chart era or starts its own: `generationTables.test.ts` pins the era starts, and a new era needs its own game-data source added to `src/data/__fixtures__/type-chart-references-*.json`, which `typeChart.test.ts` diffs it against. `committed-pack.test.ts` pins the row count, the number of chain members without a row, the one row missing from its own chain (Manaphy) and the images PokeAPI lacks: check each that changed before updating it.
+   A new generation either joins the last type chart era or starts its own: `generationTables.test.ts` pins the era starts, and a new era needs its own game-data source added to `src/data/__fixtures__/type-chart-references-*.json`, which `typeChart.test.ts` diffs it against. `committed-pack.test.ts` pins the row count, the number of chain members without a row, that every row is in its own chain, and the images PokeAPI lacks: check each that changed before updating it.
 6. **Curated tables**: PokeAPI has no field for these, so each is silently wrong until re-checked.
    - `FOSSIL_IDS`: a new fossil line.
    - `ALTERNATE_FORMS` and `DEFAULT_FORM_LABELS` (`scripts/alternate-forms.ts`): new non-regional forms that play differently, again over the whole dex, by the rule in the file's header; nothing reports one that is missing. An evolution gated on a new one closes to its default form's row, so read the build's chain changes.

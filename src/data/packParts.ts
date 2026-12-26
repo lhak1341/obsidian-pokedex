@@ -36,7 +36,7 @@ export type PackFlavorTexts = [pokemonName: string, texts: Record<string, string
 // for the two weather and device conditions and needsMultiplayer, or [] for
 // allowedNatures and children.
 export type PackChainNode = Pick<EvolutionNode, "id" | "dexNumber" | "name"> &
-	Partial<Omit<EvolutionNode, "id" | "dexNumber" | "name" | "varietyName" | "children">> & { children?: PackChainNode[] };
+	Partial<Omit<EvolutionNode, "id" | "dexNumber" | "name" | "children">> & { children?: PackChainNode[] };
 
 // One evolution chain as a detail screen shows it, once, with the ids of the
 // Pokémon whose screens show it.

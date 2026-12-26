@@ -31,7 +31,7 @@ export class TeamLines {
 	}
 
 	// First stage first; none for a first stage, or for a Pokémon its own chain
-	// doesn't name (Manaphy).
+	// doesn't name.
 	preEvolutions(id: number): LineStage[] {
 		return (preEvolutions(this.chain(id), id) ?? []).map((stage) => ({ ...stage, learnset: this.learnset(stage.id) }));
 	}

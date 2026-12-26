@@ -8,8 +8,8 @@ import type { PluginSettings } from "./data/types";
 import { DEFAULT_SETTINGS, PokedexSettingTab } from "./settings";
 import { LocalPreferences } from "./utils/localPreferences";
 import { hydrateSettings } from "./utils/settingsHydrate";
-import { TeamRenames } from "./view/DetailNavigationState";
 import { PokedexView, VIEW_TYPE_POKEDEX } from "./view/PokedexView";
+import { TeamRenames } from "./view/TeamRenames";
 
 // Not in obsidian.d.ts: the settings modal. open() shows it, and
 // openTabById(manifest id) switches it to a plugin's tab.
@@ -23,7 +23,7 @@ export default class PokedexPlugin extends Plugin {
 	// remount, shared live by every open Pokedex leaf (ADR-0012).
 	preferences = new LocalPreferences(() => this.settings, () => this.saveData(this.settings));
 	// Team notes renamed or moved this session, shared by every leaf's View
-	// history (DetailNavigationState.ts).
+	// history and Team edits (TeamRenames.ts).
 	teamRenames = new TeamRenames();
 
 	async onload(): Promise<void> {

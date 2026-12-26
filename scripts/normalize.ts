@@ -195,6 +195,14 @@ function varietyIdFromForm(form: NamedApiResource, fallbackId: number): { id: nu
 	return match ? { id: Number(match[1]) } : { id: fallbackId, varietyName: form.name };
 }
 
+// A chain member straight out of normalizeEvolutionChain. `varietyName` is the
+// variety ("rattata-alola") whose pokemon id the raw chain didn't give, so `id`
+// is still the species' default id until resolveEvolutionVarietyIds replaces it.
+export interface UnresolvedEvolutionNode extends Omit<EvolutionNode, "children"> {
+	varietyName?: string;
+	children: UnresolvedEvolutionNode[];
+}
+
 type EvolutionDetail = RawEvolutionChainLink["evolution_details"][number];
 
 // A suffix this repo models as a regional form ("alola"), else undefined —
@@ -280,7 +288,7 @@ function buildEvolutionNode(
 	// down the Galar branch) but ownFormSuffix undefined (Obstagoon itself
 	// isn't a variety — there's no "Galarian Obstagoon" to label it as).
 	context?: { formSuffix: string; ownFormSuffix?: string; rootId: number; speciesName: string },
-): EvolutionNode {
+): UnresolvedEvolutionNode {
 	// The viewed row's own id/formSuffix only ever belongs on the node whose
 	// species actually matches it — the old code stamped it on whichever
 	// link normalizeEvolutionChain was first called with (the chain's
@@ -514,7 +522,7 @@ function buildEvolutionNode(
 export function normalizeEvolutionChain(
 	link: RawEvolutionChainLink,
 	context?: { formSuffix: string; ownFormSuffix?: string; rootId: number; speciesName: string },
-): EvolutionNode {
+): UnresolvedEvolutionNode {
 	return buildEvolutionNode(link, idFromUrl(link.species.url), undefined, undefined, undefined, context);
 }
 
@@ -527,10 +535,10 @@ export interface SpeciesVariety {
 
 // Replaces each placeholder id varietyIdFromForm left (a node carrying
 // `varietyName`) with that variety's real pokemon id, looked up by name among
-// `varietiesOf(dexNumber)`. A miss (or a failed lookup) keeps the species'
-// default id: the name is a cosmetic form with no pokemon of its own
-// ("vivillon-polar", "alcremie-ruby-cream-...") or the lookup failed, and the
-// card then shows the plain form, never an unrelated pokemon.
+// `varietiesOf(dexNumber)`. A miss keeps the species' default id: the name is a
+// cosmetic form with no pokemon of its own ("vivillon-polar",
+// "alcremie-ruby-cream-..."), and the card then shows the plain form, never an
+// unrelated pokemon.
 //
 // Siblings that end on the same id are then merged, keeping the first: one
 // card per pokemon. The 20 Vivillon patterns or 63 Alcremie decorations all
@@ -538,21 +546,17 @@ export interface SpeciesVariety {
 // Midnight, Wormadam Sandy, Meowstic female). The view keys cards by id, so
 // this also keeps the keys unique. Siblings left sharing a species are then
 // told apart by labelSiblingVarieties.
-export async function resolveEvolutionVarietyIds(
-	node: EvolutionNode,
-	varietiesOf: (dexNumber: number) => Promise<SpeciesVariety[]>,
-): Promise<EvolutionNode> {
-	const lookup = (dexNumber: number) => varietiesOf(dexNumber).catch((): SpeciesVariety[] => []);
-	const resolved = await Promise.all(node.children.map((c) => resolveEvolutionVarietyIds(c, varietiesOf)));
+export function resolveEvolutionVarietyIds(
+	{ varietyName, ...node }: UnresolvedEvolutionNode,
+	varietiesOf: (dexNumber: number) => readonly SpeciesVariety[],
+): EvolutionNode {
+	const resolved = node.children.map((c) => resolveEvolutionVarietyIds(c, varietiesOf));
 	const children: EvolutionNode[] = [];
 	for (const child of resolved) {
 		if (!children.some((c) => c.id === child.id)) children.push(child);
 	}
-	const labelled = await labelSiblingVarieties(children, lookup);
-	if (node.varietyName === undefined) return { ...node, children: labelled };
-	const { varietyName, ...rest } = node;
-	const id = (await lookup(node.dexNumber)).find((v) => v.name === varietyName)?.id ?? node.id;
-	return { ...rest, id, children: labelled };
+	const id = varietyName === undefined ? node.id : (varietiesOf(node.dexNumber).find((v) => v.name === varietyName)?.id ?? node.id);
+	return { ...node, id, children: labelSiblingVarieties(children, varietiesOf) };
 }
 
 // Sibling cards of one species with no regional label read the same ("#745
@@ -562,16 +566,14 @@ export async function resolveEvolutionVarietyIds(
 // name). A regional label is kept, and a default variety named after its
 // species gets none, so Raichu beside Alolan Raichu reads as before. A lone
 // card is already distinct: Darmanitan stays "Darmanitan", not "Standard".
-async function labelSiblingVarieties(
+function labelSiblingVarieties(
 	children: EvolutionNode[],
-	varietiesOf: (dexNumber: number) => Promise<SpeciesVariety[]>,
-): Promise<EvolutionNode[]> {
+	varietiesOf: (dexNumber: number) => readonly SpeciesVariety[],
+): EvolutionNode[] {
 	const shared = new Set(children.map((c) => c.dexNumber).filter((dex, i, all) => all.indexOf(dex) !== i));
-	if (shared.size === 0) return children;
-	const varieties = new Map(await Promise.all([...shared].map(async (dex) => [dex, await varietiesOf(dex)] as const)));
 	return children.map((child) => {
 		if (child.formLabel !== null || !shared.has(child.dexNumber)) return child;
-		const name = varieties.get(child.dexNumber)?.find((v) => v.id === child.id)?.name;
+		const name = varietiesOf(child.dexNumber).find((v) => v.id === child.id)?.name;
 		const suffix = name === undefined ? undefined : extractFormSuffix(name, child.name);
 		return suffix ? { ...child, formLabel: suffix.replace(/-/g, " ") } : child;
 	});
@@ -592,7 +594,7 @@ async function labelSiblingVarieties(
 export function normalizeEvolutionChainForViewed(
 	chain: RawEvolutionChainLink,
 	viewed: { id: number; pokemonName: string; speciesName: string },
-): EvolutionNode {
+): UnresolvedEvolutionNode {
 	const ownFormSuffix = resolveRegionalFormSuffix({ name: viewed.pokemonName }, { name: viewed.speciesName });
 	const pathSuffix = ownFormSuffix ?? inferAncestorFormSuffix(chain, viewed.speciesName);
 	return normalizeEvolutionChain(
@@ -722,15 +724,13 @@ function isRegionalFormGate(baseForm: { name: string }, parentSpeciesName: strin
 }
 
 function reachableEntries(parent: RawEvolutionChainLink, child: RawEvolutionChainLink, parentVariety: string) {
-	// A child with no evolution_details at all has nothing gating it.
-	if (child.evolution_details.length === 0) return [null];
 	return child.evolution_details.filter(
 		(d) => !d.base_form || !isRegionalFormGate(d.base_form, parent.species.name) || d.base_form.name === parentVariety,
 	);
 }
 
-function childVariety(child: RawEvolutionChainLink, entry: RawEvolutionChainLink["evolution_details"][number] | null): string {
-	return entry?.evolved_form?.name ?? child.species.name;
+function childVariety(child: RawEvolutionChainLink, entry: RawEvolutionChainLink["evolution_details"][number]): string {
+	return entry.evolved_form?.name ?? child.species.name;
 }
 
 function reachBelow(node: RawEvolutionChainLink, variety: string): { depth: number; isFinal: boolean } {
@@ -884,6 +884,9 @@ export function alternateFormIds(species: RawSpecies): number[] {
 // Red-Striped Basculin's nothing). A gate on a form without a row (Own Tempo
 // Rockruff, Floette's colours) leaves the route open, or no row would show it.
 //
+// A link with no method at all isn't an evolution: PokeAPI puts Manaphy under
+// Phione, which it breeds. So neither line has the other.
+//
 // Otherwise a form keeps the chain, siblings included (Midnight Lycanroc), but for
 // an alternate form the chain never evolves into by name: it is on the species'
 // link, yet nothing evolves into it (Bloodmoon Ursaluna, Eternal Floette, Partner Pikachu). So its
@@ -902,7 +905,7 @@ export function chainOfForm(
 		const closed = (l: RawEvolutionChainLink): RawEvolutionChainLink => ({
 			...l, evolves_to: openTo(l.evolves_to, (d) => !alternateForm(gateOf(d) ?? "")).map(closed),
 		});
-		return { raw: { ...raw, chain: closed(raw.chain) }, startsAt: null };
+		return { raw: { ...raw, chain: closed(lineStart(raw.chain, link)) }, startsAt: null };
 	}
 	const evolves_to = openTo(link.evolves_to, (d) => [undefined, pokemonName].includes(gateOf(d)));
 	return { raw: { ...raw, chain: { ...link, evolution_details: [], evolves_to } }, startsAt: pokemonName };
@@ -912,12 +915,19 @@ export function chainOfForm(
 const gateOf = (d: EvolutionDetail): string | undefined => (d.base_form ?? d.required_pokemon_form)?.name;
 
 // The children left once only the entries `isOpen` accepts count; one with no
-// entries at all has nothing gating it.
+// entries at all doesn't evolve from this one.
 function openTo(children: readonly RawEvolutionChainLink[], isOpen: (d: EvolutionDetail) => boolean): RawEvolutionChainLink[] {
 	return children.flatMap((child) => {
 		const evolution_details = child.evolution_details.filter(isOpen);
-		return evolution_details.length > 0 || child.evolution_details.length === 0 ? [{ ...child, evolution_details }] : [];
+		return evolution_details.length > 0 ? [{ ...child, evolution_details }] : [];
 	});
+}
+
+// The first species of the line `link` is in: up from it for as long as something
+// evolves into it.
+function lineStart(root: RawEvolutionChainLink, link: RawEvolutionChainLink): RawEvolutionChainLink {
+	const parent = link.evolution_details.length > 0 ? parentOf(root, link) : undefined;
+	return parent ? lineStart(root, parent) : link;
 }
 
 function parentOf(root: RawEvolutionChainLink, link: RawEvolutionChainLink): RawEvolutionChainLink | undefined {

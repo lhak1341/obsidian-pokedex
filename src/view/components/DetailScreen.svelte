@@ -442,7 +442,7 @@
 					{#if !encounters.isEmpty}
 						{#if encounters.groups.length > 1}
 							<ul class="breeding-line capture-locations">
-								{#each encounters.groups as group (group.text)}
+								{#each encounters.groups as group (`${group.region}: ${group.text}`)}
 									<li>{#if encounters.showRegion && group.region}<b>{group.region}:</b>{/if} {group.text}</li>
 								{/each}
 							</ul>
@@ -758,7 +758,7 @@
 	and name left, types bottom-right; a regional-form switcher gets row 4,
 	below the box. .name-block becomes display: contents so its children are
 	the grid's items. The overlay passes presses through to the portrait (its
-	hold) except on the favourite asterisk. */
+	hold) except on the name line's buttons. */
 	@container pane (width < 760px) {
 		.hero {
 			display: grid;
@@ -789,7 +789,7 @@
 			min-width: 0;
 			padding: 2px 0 12px 14px;
 		}
-		.hero .name-line :global(.favorite-toggle) {
+		.hero .name-line :global(button) {
 			pointer-events: auto;
 		}
 		.hero .type-row {
@@ -809,7 +809,7 @@
 		.hero.art-preview .type-row {
 			opacity: 0;
 		}
-		.hero.art-preview .name-line :global(.favorite-toggle) {
+		.hero.art-preview .name-line :global(button) {
 			pointer-events: none;
 		}
 		/* No hover-to-enlarge in the phone hero; touch has the hold. */

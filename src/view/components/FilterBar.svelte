@@ -2,14 +2,14 @@
 	import { GENERATIONS, RARITIES, STAT_COLORS, STAT_COLUMNS } from "../../data/constants";
 	import { QUIRKS, TRAITS } from "../../utils/quirksAndTraits";
 	import { filterAndOrderAbilityOptions } from "../../utils/abilityOptions";
-	import { EMPTY_FILTERS, type PokedexFilters } from "../../utils/filterPokemon";
+	import { EMPTY_FILTERS, type PokedexFilters, type StatRange } from "../../utils/filterPokemon";
 	import type { PokedexTableRow, StatBlock } from "../../data/types";
 	import { createQuickJumpDropdown } from "../quickJumpDropdown.svelte";
 	import QuickJumpDropdown from "./QuickJumpDropdown.svelte";
 	import TypeBadge from "./TypeBadge.svelte";
 	import Icon from "./Icon.svelte";
 	import FilterGroup from "./FilterGroup.svelte";
-	import { activeFilterGroups, FILTER_GROUP_KEYS, filterGroupCount, FULL_STAT_RANGE, type FilterGroupKey } from "../../utils/filterGroups";
+	import { activeFilterGroups, FILTER_GROUP_KEYS, filterGroupCount, FULL_STAT_RANGE, statBound, type FilterGroupKey } from "../../utils/filterGroups";
 	import type { Snippet } from "svelte";
 
 	// `narrow` (a Narrow pane, PokedexApp's width class) folds the bar into two
@@ -47,12 +47,14 @@
 		return filters.statRanges[key] ?? FULL_STAT_RANGE;
 	}
 
-	function setStatMin(key: keyof StatBlock, value: number) {
-		filters.statRanges = { ...filters.statRanges, [key]: { ...statRange(key), min: value } };
-	}
+	// The Stats box the user has emptied and not left yet. It stays blank until
+	// then: its bound is already the full range's, and drawing that at once would
+	// put 255 in front of the next digit typed.
+	let emptied = $state.raw<{ key: keyof StatBlock; bound: keyof StatRange } | null>(null);
 
-	function setStatMax(key: keyof StatBlock, value: number) {
-		filters.statRanges = { ...filters.statRanges, [key]: { ...statRange(key), max: value } };
+	function setStatBound(key: keyof StatBlock, bound: keyof StatRange, text: string) {
+		emptied = text === "" ? { key, bound } : null;
+		filters.statRanges = { ...filters.statRanges, [key]: { ...statRange(key), [bound]: statBound(text, bound) } };
 	}
 
 	function reset() {
@@ -196,26 +198,25 @@
 	</div>
 {/snippet}
 
+{#snippet statInput(key: keyof StatBlock, bound: keyof StatRange)}
+	<input
+		type="number"
+		min={FULL_STAT_RANGE.min}
+		max={FULL_STAT_RANGE.max}
+		value={emptied?.key === key && emptied.bound === bound ? "" : statRange(key)[bound]}
+		oninput={(e) => setStatBound(key, bound, e.currentTarget.value)}
+		onblur={() => (emptied = null)}
+	/>
+{/snippet}
+
 {#snippet statsContent()}
 	<div class="stat-filters">
 		{#each STAT_COLUMNS as col (col.key)}
 			<div class="stat-filter-row">
 				<span class="stat-filter-label">{col.label}</span>
-				<input
-					type="number"
-					min={FULL_STAT_RANGE.min}
-					max={FULL_STAT_RANGE.max}
-					value={statRange(col.key).min}
-					oninput={(e) => setStatMin(col.key, Number((e.target as HTMLInputElement).value))}
-				/>
+				{@render statInput(col.key, "min")}
 				<span>to</span>
-				<input
-					type="number"
-					min={FULL_STAT_RANGE.min}
-					max={FULL_STAT_RANGE.max}
-					value={statRange(col.key).max}
-					oninput={(e) => setStatMax(col.key, Number((e.target as HTMLInputElement).value))}
-				/>
+				{@render statInput(col.key, "max")}
 			</div>
 		{/each}
 	</div>

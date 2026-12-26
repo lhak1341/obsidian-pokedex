@@ -6,6 +6,7 @@ import { scopeToActiveGen } from "../src/utils/activeGenScope";
 import { describeEvolutionRequirement } from "../src/utils/evolutionRequirement";
 import {
 	canonicalizeEvolutionChain,
+	chainOfForm,
 	normalizeDatedStats,
 	deriveGigantamaxForms,
 	deriveMegaForms,
@@ -631,9 +632,9 @@ describe("normalizeEvolutionChain", () => {
 			19: [{ name: "rattata", id: 19 }, { name: "rattata-alola", id: 10091 }],
 			20: [{ name: "raticate", id: 20 }, { name: "raticate-alola", id: 10092 }],
 		};
-		const idOf = (dexNumber: number) => Promise.resolve(varieties[dexNumber] ?? []);
+		const idOf = (dexNumber: number) => varieties[dexNumber] ?? [];
 
-		it("never reads a pokemon id off a /pokemon-form/ URL (Alolan Raticate's ancestor)", async () => {
+		it("never reads a pokemon id off a /pokemon-form/ URL (Alolan Raticate's ancestor)", () => {
 			const node = normalizeEvolutionChainForViewed(rattataChain, {
 				id: 10092,
 				pokemonName: "raticate-alola",
@@ -643,30 +644,30 @@ describe("normalizeEvolutionChain", () => {
 			expect(node.varietyName).toBe("rattata-alola");
 			expect(node.formLabel).toBe("Alolan");
 
-			const resolved = await resolveEvolutionVarietyIds(node, idOf);
+			const resolved = resolveEvolutionVarietyIds(node, idOf);
 			expect(resolved.id).toBe(10091);
-			expect(resolved.varietyName).toBeUndefined();
+			expect("varietyName" in resolved).toBe(false);
 			expect(resolved.children[0].id).toBe(10092);
 		});
 
-		it("resolves an evolved form linked by /pokemon-form/ (Alolan Rattata's child)", async () => {
+		it("resolves an evolved form linked by /pokemon-form/ (Alolan Rattata's child)", () => {
 			const node = normalizeEvolutionChainForViewed(rattataChain, {
 				id: 10091,
 				pokemonName: "rattata-alola",
 				speciesName: "rattata",
 			});
 			expect(node.children[0].varietyName).toBe("raticate-alola");
-			const resolved = await resolveEvolutionVarietyIds(node, idOf);
+			const resolved = resolveEvolutionVarietyIds(node, idOf);
 			expect(collectChainIds(resolved)).toEqual([10091, 10092]);
 		});
 
-		it("keeps the species' default id when the variety lookup fails", async () => {
+		it("keeps the species' default id when no variety has the name", () => {
 			const node = normalizeEvolutionChainForViewed(rattataChain, {
 				id: 10092,
 				pokemonName: "raticate-alola",
 				speciesName: "raticate",
 			});
-			const resolved = await resolveEvolutionVarietyIds(node, () => Promise.reject(new Error("offline")));
+			const resolved = resolveEvolutionVarietyIds(node, () => [{ name: "rattata", id: 19 }]);
 			expect(resolved.id).toBe(19);
 		});
 
@@ -1348,6 +1349,19 @@ describe("canonicalizeEvolutionChain", () => {
 	});
 });
 
+describe("chainOfForm", () => {
+	it("starts a line below a link with no method at the species that link leads to", () => {
+		const link = (name: string, methods: RawEvolutionChainLink["evolution_details"], evolves_to: RawEvolutionChainLink[] = []): RawEvolutionChainLink =>
+			({ species: { name, url: "" }, evolution_details: methods, evolves_to });
+		const level = [{ min_level: 20 }] as unknown as RawEvolutionChainLink["evolution_details"];
+		const raw = { ...chain, chain: link("breeder", [], [link("first", [], [link("second", level)])]) };
+		const names = (l: RawEvolutionChainLink): string[] => [l.species.name, ...l.evolves_to.flatMap(names)];
+		expect(["breeder", "first", "second"].map((name) => names(chainOfForm(raw, name, name).raw.chain))).toEqual([
+			["breeder"], ["first", "second"], ["first", "second"],
+		]);
+	});
+});
+
 describe("sortBySlot", () => {
 	it("orders by slot", () => {
 		const out = sortBySlot([{ slot: 2, n: "b" }, { slot: 1, n: "a" }, { slot: 3, n: "c" }]);
@@ -1387,8 +1401,7 @@ describe("live evolution chains (2026-11)", () => {
 		925: [["maushold-family-of-four", 925], ["maushold-family-of-three", 10257]],
 		982: [["dudunsparce-two-segment", 982], ["dudunsparce-three-segment", 10255]],
 	};
-	const idOf = (dexNumber: number) =>
-		Promise.resolve((speciesVarieties[dexNumber] ?? []).map(([name, id]): SpeciesVariety => ({ name, id })));
+	const idOf = (dexNumber: number) => (speciesVarieties[dexNumber] ?? []).map(([name, id]): SpeciesVariety => ({ name, id }));
 	const resolvedDefault = (root: string) => resolveEvolutionVarietyIds(normalizeEvolutionChain(chainOf(root)), idOf);
 	const edges = (node: EvolutionNode, out: string[] = []): string[] => {
 		for (const c of node.children) {
@@ -1403,42 +1416,42 @@ describe("live evolution chains (2026-11)", () => {
 		return out;
 	};
 
-	it("shows every family member a cosmetic or default form used to gate away", async () => {
-		const shown = async (root: string) => edges(await resolvedDefault(root)).map((e) => e.split(">")[1].split("#")[0]);
-		expect(await shown("eevee")).toEqual([
+	it("shows every family member a cosmetic or default form used to gate away", () => {
+		const shown = (root: string) => edges(resolvedDefault(root)).map((e) => e.split(">")[1].split("#")[0]);
+		expect(shown("eevee")).toEqual([
 			"vaporeon", "jolteon", "flareon", "espeon", "umbreon", "leafeon", "glaceon", "sylveon",
 		]);
-		expect(await shown("pumpkaboo")).toContain("gourgeist");
-		expect(await shown("burmy")).toEqual(expect.arrayContaining(["wormadam", "mothim"]));
-		expect(await shown("scatterbug")).toEqual(["spewpa", "vivillon"]);
-		expect(await shown("flabebe")).toEqual(["floette", "florges"]);
-		expect(await shown("sinistea")).toEqual(["polteageist"]);
-		expect(await shown("poltchageist")).toEqual(["sinistcha"]);
-		expect(await shown("basculin")).toContain("basculegion");
-		expect(await shown("pichu")).toEqual(["pikachu", "raichu", "raichu"]);
+		expect(shown("pumpkaboo")).toContain("gourgeist");
+		expect(shown("burmy")).toEqual(expect.arrayContaining(["wormadam", "mothim"]));
+		expect(shown("scatterbug")).toEqual(["spewpa", "vivillon"]);
+		expect(shown("flabebe")).toEqual(["floette", "florges"]);
+		expect(shown("sinistea")).toEqual(["polteageist"]);
+		expect(shown("poltchageist")).toEqual(["sinistcha"]);
+		expect(shown("basculin")).toContain("basculegion");
+		expect(shown("pichu")).toEqual(["pikachu", "raichu", "raichu"]);
 	});
 
-	it("labels each evolution with the method current games use (is_default)", async () => {
-		const eevee = edges(await resolvedDefault("eevee"));
+	it("labels each evolution with the method current games use (is_default)", () => {
+		const eevee = edges(resolvedDefault("eevee"));
 		expect(eevee).toContain("eevee>leafeon#470: Leaf Stone");
 		expect(eevee).toContain("eevee>glaceon#471: Ice Stone");
 		expect(eevee).toContain("eevee>sylveon#700: Friendship (Fairy move)");
-		expect(edges(await resolvedDefault("magnemite"))).toContain("magneton>magnezone#462: Thunder Stone");
-		expect(edges(await resolvedDefault("crabrawler"))).toEqual(["crabrawler>crabominable#740: Ice Stone"]);
-		expect(edges(await resolvedDefault("cyndaquil"))[0]).toBe("cyndaquil>quilava#156: Lv. 14");
+		expect(edges(resolvedDefault("magnemite"))).toContain("magneton>magnezone#462: Thunder Stone");
+		expect(edges(resolvedDefault("crabrawler"))).toEqual(["crabrawler>crabominable#740: Ice Stone"]);
+		expect(edges(resolvedDefault("cyndaquil"))[0]).toBe("cyndaquil>quilava#156: Lv. 14");
 	});
 
-	it("gives each real variety outcome its own card (Lycanroc Midday/Midnight/Dusk)", async () => {
-		expect(edges(await resolvedDefault("rockruff"))).toEqual([
+	it("gives each real variety outcome its own card (Lycanroc Midday/Midnight/Dusk)", () => {
+		expect(edges(resolvedDefault("rockruff"))).toEqual([
 			"rockruff>lycanroc#745: Lv. 25 (Day)",
 			"rockruff>lycanroc#10126: Lv. 25 (Night)",
 			"rockruff>lycanroc#10152: Lv. 25 (Dusk)",
 		]);
-		expect(collectChainIds(await resolvedDefault("espurr"))).toEqual([677, 678, 10025]);
+		expect(collectChainIds(resolvedDefault("espurr"))).toEqual([677, 678, 10025]);
 	});
 
-	it("labels sibling cards of one species by their variety, and nothing else", async () => {
-		const labels = async (root: string) => {
+	it("labels sibling cards of one species by their variety, and nothing else", () => {
+		const labels = (root: string) => {
 			const out: string[] = [];
 			const walk = (n: EvolutionNode) => {
 				for (const c of n.children) {
@@ -1446,65 +1459,65 @@ describe("live evolution chains (2026-11)", () => {
 					walk(c);
 				}
 			};
-			walk(await resolvedDefault(root));
+			walk(resolvedDefault(root));
 			return out;
 		};
-		expect(await labels("rockruff")).toEqual(["midday lycanroc", "midnight lycanroc", "dusk lycanroc"]);
-		expect(await labels("burmy")).toEqual(["plant wormadam", "sandy wormadam", "trash wormadam", "- mothim"]);
-		expect(await labels("toxel")).toEqual(["amped toxtricity", "low key toxtricity"]);
-		expect(await labels("espurr")).toEqual(["male meowstic", "female meowstic"]);
-		expect(await labels("kubfu")).toEqual(["single strike urshifu", "rapid strike urshifu"]);
-		expect(await labels("pumpkaboo")).toEqual(["average gourgeist", "small gourgeist", "large gourgeist", "super gourgeist"]);
+		expect(labels("rockruff")).toEqual(["midday lycanroc", "midnight lycanroc", "dusk lycanroc"]);
+		expect(labels("burmy")).toEqual(["plant wormadam", "sandy wormadam", "trash wormadam", "- mothim"]);
+		expect(labels("toxel")).toEqual(["amped toxtricity", "low key toxtricity"]);
+		expect(labels("espurr")).toEqual(["male meowstic", "female meowstic"]);
+		expect(labels("kubfu")).toEqual(["single strike urshifu", "rapid strike urshifu"]);
+		expect(labels("pumpkaboo")).toEqual(["average gourgeist", "small gourgeist", "large gourgeist", "super gourgeist"]);
 		// A lone card, a regional sibling, and merged cosmetic forms stay unlabelled.
-		expect(await labels("pichu")).toEqual(["- pikachu", "- raichu", "Alolan raichu"]);
-		expect(await labels("scatterbug")).toEqual(["- spewpa", "- vivillon"]);
-		expect(await labels("cyndaquil")).toEqual(["- quilava", "- typhlosion"]);
+		expect(labels("pichu")).toEqual(["- pikachu", "- raichu", "Alolan raichu"]);
+		expect(labels("scatterbug")).toEqual(["- spewpa", "- vivillon"]);
+		expect(labels("cyndaquil")).toEqual(["- quilava", "- typhlosion"]);
 	});
 
 	// No chain in the fixture has a lone card whose default variety carries a
 	// suffix; Darmanitan's is "darmanitan-standard" (live 2026-11-21).
-	it("labels a nature split by its side and a hidden roll by its chance", async () => {
-		expect(edges(await resolvedDefault("toxel"))).toEqual([
+	it("labels a nature split by its side and a hidden roll by its chance", () => {
+		expect(edges(resolvedDefault("toxel"))).toEqual([
 			"toxel>toxtricity#849: Lv. 30 (Amped nature)",
 			"toxel>toxtricity#10184: Lv. 30 (Low Key nature)",
 		]);
-		expect(edges(await resolvedDefault("wurmple"))).toEqual([
+		expect(edges(resolvedDefault("wurmple"))).toEqual([
 			"wurmple>silcoon#266: Lv. 7 (50% chance)",
 			"silcoon>beautifly#267: Lv. 10",
 			"wurmple>cascoon#268: Lv. 7 (50% chance)",
 			"cascoon>dustox#269: Lv. 10",
 		]);
-		expect(edges(await resolvedDefault("tandemaus"))).toEqual([
+		expect(edges(resolvedDefault("tandemaus"))).toEqual([
 			"tandemaus>maushold#925: Lv. 25 (99% chance)",
 			"tandemaus>maushold#10257: Lv. 25 (1% chance)",
 		]);
-		expect(edges(await resolvedDefault("dunsparce"))).toEqual([
+		expect(edges(resolvedDefault("dunsparce"))).toEqual([
 			"dunsparce>dudunsparce#982: Knows Hyper Drill (99% chance)",
 			"dunsparce>dudunsparce#10255: Knows Hyper Drill (1% chance)",
 		]);
 		// Alcremie's spins carry no chance, and merge into one card anyway.
-		const alcremie = edges(await resolvedDefault("milcery"));
+		const alcremie = edges(resolvedDefault("milcery"));
 		expect(alcremie).toHaveLength(1);
 		expect(alcremie[0]).not.toMatch(/chance/);
 	});
 
-	it("leaves a lone card unlabelled even when its default variety has a suffix", async () => {
+	it("leaves a lone card unlabelled even when its default variety has a suffix", () => {
 		const darmanitan = { ...normalizeEvolutionChain(chainOf("cyndaquil")).children[0], id: 555, dexNumber: 555, name: "darmanitan", children: [] };
 		const darumaka = { ...darmanitan, id: 554, dexNumber: 554, name: "darumaka", children: [darmanitan] };
 		const varieties = (dexNumber: number) =>
-			Promise.resolve(dexNumber === 555 ? [{ name: "darmanitan-standard", id: 555 }, { name: "darmanitan-zen", id: 10017 }] : []);
-		expect((await resolveEvolutionVarietyIds(darumaka, varieties)).children[0].formLabel).toBeNull();
+			dexNumber === 555 ? [{ name: "darmanitan-standard", id: 555 }, { name: "darmanitan-zen", id: 10017 }] : [];
+		expect(resolveEvolutionVarietyIds(darumaka, varieties).children[0].formLabel).toBeNull();
 	});
 
-	it("merges cosmetic outcomes into one card per pokemon (Vivillon, Alcremie)", async () => {
-		expect(collectChainIds(await resolvedDefault("scatterbug"))).toEqual([664, 665, 666]);
-		expect(collectChainIds(await resolvedDefault("milcery"))).toEqual([868, 869]);
-		expect(collectChainIds(await resolvedDefault("flabebe"))).toEqual([669, 670, 671]);
+	it("merges cosmetic outcomes into one card per pokemon (Vivillon, Alcremie)", () => {
+		expect(collectChainIds(resolvedDefault("scatterbug"))).toEqual([664, 665, 666]);
+		expect(collectChainIds(resolvedDefault("milcery"))).toEqual([868, 869]);
+		expect(collectChainIds(resolvedDefault("flabebe"))).toEqual([669, 670, 671]);
 	});
 
-	it("still gates regional branches (Meowth, Farfetch'd) and follows a viewed regional form", async () => {
-		expect(edges(await resolvedDefault("meowth"))).toEqual(["meowth>persian#53: Lv. 28"]);
-		expect(edges(await resolvedDefault("farfetchd"))).toEqual([]);
+	it("still gates regional branches (Meowth, Farfetch'd) and follows a viewed regional form", () => {
+		expect(edges(resolvedDefault("meowth"))).toEqual(["meowth>persian#53: Lv. 28"]);
+		expect(edges(resolvedDefault("farfetchd"))).toEqual([]);
 		const alolan = normalizeEvolutionChainForViewed(chainOf("meowth"), {
 			id: 10107,
 			pokemonName: "meowth-alola",

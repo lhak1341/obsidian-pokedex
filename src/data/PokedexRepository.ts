@@ -54,7 +54,7 @@ function learnsetMoves(learnsets: readonly PackLearnset[]): MoveEntry[] {
 }
 
 // The fields PackChainNode leaves out when empty.
-const EMPTY_CHAIN_FIELDS: Omit<EvolutionNode, "id" | "dexNumber" | "name" | "varietyName" | "children"> = {
+const EMPTY_CHAIN_FIELDS: Omit<EvolutionNode, "id" | "dexNumber" | "name" | "children"> = {
 	formLabel: null,
 	minLevel: null,
 	trigger: null,

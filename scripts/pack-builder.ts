@@ -89,11 +89,11 @@ interface Entry {
 	startsAt: string | null;
 }
 
-export async function buildPack(
+export function buildPack(
 	read: ReadRecord,
 	current: CurrentPack,
 	{ allowRemovals }: { allowRemovals: boolean },
-): Promise<BuildResult> {
+): BuildResult {
 	const missing = new Set<string>();
 	const need = <T>(path: string): T | undefined => {
 		const record = read(path);
@@ -146,7 +146,7 @@ export async function buildPack(
 		}
 	}
 
-	const chainsShown = await Promise.all(entries.map((entry) => shownChain(entry, speciesById)));
+	const chainsShown = entries.map((entry) => shownChain(entry, speciesById));
 	const rowIds = new Set(entries.map((e) => e.pokemon.id));
 	const rowlessIds = new Set(chainsShown.flatMap((root) => collectChainIds(root)).filter((id) => !rowIds.has(id)));
 	const rowless = [...rowlessIds].sort((a, b) => a - b).flatMap((id): Entry[] => {
@@ -199,7 +199,7 @@ export async function buildPack(
 		gigantamaxForms: varietyForms(deriveGigantamaxForms(pokemon, species), species).map(({ form }) => form),
 	}));
 
-	const packChains = groupChains(screens, [...chainsShown, ...(await Promise.all(rowless.map((entry) => shownChain(entry, speciesById))))]);
+	const packChains = groupChains(screens, [...chainsShown, ...rowless.map((entry) => shownChain(entry, speciesById))]);
 
 	const rawMoves = needAll<RawMove & RawName>("move", gameMoves(list("move")));
 	const rawAbilities = needAll<RawAbility & RawAbilityName>("ability", list("ability"));
@@ -293,12 +293,12 @@ function groupMoves(pokemonName: string, moves: readonly MoveEntry[]): PackLearn
 }
 
 // An entry's evolution chain, scoped to its own form as its detail screen shows it.
-async function shownChain({ pokemon, species, chain, startsAt }: Entry, speciesById: ReadonlyMap<number, RawSpecies>): Promise<EvolutionNode> {
+function shownChain({ pokemon, species, chain, startsAt }: Entry, speciesById: ReadonlyMap<number, RawSpecies>): EvolutionNode {
 	const varieties = (dexNumber: number) =>
 		(speciesById.get(dexNumber)?.varieties ?? []).map((v) => ({ name: v.pokemon.name, id: idFromUrl(v.pokemon.url) })).filter((v) => v.id > 0);
-	const root = await resolveEvolutionVarietyIds(
+	const root = resolveEvolutionVarietyIds(
 		normalizeEvolutionChainForViewed(chain, { id: pokemon.id, pokemonName: pokemon.name, speciesName: species.name }),
-		(dexNumber) => Promise.resolve(varieties(dexNumber)),
+		varieties,
 	);
 	// The root has its species' default id: the part of a chain an alternate form
 	// starts is that form's.

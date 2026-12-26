@@ -44,8 +44,11 @@ describe("TeamLines", () => {
 		const lines = new TeamLines(repository);
 		expect(lines.preEvolutions(CHARIZARD).map((stage) => stage.name)).toEqual(["charmander", "charmeleon"]);
 		expect(lines.preEvolutions(STARYU)).toEqual([]);
-		// PokeAPI gives Manaphy Phione's chain, which doesn't name it.
-		expect(lines.preEvolutions(490)).toEqual([]);
+		const strayed = new TeamLines({
+			getLearnset: (id) => repository.getLearnset(id),
+			getEvolutionChain: () => repository.getEvolutionChain(CHARIZARD),
+		});
+		expect(strayed.preEvolutions(STARYU)).toEqual([]);
 	});
 
 	it("reads each learnset and chain once", () => {

@@ -22,6 +22,7 @@ import {
 } from "../utils/teamNote";
 import type { RosterMember } from "../utils/teamRoster";
 import { memberText } from "../utils/teamWarningsRow";
+import type { FollowedNote } from "./TeamRenames";
 import type { TeamSource } from "./VaultTeams";
 
 // Every Team edit (CONTEXT.md) the Team screen makes: which note change it is,
@@ -39,6 +40,10 @@ import type { TeamSource } from "./VaultTeams";
 //   team may hold two of one;
 // - a second suggestion is ignored, whichever it is: it was judged on the team
 //   the first one changes.
+// "The team" is the note, followed through a rename (TeamSource.follow), never
+// the path the edit started at: an Undo is offered for seconds, and by then the
+// note may have moved and a new team taken its old path.
+//
 // The rule is applied here, in the handler, since a control drawn disabled is
 // drawn only after the event.
 //
@@ -97,7 +102,7 @@ export interface TeamEditsSnapshot {
 }
 
 interface Pending {
-	path: string;
+	note: FollowedNote;
 	// What makes another edit a repeat of this one.
 	key: string;
 	movesSlots: boolean;
@@ -111,7 +116,7 @@ export class TeamEdits {
 	private readonly pending = new Set<Pending>();
 
 	constructor(
-		private readonly teams: Pick<TeamSource, "edit">,
+		private readonly teams: Pick<TeamSource, "edit" | "follow">,
 		// An edit started, or ended (`reread`): then the caller re-reads the teams
 		// in the same step, so what the edit held back acts on the new cards.
 		private readonly onUpdate: (reread: boolean) => void = () => {},
@@ -120,24 +125,24 @@ export class TeamEdits {
 	snapshot(): TeamEditsSnapshot {
 		const pending = [...this.pending];
 		return {
-			movingSlots: new Set(pending.filter((p) => p.movesSlots).map((p) => p.path)),
-			suggesting: new Set(pending.filter((p) => p.edit?.kind === "suggestion").map((p) => p.path)),
-			pickedMoves: pending.flatMap(({ path, edit }) => (edit?.kind === "pick-move" ? [{ path, slot: edit.member.slot, move: edit.move }] : [])),
+			movingSlots: new Set(pending.filter((p) => p.movesSlots).map((p) => p.note.path)),
+			suggesting: new Set(pending.filter((p) => p.edit?.kind === "suggestion").map((p) => p.note.path)),
+			pickedMoves: pending.flatMap(({ note, edit }) => (edit?.kind === "pick-move" ? [{ path: note.path, slot: edit.member.slot, move: edit.move }] : [])),
 		};
 	}
 
 	// Never rejects.
 	async run(team: Pick<TeamNote, "path" | "name">, edit: TeamEdit): Promise<TeamEditResult> {
-		const { path } = team;
+		const note = this.teams.follow(team.path);
 		const key = editKey(edit);
-		if (this.waits(path, key, edit)) return { kind: "ignored" };
-		const pending: Pending = { path, key, movesSlots: edit.kind === "remove", edit };
+		if (this.waits(note, key, edit)) return { kind: "ignored" };
+		const pending: Pending = { note, key, movesSlots: edit.kind === "remove", edit };
 		if (edit.kind === "remove") {
 			const { slot, name } = edit.member;
 			const text = memberText(edit.member);
 			return this.write(pending, `remove ${text}`, (fm) => removeTeamMember(fm, slot, name), (removed) => ({
 				text: `Removed ${text} from ${team.name}. `,
-				run: () => this.undo(path, true, text, (fm) => restoreTeamMember(fm, removed)),
+				run: () => this.undo(note, true, text, (fm) => restoreTeamMember(fm, removed)),
 			}));
 		}
 		if (edit.kind === "suggestion" && edit.replaces) {
@@ -146,25 +151,25 @@ export class TeamEdits {
 			const text = pokemonNameText(row);
 			return this.write(pending, `add ${text}`, (fm): RemovedMember => swapTeamMember(fm, replaces.slot, replaces.name, row.pokemonName), (removed) => ({
 				text: `${text} took ${oldText}'s place in ${team.name}. `,
-				run: () => this.undo(path, false, oldText, (fm) => unswapTeamMember(fm, removed, row.pokemonName)),
+				run: () => this.undo(note, false, oldText, (fm) => unswapTeamMember(fm, removed, row.pokemonName)),
 			}));
 		}
 		const { what, change } = plainEdit(edit);
 		return this.write(pending, what, change, () => null);
 	}
 
-	private waits(path: string, key: string, edit: TeamEdit): boolean {
+	private waits(note: FollowedNote, key: string, edit: TeamEdit): boolean {
 		return [...this.pending].some(
 			(p) =>
-				p.path === path &&
+				p.note.path === note.path &&
 				((p.movesSlots && targetsSlot(edit)) ||
 					(p.key === key && edit.kind !== "add") ||
 					(p.edit?.kind === "suggestion" && edit.kind === "suggestion")),
 		);
 	}
 
-	private undo(path: string, movesSlots: boolean, name: string, change: (frontmatter: Frontmatter) => void): Promise<TeamEditResult> {
-		return this.write({ path, key: "undo", movesSlots, edit: null }, `put ${name} back`, change, () => null);
+	private undo(note: FollowedNote, movesSlots: boolean, name: string, change: (frontmatter: Frontmatter) => void): Promise<TeamEditResult> {
+		return this.write({ note, key: "undo", movesSlots, edit: null }, `put ${name} back`, change, () => null);
 	}
 
 	// `what` completes "Couldn't …".
@@ -177,7 +182,7 @@ export class TeamEdits {
 		this.pending.add(pending);
 		this.onUpdate(false);
 		try {
-			return { kind: "done", undo: undoOf(await this.teams.edit(pending.path, change)) };
+			return { kind: "done", undo: undoOf(await this.teams.edit(pending.note.path, change)) };
 		} catch (error) {
 			return { kind: "failed", message: `Couldn't ${what}: ${error instanceof Error ? error.message : String(error)}` };
 		} finally {

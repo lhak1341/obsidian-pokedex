@@ -101,6 +101,8 @@ describe("the committed Data pack", () => {
 		expect([row("rattata-alola").dexNumber, row("rattata-alola").generationId]).toEqual([19, 7]);
 		expect([row("farfetchd").isFinalStage, row("farfetchd-galar").isFinalStage]).toEqual([true, false]);
 		expect([row("eevee").evolutionStages, row("charmander").evolutionStages, row("tauros").evolutionStages]).toEqual([1, 2, 0]);
+		// PokeAPI puts Manaphy under Phione, which it breeds and which never evolves.
+		expect(["phione", "manaphy"].map((name) => [row(name).evolutionStages, row(name).isFinalStage])).toEqual([[0, true], [0, true]]);
 		// PokeAPI's past EV yield for it is wrong (WRONG_PAST_EV_YIELDS).
 		expect(row("raichu").evYieldAllGens.past).toEqual([]);
 	});
@@ -130,15 +132,13 @@ describe("the committed Data pack", () => {
 		expect(flavorTexts.filter(([, texts]) => Object.values(texts).some((text) => text.trim() === ""))).toEqual([]);
 	});
 
-	it("shows every detail screen exactly one evolution chain, its Pokémon a member of it but for Manaphy", () => {
+	it("shows every detail screen exactly one evolution chain, its Pokémon a member of it", () => {
 		expect(chains.flatMap(([usedBy]) => usedBy).sort((a, b) => a - b)).toEqual(screens.map((r) => r.id).sort((a, b) => a - b));
 		const outside = chains.flatMap(([usedBy, chain]) => {
 			const members = new Set(chainNodes(chain).map((node) => node.id));
 			return usedBy.filter((id) => !members.has(id));
 		});
-		// PokeAPI gives Manaphy the chain of Phione, which it can breed but which
-		// doesn't evolve into it, and doesn't name it there.
-		expect(outside).toEqual([490]);
+		expect(outside).toEqual([]);
 	});
 
 	it("has a detail screen for every chain member: two are forms without a row", () => {
