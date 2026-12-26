@@ -9,6 +9,7 @@ import { averageHits } from "../data/multiHitMoves";
 import type { AbilityEntry, MoveDetail, PokedexTableRow } from "../data/types";
 import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
 import { type MoveForGame, resolveMoveForGame } from "./moveForGame";
+import { noHitText, teamGaps, type TeamStanding, unresistedText } from "./teamGaps";
 import { hasAbilities, isTeamGame, teamGame, type TeamNote } from "./teamNote";
 import type { RosterMember } from "./teamRoster";
 import { closestName } from "./typoMatch";
@@ -313,9 +314,9 @@ function headlinesOf(defence: readonly DefenceRow[], coverage: readonly Coverage
 	const weaknesses = weaknessLine(defence);
 	if (weaknesses) lines.push(weaknesses);
 	const unresisted = defence.filter((r) => r.unresisted).map((r) => typeLabel(r.type));
-	if (unresisted.length > 0) lines.push(`Nothing resists ${unresisted.join(", ")}`);
+	if (unresisted.length > 0) lines.push(unresistedText(unresisted.join(", ")));
 	const noHit = coverage.filter((r) => r.noSuperEffective).map((r) => typeLabel(r.type));
-	if (noHit.length > 0) lines.push(`No super-effective hit on ${noHit.join(", ")}`);
+	if (noHit.length > 0) lines.push(noHitText(noHit.join(", ")));
 	if (noDamagingMove) lines.push("No member has a damaging move");
 	return lines.length > 0 ? lines : ["No shared weaknesses"];
 }
@@ -434,6 +435,20 @@ export function stabAttacks(types: readonly string[]): Attack[] {
 	return types.map((type) => ({ type: type as TypeName, chart: "chart", move: null, strength: null }));
 }
 
+// The best multiplier the attacks get against each type of the era.
+export function bestMultipliers(era: TypeChartEra, attacks: readonly Attack[]): ReadonlyMap<TypeName, number> {
+	return new Map(era.types.map((type) => [type, bestAttack(attacks, (attacking) => typeMultiplier(era, attacking, type))?.multiplier ?? 0]));
+}
+
+const NO_OFFENCE: ReadonlyMap<TypeName, number> = new Map();
+
+// A counted member's offence as a team's gaps read it (TeamStanding).
+export function memberOffence(era: TypeChartEra, member: TeamMemberState, generation: number): ReadonlyMap<TypeName, number> | null {
+	const attacks = attacksOf(era, member, generation);
+	if (attacks.length > 0) return bestMultipliers(era, attacks);
+	return member.moves.length > 0 && member.moves.every((move) => move.known !== null && !isDamaging(move)) ? NO_OFFENCE : null;
+}
+
 export const isDamaging = (move: MemberMove) => move.shown !== null && move.shown.category !== "status";
 
 // `roster` is teamRoster's for this same team.
@@ -457,8 +472,18 @@ export function analyseTeam(team: Pick<TeamNote, "generation" | "game">, roster:
 	if (counted === 0) return { members, warnings, game, unknownMoves, unknownAbilities, analysis: null };
 
 	const generation = team.generation;
-	const defence = era.types.map((type): DefenceRow => {
-		const multipliers = members.map((m) => (m.types ? defendingMultiplier(era, type, m.types, m.ability?.key ?? null, generation) : null));
+	const matchups = era.types.map((type) => ({
+		type,
+		multipliers: members.map((m) => (m.types ? defendingMultiplier(era, type, m.types, m.ability?.key ?? null, generation) : null)),
+	}));
+	const standings = members
+		.filter((m) => m.uncounted === null)
+		.map((m): TeamStanding => ({
+			defence: new Map(matchups.map(({ type, multipliers }) => [type, multipliers[m.slot] ?? 1])),
+			offence: memberOffence(era, m, generation),
+		}));
+	const gaps = teamGaps(era.types, standings);
+	const defence = matchups.map(({ type, multipliers }): DefenceRow => {
 		const countedValues = multipliers.filter((x, slot): x is number => x !== null && members[slot]?.uncounted === null);
 		const weak = countedValues.filter((x) => x > 1).length;
 		const veryWeak = countedValues.filter((x) => x >= 4).length;
@@ -471,8 +496,8 @@ export function analyseTeam(team: Pick<TeamNote, "generation" | "game">, roster:
 			veryWeak,
 			resist,
 			immune,
-			sharedWeakness: weak >= 2 && weak > resist + immune,
-			unresisted: resist + immune === 0,
+			sharedWeakness: gaps.shared.includes(type),
+			unresisted: gaps.unresisted.includes(type),
 		};
 	});
 
@@ -484,9 +509,7 @@ export function analyseTeam(team: Pick<TeamNote, "generation" | "game">, roster:
 	});
 	// Said only when every counted member's moves are known: an unknown one may
 	// be the damaging one.
-	const noDamagingMove = members
-		.filter((m) => m.uncounted === null)
-		.every((m) => m.moves.length > 0 && m.moves.every((move) => move.known !== null && !isDamaging(move)));
+	const noDamagingMove = standings.every((m) => m.offence?.size === 0);
 	const coverage = attackers.length === 0 ? [] : era.types.map((type): CoverageRow => {
 		const all = attackers.flatMap(({ slot, attacks }) => {
 			const hit = bestAttack(attacks, (attacking) => typeMultiplier(era, attacking, type));
@@ -494,7 +517,7 @@ export function analyseTeam(team: Pick<TeamNote, "generation" | "game">, roster:
 		});
 		const best = Math.max(...all.map((h) => h.value));
 		const atBest = all.filter((h) => h.value === best);
-		const superEffective = best >= 2;
+		const superEffective = !gaps.noHit?.includes(type);
 		return {
 			type,
 			best,

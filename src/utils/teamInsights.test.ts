@@ -229,6 +229,34 @@ describe("suggestChanges", () => {
 		expect(suggestChanges(view.members, view.analysis?.defence ?? [], [dialga], 4, 6).map((s) => s.row.name)).toEqual(["dialga"]);
 	});
 
+	describe("reads the gaps the analysis shows", () => {
+		const lines = (members: Record<string, string[]>, places: number, pool = rows) => suggest(members, places, pool).flatMap((s) => [...s.fixes, ...s.adds]);
+		const onOffence = (line: string) => line.startsWith("No super-effective hit");
+
+		it("judges no offence while every member's moves are unknown", () => {
+			const found = lines({ charizard: ["zzqqxx"], gyarados: ["zzqqxx"] }, 6);
+			expect(found.length).toBeGreaterThan(0);
+			expect(found.filter(onOffence)).toEqual([]);
+		});
+
+		it("nor beside a member with only status moves, since the unknown one may attack", () => {
+			const found = lines({ charizard: ["roost"], gyarados: ["zzqqxx"] }, 6);
+			expect(found.length).toBeGreaterThan(0);
+			expect(found.filter(onOffence)).toEqual([]);
+		});
+
+		it("offers attackers to a team known to have no damaging move", () => {
+			expect(lines({ charizard: ["roost"], gyarados: ["dragon-dance"] }, 6).some(onOffence)).toBe(true);
+		});
+
+		it("closes a weakness two members share, not one as many teammates resist", () => {
+			const shared = (found: string[]) => found.filter((line) => line.startsWith("Shared weakness"));
+			expect(shared(lines({ charizard: [], gyarados: [] }, 2, [steelix]))).toEqual(["Shared weakness to Electric, Rock"]);
+			// Steelix and Swampert take Rock and Electric for the two weak to them.
+			expect(shared(lines({ charizard: [], gyarados: [], steelix: [], swampert: [] }, 4, [spiritomb]))).toEqual(["Shared weakness to Water"]);
+		});
+	});
+
 	it("replaces a member of a full team, never one with much better stats", () => {
 		const found = suggest({ charizard: [], gyarados: [] }, 2);
 		expect(found.length).toBeGreaterThan(0);

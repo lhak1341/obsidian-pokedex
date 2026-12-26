@@ -1,24 +1,26 @@
 import type { TypeName } from "../data/constants";
 import { typeChartUse } from "../data/fixedDamageMoves";
 import { moveRoles, type RoleKey, TEAM_ROLES } from "../data/moveRoles";
-import { type TypeChartEra, typeChartEra, typeMultiplier } from "../data/typeChart";
+import { type TypeChartEra, typeChartEra } from "../data/typeChart";
 import type { PokedexTableRow, StatBlock } from "../data/types";
 import { resolveDatedAbilities } from "./abilities";
 import { resolveDatedStats, totalStat } from "./stats";
 import {
-	type Attack,
 	attacksOf,
 	bestAttack,
+	bestMultipliers,
 	type CoverageRow,
 	type DefenceRow,
 	defendingMultiplier,
 	isDamaging,
 	isLaterGeneration,
 	type MemberMove,
+	memberOffence,
 	stabAttacks,
 	type TeamMemberState,
 	typeLabel,
 } from "./teamAnalysis";
+import { type GapChange, gapChange, noHitText, teamGaps, unresistedText } from "./teamGaps";
 import { resolveDatedTypes } from "./typing";
 
 // What the Team analysis tabs say past the two type tables (CONTEXT.md "Team
@@ -257,8 +259,6 @@ export function hardToHit(members: readonly TeamMemberState[], rows: readonly Po
 
 // --- Suggestions ---
 
-type GapKind = "shared" | "unresisted" | "no-hit";
-
 export interface Suggestion {
 	row: PokedexTableRow;
 	types: string[];
@@ -270,13 +270,13 @@ export interface Suggestion {
 	loses: string[];
 }
 
-const GAP_WEIGHT: Record<GapKind, number> = { shared: 2, unresisted: 1, "no-hit": 1 };
-const GAP_TEXT: Record<GapKind, (types: string) => string> = {
+const GAP_KINDS = ["shared", "unresisted", "noHit"] as const satisfies readonly (keyof GapChange)[];
+const GAP_WEIGHT: Record<keyof GapChange, number> = { shared: 2, unresisted: 1, noHit: 1 };
+const GAP_TEXT: Record<keyof GapChange, (types: string) => string> = {
 	shared: (types) => `Shared weakness to ${types}`,
-	unresisted: (types) => `Nothing resists ${types}`,
-	"no-hit": (types) => `No super-effective hit on ${types}`,
+	unresisted: unresistedText,
+	noHit: noHitText,
 };
-const GAP_KINDS: readonly GapKind[] = ["shared", "unresisted", "no-hit"];
 
 // A role only the replaced member played outweighs any one gap.
 const ROLE_WEIGHT = 2.5;
@@ -287,39 +287,8 @@ const STAT_FLOOR = 0.9;
 const MIN_GAIN = 2;
 const SUGGESTIONS = 3;
 
-interface Standing {
-	defence: ReadonlyMap<TypeName, number>;
-	// The types it hits super-effectively.
-	hits: ReadonlySet<TypeName>;
-}
-
-// The team's gaps as "kind:type", by analyseTeam's own rules.
-function gapsOf(era: TypeChartEra, team: readonly Standing[]): Set<string> {
-	const gaps = new Set<string>();
-	for (const type of era.types) {
-		let weak = 0;
-		let safe = 0;
-		let hit = false;
-		for (const { defence, hits } of team) {
-			const value = defence.get(type) ?? 1;
-			if (value > 1) weak++;
-			else if (value < 1) safe++;
-			hit ||= hits.has(type);
-		}
-		if (weak >= 2 && weak > safe) gaps.add(`shared:${type}`);
-		if (safe === 0) gaps.add(`unresisted:${type}`);
-		if (!hit) gaps.add(`no-hit:${type}`);
-	}
-	return gaps;
-}
-
-const difference = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].filter((gap) => !b.has(gap));
-const weigh = (gaps: readonly string[]) => gaps.reduce((sum, gap) => sum + GAP_WEIGHT[gap.split(":")[0] as GapKind], 0);
-const describeGaps = (gaps: readonly string[]) =>
-	GAP_KINDS.flatMap((kind) => {
-		const types = gaps.filter((gap) => gap.startsWith(`${kind}:`)).map((gap) => gap.slice(kind.length + 1));
-		return types.length > 0 ? [GAP_TEXT[kind](typeList(types))] : [];
-	});
+const weigh = (gaps: GapChange) => GAP_KINDS.reduce((sum, kind) => sum + GAP_WEIGHT[kind] * gaps[kind].length, 0);
+const describeGaps = (gaps: GapChange) => GAP_KINDS.flatMap((kind) => (gaps[kind].length > 0 ? [GAP_TEXT[kind](typeList(gaps[kind]))] : []));
 
 // The generations suggestions can come from, and the rows left once `picked`
 // narrows them. A row's generation is the one it first appeared in, so Alolan
@@ -352,15 +321,13 @@ export function suggestChanges(
 	const era = typeChartEra(generation);
 	const counted = members.filter(isCounted);
 	if (!era || counted.length === 0) return [];
-	const hitsOf = (attacks: readonly Attack[]): ReadonlySet<TypeName> =>
-		new Set(era.types.filter((type) => (bestAttack(attacks, (attacking) => typeMultiplier(era, attacking, type))?.multiplier ?? 0) >= 2));
 	const team = counted.flatMap((member) =>
 		member.row && member.stats
 			? [{
 					member,
 					standing: {
 						defence: new Map(defence.map((row) => [row.type, row.multipliers[member.slot] ?? 1])),
-						hits: hitsOf(member.offenceUncounted ? [] : attacksOf(era, member, generation)),
+						offence: memberOffence(era, member, generation),
 					},
 					total: totalStat(member.stats),
 				}]
@@ -371,9 +338,9 @@ export function suggestChanges(
 	const rare = team.some((m) => m.member.row?.rarity !== "normal");
 	const candidates = judgedPokemon(era, rows, generation)
 		.filter((p) => !species.has(p.row.dexNumber) && (rare || p.row.rarity === "normal"))
-		.map((p) => ({ ...p, total: totalStat(p.stats), standing: { defence: p.defence, hits: hitsOf(stabAttacks(p.types)) } }));
+		.map((p) => ({ ...p, total: totalStat(p.stats), standing: { defence: p.defence, offence: bestMultipliers(era, stabAttacks(p.types)) } }));
 
-	const before = gapsOf(era, team.map((m) => m.standing));
+	const before = teamGaps(era.types, team.map((m) => m.standing));
 	const average = team.reduce((sum, m) => sum + m.total, 0) / team.length;
 	const changes =
 		members.length < places
@@ -392,9 +359,7 @@ export function suggestChanges(
 		candidates
 			.filter((c) => c.total >= floor * STAT_FLOOR)
 			.map((c) => {
-				const after = gapsOf(era, [...kept.map((m) => m.standing), c.standing]);
-				const fixed = difference(before, after);
-				const added = difference(after, before);
+				const { closed: fixed, opened: added } = gapChange(before, teamGaps(era.types, [...kept.map((m) => m.standing), c.standing]));
 				return { c, slot, lostRoles, fixed, added, gain: weigh(fixed) - weigh(added) - ROLE_WEIGHT * lostRoles.length };
 			})
 			.filter((s) => s.gain >= MIN_GAIN),
