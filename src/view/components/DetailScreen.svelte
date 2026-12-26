@@ -258,15 +258,11 @@
 		});
 	});
 
-	// Prev/next by National Dex number — stays on the same regional-form line
-	// (e.g. Hisuian Growlithe -> Hisuian Arcanine) when the currently viewed
-	// row is itself a variant and the neighboring species has one too, else
-	// falls back to the neighbor's default row. See getAdjacentDexEntries.
-	// `rows` only holds whatever generations are currently enabled/loaded, so
-	// a disabled generation's gap is skipped rather than surfaced as a target.
+	// Prev/next (CONTEXT.md "Dex navigation"). Takes the entry, which `rows`
+	// lacks when its generation is off.
 	const adjacent = $derived(
 		entry
-			? getAdjacentDexEntries(rows, entry.dexNumber, entry.formLabel)
+			? getAdjacentDexEntries(rows, entry)
 			: { prev: null, next: null },
 	);
 

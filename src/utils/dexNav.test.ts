@@ -1,98 +1,87 @@
 import { describe, expect, it } from "vitest";
 import type { PokedexTableRow } from "../data/types";
 import { getAdjacentDexEntries } from "./dexNav";
-import { makeRow } from "../data/__fixtures__/rows";
+import { makeRegionalFormRow, makeRow } from "../data/__fixtures__/rows";
+
+// The ids prev and next land on.
+function around(rows: PokedexTableRow[], dexNumber: number, formLabel: string | null = null) {
+	const { prev, next } = getAdjacentDexEntries(rows, { dexNumber, formLabel });
+	return [prev?.id ?? null, next?.id ?? null];
+}
 
 describe("getAdjacentDexEntries", () => {
+	const alolanRattata = makeRegionalFormRow(makeRow({ id: 19, name: "rattata" }), { id: 10091, formLabel: "Alolan", generationId: 7 });
+	const alolanRaticate = makeRegionalFormRow(makeRow({ id: 20, name: "raticate" }), { id: 10092, formLabel: "Alolan", generationId: 7 });
 	const rows: PokedexTableRow[] = [
 		makeRow({ id: 4, name: "charmander" }),
 		makeRow({ id: 5, name: "charmeleon" }),
 		makeRow({ id: 6, name: "charizard" }),
-		// Alolan Rattata: shares dexNumber 19 with the default row but has its
-		// own id and a formLabel — must never surface as a prev/next target.
-		makeRow({ id: 19, dexNumber: 19, name: "rattata" }),
-		makeRow({ id: 10091, dexNumber: 19, name: "rattata", formLabel: "Alolan" }),
+		// Before its default row, so landing there can't come from the order.
+		alolanRattata,
+		makeRow({ id: 19, name: "rattata" }),
 	];
 
-	it("returns both neighbors for a middle entry", () => {
-		expect(getAdjacentDexEntries(rows, 5)).toEqual({
-			prev: { id: 4, dexNumber: 4, name: "charmander", formLabel: null },
-			next: { id: 6, dexNumber: 6, name: "charizard", formLabel: null },
-		});
+	it("returns the neighbours' own rows", () => {
+		expect(getAdjacentDexEntries(rows, rows[1])).toEqual({ prev: rows[0], next: rows[2] });
 	});
 
-	it("returns null prev at the start of the loaded range", () => {
-		expect(getAdjacentDexEntries(rows, 4).prev).toBeNull();
+	it("returns null past either end of the rows", () => {
+		expect(around(rows, 4)).toEqual([null, 5]);
+		expect(around(rows, 19)).toEqual([6, null]);
 	});
 
-	it("returns null next at the end of the loaded range", () => {
-		expect(getAdjacentDexEntries(rows, 19).next).toBeNull();
+	it("lands on a species' default row, not its form's, from a default row", () => {
+		expect(around(rows, 6)).toEqual([5, 19]);
 	});
 
-	it("skips regional-form rows and never returns one as a neighbor when viewing a default row", () => {
-		expect(getAdjacentDexEntries(rows, 6).next).toEqual({
-			id: 19,
-			dexNumber: 19,
-			name: "rattata",
-			formLabel: null,
-		});
+	it("places a Pokémon with no row on by its dex number", () => {
+		expect(around(rows, 10)).toEqual([6, 19]);
+		expect(around(rows, 999)).toEqual([19, null]);
 	});
 
-	it("returns nulls when the current dex number isn't in rows at all", () => {
-		expect(getAdjacentDexEntries(rows, 999)).toEqual({ prev: null, next: null });
+	it("returns nulls when no row is on", () => {
+		expect(around([], 5)).toEqual([null, null]);
 	});
 
-	// Growlithe/Arcanine-shaped: both species have a Hisuian form.
+	// Gen 1 off: the Alolan rows stay on without their default rows.
+	const withoutGen1: PokedexTableRow[] = [alolanRattata, alolanRaticate, makeRow({ id: 152, name: "chikorita" })];
+
+	it("steps between forms whose default rows are off, and back onto them", () => {
+		expect(around(withoutGen1, 19, "Alolan")).toEqual([null, 10092]);
+		expect(around(withoutGen1, 20, "Alolan")).toEqual([10091, 152]);
+		expect(around(withoutGen1, 152)).toEqual([10092, null]);
+	});
+
+	it("lands on the lowest id when several forms are on without their default row", () => {
+		const breeds = [10252, 10250, 10251].map((id) =>
+			makeRegionalFormRow(makeRow({ id: 128, name: "tauros" }), { id, formLabel: `Breed ${id}`, generationId: 9 }));
+		expect(around(breeds, 194)).toEqual([10250, null]);
+	});
+
 	const hisuiRows: PokedexTableRow[] = [
-		makeRow({ id: 58, dexNumber: 58, name: "growlithe" }),
-		makeRow({ id: 10229, dexNumber: 58, name: "growlithe", formLabel: "Hisuian" }),
-		makeRow({ id: 59, dexNumber: 59, name: "arcanine" }),
-		makeRow({ id: 10230, dexNumber: 59, name: "arcanine", formLabel: "Hisuian" }),
-		// Rowlet/Dartrix/Decidueye-shaped: only Decidueye (not its pre-evos)
-		// has a Hisuian form, so stepping past it has nothing to land on.
-		makeRow({ id: 724, dexNumber: 724, name: "decidueye" }),
-		makeRow({ id: 10244, dexNumber: 724, name: "decidueye", formLabel: "Hisuian" }),
-		makeRow({ id: 725, dexNumber: 725, name: "rowlet" }),
+		makeRow({ id: 58, name: "growlithe" }),
+		makeRegionalFormRow(makeRow({ id: 58, name: "growlithe" }), { id: 10229, formLabel: "Hisuian", generationId: 8 }),
+		makeRow({ id: 59, name: "arcanine" }),
+		makeRegionalFormRow(makeRow({ id: 59, name: "arcanine" }), { id: 10230, formLabel: "Hisuian", generationId: 8 }),
+		makeRow({ id: 60, name: "poliwag" }),
 	];
 
-	it("stays on the same regional-form line when the neighbor has a matching variant", () => {
-		expect(getAdjacentDexEntries(hisuiRows, 58, "Hisuian").next).toEqual({
-			id: 10230,
-			dexNumber: 59,
-			name: "arcanine",
-			formLabel: "Hisuian",
-		});
-	});
-
-	it("falls back to the neighbor's default row when it has no matching variant", () => {
-		expect(getAdjacentDexEntries(hisuiRows, 724, "Hisuian").next).toEqual({
-			id: 725,
-			dexNumber: 725,
-			name: "rowlet",
-			formLabel: null,
-		});
+	it("stays on the same form where the neighbour has it, else lands on its default row", () => {
+		expect(around(hisuiRows, 58, "Hisuian")).toEqual([null, 10230]);
+		expect(around(hisuiRows, 59, "Hisuian")).toEqual([10229, 60]);
+		expect(around(hisuiRows, 58)).toEqual([null, 59]);
 	});
 
 	// A default form can carry a label of its own ("Normal Deoxys").
-	const namedDefaults: PokedexTableRow[] = [
-		makeRow({ id: 385, name: "jirachi" }),
-		makeRow({ id: 386, name: "deoxys", formLabel: "Normal" }),
-		makeRow({ id: 10001, dexNumber: 386, name: "deoxys", formLabel: "Attack" }),
-		makeRow({ id: 387, name: "turtwig" }),
-	];
-
 	it("steps onto a named default form, and off it and its siblings", () => {
-		expect(getAdjacentDexEntries(namedDefaults, 385).next?.id).toBe(386);
-		const around = [getAdjacentDexEntries(namedDefaults, 386, "Normal"), getAdjacentDexEntries(namedDefaults, 386, "Attack")];
-		expect(around.map(({ prev, next }) => [prev?.id, next?.id])).toEqual([[385, 387], [385, 387]]);
-	});
-
-	it("still lands on the default row when the currently viewed row isn't a variant", () => {
-		expect(getAdjacentDexEntries(hisuiRows, 58, null).next).toEqual({
-			id: 59,
-			dexNumber: 59,
-			name: "arcanine",
-			formLabel: null,
-		});
+		const namedDefaults: PokedexTableRow[] = [
+			makeRow({ id: 385, name: "jirachi" }),
+			makeRow({ id: 386, name: "deoxys", formLabel: "Normal" }),
+			makeRegionalFormRow(makeRow({ id: 386, name: "deoxys" }), { id: 10001, formLabel: "Attack", generationId: 3 }),
+			makeRow({ id: 387, name: "turtwig" }),
+		];
+		expect(around(namedDefaults, 385)).toEqual([null, 386]);
+		expect(around(namedDefaults, 386, "Normal")).toEqual([385, 387]);
+		expect(around(namedDefaults, 386, "Attack")).toEqual([385, 387]);
 	});
 });

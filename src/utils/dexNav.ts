@@ -1,57 +1,30 @@
 import type { PokedexTableRow } from "../data/types";
 
-// The prev/next-Pokemon nav strip walks the National Dex sequence by default
-// row, the one whose id is its dexNumber (its formLabel doesn't tell: a default
-// form can have one, "Normal Deoxys"). Stepping "next" from #018 Pidgeot always
-// reaches #019, never a form's row, which shares its species' dexNumber. But when the CURRENTLY VIEWED row is itself a
-// regional variant (e.g. Hisuian Growlithe), landing on #019's default row
-// would silently drop the user out of the variant line they're browsing —
-// so getAdjacentDexEntries prefers a same-formLabel sibling at the target
-// dexNumber when one exists (Hisuian Arcanine), falling back to the default
-// row only when this species line has no such sibling (e.g. stepping from
-// Hisuian Decidueye to #725 Rowlet, which has no Hisuian form).
-export interface DexNavEntry {
-	id: number;
-	dexNumber: number;
-	name: string;
-	formLabel: string | null;
-}
-
-function toNavEntry(row: PokedexTableRow): DexNavEntry {
-	return {
-		id: row.id,
-		dexNumber: row.dexNumber,
-		name: row.name,
-		formLabel: row.formLabel,
-	};
-}
-
-// rows is the enabled generations' (PokedexApp): a disabled generation's dex
-// numbers are absent, so prev/next skips over the gap.
+// Dex navigation (CONTEXT.md): the rows prev/next step to from the open
+// Pokémon. `rows` is the enabled generations' (PokedexApp), so a number with no
+// row on is skipped. The open Pokémon needs no row in it: it is placed by its
+// dex number alone, since a form's row can be on while its default row is off
+// (Alolan Rattata without Gen 1), and an evolution card opens a Pokémon whose
+// generation is off.
 export function getAdjacentDexEntries(
 	rows: PokedexTableRow[],
-	currentDexNumber: number,
-	currentFormLabel: string | null = null,
-): { prev: DexNavEntry | null; next: DexNavEntry | null } {
-	const defaultRows = rows
-		.filter((r) => r.id === r.dexNumber)
-		.sort((a, b) => a.dexNumber - b.dexNumber);
-	const index = defaultRows.findIndex((r) => r.dexNumber === currentDexNumber);
-	if (index === -1) return { prev: null, next: null };
+	open: Pick<PokedexTableRow, "dexNumber" | "formLabel">,
+): { prev: PokedexTableRow | null; next: PokedexTableRow | null } {
+	let prev = -Infinity;
+	let next = Infinity;
+	for (const { dexNumber } of rows) {
+		if (dexNumber < open.dexNumber) prev = Math.max(prev, dexNumber);
+		if (dexNumber > open.dexNumber) next = Math.min(next, dexNumber);
+	}
+	return { prev: landingRow(rows, prev, open.formLabel), next: landingRow(rows, next, open.formLabel) };
+}
 
-	const resolve = (target: PokedexTableRow | undefined): DexNavEntry | null => {
-		if (!target) return null;
-		if (currentFormLabel !== null) {
-			const sibling = rows.find(
-				(r) => r.dexNumber === target.dexNumber && r.formLabel === currentFormLabel,
-			);
-			if (sibling) return toNavEntry(sibling);
-		}
-		return toNavEntry(target);
-	};
-
-	return {
-		prev: resolve(defaultRows[index - 1]),
-		next: resolve(defaultRows[index + 1]),
-	};
+// The same form where the species has it (Hisuian Growlithe to Hisuian
+// Arcanine), so stepping doesn't drop the user out of the form they browse;
+// else the lowest id that is on. That is the default row whenever it is on, as
+// its id is its dex number and every form's is above 10000.
+function landingRow(rows: PokedexTableRow[], dexNumber: number, formLabel: string | null): PokedexTableRow | null {
+	const candidates = rows.filter((row) => row.dexNumber === dexNumber).sort((a, b) => a.id - b.id);
+	const sameForm = formLabel === null ? undefined : candidates.find((row) => row.formLabel === formLabel);
+	return sameForm ?? candidates[0] ?? null;
 }
